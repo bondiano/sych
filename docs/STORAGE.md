@@ -137,7 +137,9 @@ PVC alone is a complete restore. This is not a verified corporate restore.
 
 ## Backend contracts
 
-`just check` uses SQLite by default, including its upgrade and PRAGMA checks.
+`just check` runs `sych schema check` over both `migrations/postgres/*.sql` and `migrations/sqlite/*.sql`
+with [.sych/schema-lint.yaml](../.sych/schema-lint.yaml), and executes the storage contracts on SQLite by
+default, including its upgrade and PRAGMA checks.
 With a disposable local PostgreSQL 18.6 cluster, run:
 
 ```sh

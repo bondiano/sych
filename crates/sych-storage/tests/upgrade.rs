@@ -78,6 +78,26 @@ async fn a_v2_database_upgrades_with_its_data() {
         .expect("pins")
         .get(0);
     assert_eq!(pins, 1);
+
+    let fk_indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM sqlite_schema WHERE type = 'index' AND name IN (
+             'audit_events_by_repository',
+             'change_intents_by_change',
+             'change_intents_by_first_inbox',
+             'change_intents_by_last_inbox',
+             'changes_by_repository',
+             'feedback_by_change',
+             'feedback_by_finding',
+             'findings_by_predecessor',
+             'publication_operations_by_run',
+             'suggestion_decisions_by_repository',
+             'waivers_by_repository'
+         ) ORDER BY name",
+    )
+    .fetch_all(&mut conn)
+    .await
+    .expect("fk indexes");
+    assert_eq!(fk_indexes.len(), 11, "{fk_indexes:?}");
 }
 
 /// A reconcile decision logged before audit rows named their repository learns it from its
