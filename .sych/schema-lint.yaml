@@ -1,0 +1,5 @@
+# Storage schema policy enforced by `sych schema check` in `just lint`.
+# Sych uses hand-written `sqlx` queries rather than ORM model definitions; `eval/` and
+# `fixtures/` contain multi-language ORM fixtures that do not describe Sych's own store.
+models:
+  extractors: [none]

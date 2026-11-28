@@ -14,6 +14,8 @@ lint:
     cargo deny check licenses bans sources
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
     cargo run --locked -q -p sych-style -- crates
+    cargo run --locked -q -p sych-app --bin sych -- schema check --dialect postgres --sql 'migrations/postgres/*.sql'
+    cargo run --locked -q -p sych-app --bin sych -- schema check --dialect sqlite --sql 'migrations/sqlite/*.sql'
     jactionlint .github/workflows/*.yml .github/dependabot.yml
     shellcheck scripts/*
     hadolint --failure-threshold warning Dockerfile
