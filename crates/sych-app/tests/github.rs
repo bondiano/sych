@@ -79,7 +79,10 @@ async fn pull_state_and_files_come_from_the_api() {
         .collect();
     {
         let mut s = lock(&fake);
-        s.pulls.insert(7, pull_json(7, "abc", "def"));
+        let mut p = pull_json(7, "abc", "def");
+        p["title"] = json!("Add guard");
+        p["body"] = json!("Rejects empty slices.");
+        s.pulls.insert(7, p);
         s.files.insert(7, files);
         s.files.insert(
             8,
@@ -99,6 +102,10 @@ async fn pull_state_and_files_come_from_the_api() {
         ("abc", "def")
     );
     assert!(pull.open && !pull.fork("o/r"));
+    assert_eq!(
+        pull.description().as_deref(),
+        Some("Add guard\n\nRejects empty slices.")
+    );
     assert_eq!(
         gh.pull_files("o/r", 7, &token).await.expect("files").len(),
         250

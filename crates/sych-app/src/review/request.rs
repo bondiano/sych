@@ -50,7 +50,8 @@ pub struct Request {
     pub replay: Option<Vec<Discovered>>,
     /// The author's description of the change, instead of its commit messages.
     pub intent_file: Option<PathBuf>,
-    /// Direct low-trust description of the change (such as PR title and body) when `--intent-file` is unset.
+    /// Author description of the change (such as a pull request's title and body), used instead
+    /// of commit messages when `intent_file` is unset.
     pub intent: Option<String>,
     /// Remote provider target metadata recorded on the run and rendered reports.
     pub target: Option<ReviewTarget>,

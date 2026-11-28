@@ -107,7 +107,8 @@ sych explain --run RUN_ID --obligation EFFECT-01 --format markdown
   that way. The models are told which generated files changed, without their content.
 - The author's description of the change reaches discovery as data of low trust. By default it is the commit
   messages from the diff base to the head, newest first, at most 20, without merges. `--intent-file PATH` (up to
-  1 MiB) replaces them, for example with a pull request description or a ticket.
+  1 MiB) replaces them on a local review, and a pull request's non-empty description (with its title) replaces them
+  on server and `--change` reviews.
   - Discovery, the combined review and expansion rounds see its first 8000 characters, without control characters
     and redacted like all repository text. They are told to look for code that does something else or only part of
     it; the text is not a requirement and does not excuse a defect.

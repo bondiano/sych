@@ -14,15 +14,20 @@ pub struct FakeModel {
     /// `…/api/v1`, the provider endpoint.
     pub endpoint: String,
     pub calls: Arc<Mutex<Vec<String>>>,
+    pub requests: Arc<Mutex<Vec<Value>>>,
 }
 
 impl FakeModel {
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().expect("calls").clone()
     }
+
+    pub fn requests(&self) -> Vec<Value> {
+        self.requests.lock().expect("requests").clone()
+    }
 }
 
-fn answer(schema: &str) -> Value {
+pub fn answer(schema: &str) -> Value {
     let empty = json!({"candidates": [], "context_requests": [], "unresolved_questions": []});
     match schema {
         "review" => {
@@ -59,7 +64,12 @@ fn body(raw: &[u8]) -> Option<&[u8]> {
     raw.get(end + 4..end + 4 + length)
 }
 
-fn serve(mut socket: TcpStream, calls: &Mutex<Vec<String>>) {
+fn serve(
+    mut socket: TcpStream,
+    calls: &Mutex<Vec<String>>,
+    requests: &Mutex<Vec<Value>>,
+    respond: &(dyn Fn(&Value, &str) -> Value + Send + Sync),
+) {
     let mut raw = Vec::new();
     let mut buf = [0u8; 8192];
     let request = loop {
@@ -81,8 +91,9 @@ fn serve(mut socket: TcpStream, calls: &Mutex<Vec<String>>) {
         .as_str()
         .unwrap_or_default()
         .to_owned();
-    let body = reply(&answer(&schema).to_string());
+    let body = reply(&respond(&request, &schema).to_string());
     calls.lock().expect("calls").push(schema);
+    requests.lock().expect("requests").push(request);
     let response = format!(
         "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
         body.len()
@@ -91,14 +102,25 @@ fn serve(mut socket: TcpStream, calls: &Mutex<Vec<String>>) {
 }
 
 pub fn start() -> FakeModel {
+    start_with(|_, schema| answer(schema))
+}
+
+pub fn start_with(respond: impl Fn(&Value, &str) -> Value + Send + Sync + 'static) -> FakeModel {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let endpoint = format!("http://{}/api/v1", listener.local_addr().expect("addr"));
     let calls = Arc::new(Mutex::new(Vec::new()));
-    let seen = Arc::clone(&calls);
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let seen_calls = Arc::clone(&calls);
+    let seen_requests = Arc::clone(&requests);
+    let respond = Arc::new(respond);
     thread::spawn(move || {
         for socket in listener.incoming().flatten() {
-            serve(socket, &seen);
+            serve(socket, &seen_calls, &seen_requests, respond.as_ref());
         }
     });
-    FakeModel { endpoint, calls }
+    FakeModel {
+        endpoint,
+        calls,
+        requests,
+    }
 }

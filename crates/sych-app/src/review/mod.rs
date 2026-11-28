@@ -312,36 +312,43 @@ const MAX_INTENT_COMMITS: usize = 20;
 /// Bytes of an `--intent-file` read at most; a prompt shows its first 8000 characters.
 const MAX_INTENT_FILE_BYTES: u64 = 1 << 20;
 
-/// `--intent-file`, else explicit remote intent, else the commit messages of the change.
-/// History that cannot be read leaves no intent rather than failing the review: intent is optional context.
+/// `--intent-file`, else `args.intent` (such as a pull request's title and body), else the commit
+/// messages of the change. History that cannot be read leaves no intent rather than failing the
+/// review: intent is optional context.
 fn intent(args: &Request, snap: &LocalSnapshot) -> anyhow::Result<Option<String>> {
-    let Some(path) = &args.intent_file else {
-        if let Some(remote_intent) = &args.intent {
-            return Ok(Some(remote_intent.clone()));
-        }
+    if let Some(path) = &args.intent_file {
+        let read = fs::metadata(path)
+            .and_then(|m| {
+                if m.len() > MAX_INTENT_FILE_BYTES {
+                    Err(io::Error::other("larger than 1 MiB"))
+                } else {
+                    fs::read(path)
+                }
+            })
+            .map_err(|e| Failure::invalid(format!("--intent-file {}: {e}", path.display())))?;
+        return Ok(Some(String::from_utf8_lossy(&read).into_owned()));
+    }
 
-        let messages = snap.commit_messages(MAX_INTENT_COMMITS).ok();
-        if args.head_kind == SnapshotHeadKind::Committed {
-            return Ok(messages.map(|m| m.join("\n\n")));
-        }
+    if let Some(description) = args
+        .intent
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Ok(Some(description.to_owned()));
+    }
 
-        let mut messages = messages.unwrap_or_default();
-        messages.insert(
-            0,
-            "The uncommitted changes have no commit message of their own.".into(),
-        );
-        return Ok(Some(messages.join("\n\n")));
-    };
-    let read = fs::metadata(path)
-        .and_then(|m| {
-            if m.len() > MAX_INTENT_FILE_BYTES {
-                Err(io::Error::other("larger than 1 MiB"))
-            } else {
-                fs::read(path)
-            }
-        })
-        .map_err(|e| Failure::invalid(format!("--intent-file {}: {e}", path.display())))?;
-    Ok(Some(String::from_utf8_lossy(&read).into_owned()))
+    let messages = snap.commit_messages(MAX_INTENT_COMMITS).ok();
+    if args.head_kind == SnapshotHeadKind::Committed {
+        return Ok(messages.map(|m| m.join("\n\n")));
+    }
+
+    let mut messages = messages.unwrap_or_default();
+    messages.insert(
+        0,
+        "The uncommitted changes have no commit message of their own.".into(),
+    );
+    Ok(Some(messages.join("\n\n")))
 }
 
 /// Pins the comparison and reads the trusted policy at its target tip.

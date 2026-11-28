@@ -243,6 +243,18 @@ impl Engine {
             return Ok(None);
         }
 
+        let intent = match conn.gh.pull(&change.full_name, change.number, token).await {
+            Ok(pull) => pull.description(),
+            Err(err) => {
+                tracing::warn!(
+                    run = %claim.run.id,
+                    change = change.id,
+                    error = %err,
+                    "cannot read pull request description; using commit messages"
+                );
+                None
+            }
+        };
         let sources = frozen_sources(ids, &collected);
         if !storage
             .freeze(&claim.fence, &claim.run.id, &sources, (self.now)())
@@ -251,6 +263,7 @@ impl Engine {
             return Ok(None);
         }
 
+        args.intent = intent;
         args.ci_gaps = collected.gaps.iter().map(ToString::to_string).collect();
         args.ci_imported = collected.facts;
         args.waivers = self.waivers(change.id, now).await?;

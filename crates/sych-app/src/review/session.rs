@@ -67,8 +67,8 @@ pub(super) struct Session<'a> {
     pub(super) discovery_scope: DiscoveryScope,
     /// `context.expansion_rounds` of the trusted policy.
     pub(super) expansion_rounds: u32,
-    /// `--intent-file`, else the change's commit messages: for the discovery, review and
-    /// expansion prompts.
+    /// `--intent-file`, the pull request description, or the change's commit messages: for the
+    /// discovery, review and expansion prompts.
     pub(super) intent: Option<String>,
     /// Remote provider target metadata recorded on the result.
     pub(super) target: Option<ReviewTarget>,
