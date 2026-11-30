@@ -97,7 +97,7 @@ const LINTERS: [Linter; 10] = [
         selects: specs::is_postgres_migration,
         configs: &[".squawk.toml"],
         format: Format::SquawkJson,
-        args: &["--reporter", "json"],
+        args: &["--reporter", "json", "--no-error-on-unmatched-pattern"],
     },
     Linter {
         tool: "vacuum",
@@ -482,6 +482,12 @@ fn isolate(
              run repository code: default rules were used instead"
                 .into(),
         );
+    }
+
+    if tool == "squawk" && !root.join(".squawk.toml").is_file() {
+        let empty = scratch.join("squawk.toml");
+        fs::write(&empty, "")?;
+        args.extend(["--config".into(), empty.display().to_string()]);
     }
 
     if tool == "vacuum" {

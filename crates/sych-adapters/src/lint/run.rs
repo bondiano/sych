@@ -232,10 +232,12 @@ struct SquawkFinding {
     rule_name: String,
 }
 
-/// `squawk --reporter json` output (`[{"file", "line", "level", "message", "help", "rule_name"}]`).
-/// `squawk` exits 0 when clean (`[]`) and 1 when findings exist (`[...]`); a configuration or CLI
-/// failure prints nothing to stdout, so empty or non-JSON stdout and exit codes outside `0 | 1`
-/// fail rather than passing silently.
+/// `squawk --reporter json --no-error-on-unmatched-pattern` output
+/// (`[{"file", "line", "level", "message", "help", "rule_name"}]`).
+/// `squawk` exits 0 when clean (`[]`, or empty stdout when all files matched `excluded_paths`) and
+/// 1 when findings exist (`[...]`); a configuration or CLI failure exits 1 with empty stdout, so
+/// empty stdout on non-zero exit, non-JSON stdout, and exit codes outside `0 | 1` fail rather than
+/// passing silently.
 pub(super) fn squawk(
     text: &str,
     exit_code: Option<i32>,
@@ -244,8 +246,12 @@ pub(super) fn squawk(
         return Err(format!("exit status {exit_code:?}"));
     }
 
-    let findings: Vec<SquawkFinding> =
-        serde_json::from_str(text.trim()).map_err(|e| e.to_string())?;
+    let trimmed = text.trim();
+    if trimmed.is_empty() && exit_code == Some(0) {
+        return Ok((Vec::new(), Vec::new()));
+    }
+
+    let findings: Vec<SquawkFinding> = serde_json::from_str(trimmed).map_err(|e| e.to_string())?;
     let mut outside = 0usize;
     let mut diagnostics = Vec::with_capacity(findings.len());
     for f in findings {

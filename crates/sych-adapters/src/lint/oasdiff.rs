@@ -20,11 +20,33 @@ use crate::semantic::Resolve;
 use crate::tools::{self, ToolError, host_target};
 
 const TOOL: &str = "oasdiff";
-const CONFIGS: [&str; 4] = [
+/// Configuration filenames Go Viper discovers for `oasdiff` (`internal/viper.go` checks both
+/// `.oasdiff.*` and legacy dot-less `oasdiff.*` across all Viper config extensions).
+const CONFIGS: [&str; 24] = [
     ".oasdiff.yaml",
     ".oasdiff.yml",
     ".oasdiff.json",
     ".oasdiff.toml",
+    ".oasdiff.ini",
+    ".oasdiff.properties",
+    ".oasdiff.props",
+    ".oasdiff.prop",
+    ".oasdiff.hcl",
+    ".oasdiff.tfvars",
+    ".oasdiff.dotenv",
+    ".oasdiff.env",
+    "oasdiff.yaml",
+    "oasdiff.yml",
+    "oasdiff.json",
+    "oasdiff.toml",
+    "oasdiff.ini",
+    "oasdiff.properties",
+    "oasdiff.props",
+    "oasdiff.prop",
+    "oasdiff.hcl",
+    "oasdiff.tfvars",
+    "oasdiff.dotenv",
+    "oasdiff.env",
 ];
 const ARGS: [&str; 7] = [
     "breaking",
@@ -349,18 +371,45 @@ fn find_key_line(lines: &[&str], start: usize, end: usize, key: &str) -> Option<
 }
 
 pub(super) fn inspect_config(root: &Path) -> (Vec<String>, bool) {
-    let mut found = BTreeSet::new();
+    let mut configs = BTreeSet::new();
     for cfg in CONFIGS {
-        let path = root.join(cfg);
-        if !path.is_file() {
-            continue;
+        if root.join(cfg).is_file() {
+            configs.insert(cfg.to_owned());
         }
+    }
+    if let Ok(entries) = fs::read_dir(root) {
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_file())
+                && let Some(name) = entry.file_name().to_str()
+            {
+                let lower = name.to_ascii_lowercase();
+                if lower.starts_with(".oasdiff.") || lower.starts_with("oasdiff.") {
+                    configs.insert(name.to_owned());
+                }
+            }
+        }
+    }
 
-        found.insert(cfg.to_owned());
+    let mut found = configs.clone();
+    for cfg in configs {
+        let path = root.join(&cfg);
         let Ok(text) = fs::read_to_string(&path) else {
+            if Path::new(&cfg)
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_none_or(|e| {
+                    !matches!(
+                        e.to_ascii_lowercase().as_str(),
+                        "yaml" | "yml" | "json" | "toml"
+                    )
+                })
+            {
+                return (found.into_iter().collect(), true);
+            }
+
             continue;
         };
-        let Some(parsed) = specs::parse_structured_docs(cfg, &text) else {
+        let Some(parsed) = specs::parse_structured_docs(&cfg, &text) else {
             return (found.into_iter().collect(), true);
         };
         let Ok(docs) = parsed else {

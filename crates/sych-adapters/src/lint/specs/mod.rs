@@ -1,8 +1,8 @@
-//! Selection and configuration inspection for PostgreSQL migrations (`squawk`) and API
+//! Selection and path/document helpers for PostgreSQL migrations (`squawk`) and API
 //! specifications (`vacuum`, `oasdiff`).
 
-use std::collections::BTreeSet;
-use std::fs;
+mod vacuum;
+
 use std::path::Path;
 
 use serde::Deserialize;
@@ -11,25 +11,9 @@ use serde_json::Value;
 use sych_core::db_schema::SqlDialect;
 use sych_core::{RepoPath, SourceSide};
 
+pub(super) use self::vacuum::{VACUUM_CONFIGS, inspect_vacuum_config};
 use crate::db_schema::sql_parse::infer_dialect_from_sql;
 use crate::git::LocalSnapshot;
-
-/// Configuration filenames Go Viper (`SetConfigName("vacuum.conf")`) discovers in the workspace
-/// root when `--config` is not passed.
-pub(super) const VACUUM_CONFIGS: [&str; 12] = [
-    "vacuum.conf.yaml",
-    "vacuum.conf.yml",
-    "vacuum.conf.json",
-    "vacuum.conf.toml",
-    "vacuum.conf.ini",
-    "vacuum.conf.properties",
-    "vacuum.conf.props",
-    "vacuum.conf.prop",
-    "vacuum.conf.hcl",
-    "vacuum.conf.tfvars",
-    "vacuum.conf.dotenv",
-    "vacuum.conf.env",
-];
 
 /// Non-PostgreSQL dialect path markers that disqualify a `.sql` migration from `squawk`.
 const NON_POSTGRES_MARKERS: [&str; 10] = [
@@ -186,7 +170,7 @@ fn parse_yaml<T: DeserializeOwned>(text: &str) -> Result<T, serde_saphyr::Error>
     serde_saphyr::from_str_with_options(text, options)
 }
 
-fn parse_yaml_docs(text: &str) -> Result<Vec<Value>, serde_saphyr::Error> {
+pub(super) fn parse_yaml_docs(text: &str) -> Result<Vec<Value>, serde_saphyr::Error> {
     let options = serde_saphyr::options! {
         with_snippet: false,
         strict_booleans: true,
@@ -330,10 +314,17 @@ pub(super) fn is_openapi_pair(
 }
 
 /// Normalizes `rel` resolved against `base_dir` (empty for the repository root); returns `None` if
-/// `rel` is empty, absolute, contains backslashes, carries a URI/drive scheme, or climbs above the
-/// repository root with `..`.
+/// `rel` is empty, absolute, uses home (`~`) or environment (`$`) expansion, contains backslashes,
+/// carries a URI/drive scheme, or climbs above the repository root with `..`.
 pub(super) fn repo_rel_from(base_dir: &str, rel: &str) -> Option<String> {
-    if rel.is_empty() || rel.starts_with('/') || rel.contains('\\') || rel.contains("://") {
+    let rel = rel.trim();
+    if rel.is_empty()
+        || rel.starts_with('/')
+        || rel.starts_with('~')
+        || rel.contains('$')
+        || rel.contains('\\')
+        || rel.contains("://")
+    {
         return None;
     }
 
@@ -355,6 +346,7 @@ pub(super) fn repo_rel_from(base_dir: &str, rel: &str) -> Option<String> {
             ".." => {
                 parts.pop()?;
             }
+            p if p.starts_with('~') => return None,
             other => parts.push(other),
         }
     }
@@ -364,231 +356,4 @@ pub(super) fn repo_rel_from(base_dir: &str, rel: &str) -> Option<String> {
 /// Normalizes a repository-root-relative path (`./a/b` -> `a/b`).
 pub(super) fn repo_rel(rel: &str) -> Option<String> {
     repo_rel_from("", rel)
-}
-
-fn is_builtin_ruleset(target: &str) -> bool {
-    let Some(rest) = target
-        .strip_prefix("spectral:")
-        .or_else(|| target.strip_prefix("vacuum:"))
-    else {
-        return false;
-    };
-    !rest.is_empty()
-        && rest
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-}
-
-/// Inspects `vacuum.conf.*` in `root`: returns `(in_repo_config_files, needs_isolation)`.
-/// Isolation triggers when any Viper config or transitive local ruleset loads custom Go/JS
-/// functions, enables HTTP/private network access, uses non-string or escaping paths, or sits in
-/// an unparsed Viper config format.
-pub(super) fn inspect_vacuum_config(root: &Path) -> (Vec<String>, bool) {
-    let mut configs = BTreeSet::new();
-    for cfg in VACUUM_CONFIGS {
-        if root.join(cfg).is_file() {
-            configs.insert(cfg.to_owned());
-        }
-    }
-    if let Ok(entries) = fs::read_dir(root) {
-        for entry in entries.flatten() {
-            if entry.file_type().is_ok_and(|t| t.is_file())
-                && let Some(name) = entry.file_name().to_str()
-                && name.to_ascii_lowercase().starts_with("vacuum.conf.")
-            {
-                configs.insert(name.to_owned());
-            }
-        }
-    }
-
-    if configs.is_empty() {
-        return (Vec::new(), false);
-    }
-
-    let mut files = configs.clone();
-    let mut visited_rulesets = BTreeSet::new();
-    for cfg in configs {
-        let conf_path = root.join(&cfg);
-        let Ok(text) = fs::read_to_string(&conf_path) else {
-            if Path::new(&cfg)
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_none_or(|e| {
-                    !matches!(
-                        e.to_ascii_lowercase().as_str(),
-                        "yaml" | "yml" | "json" | "toml"
-                    )
-                })
-            {
-                return (files.into_iter().collect(), true);
-            }
-
-            continue;
-        };
-        let Some(parsed) = parse_structured_docs(&cfg, &text) else {
-            return (files.into_iter().collect(), true);
-        };
-        let Ok(docs) = parsed else {
-            // Keep genuine syntax errors un-isolated so `vacuum` exits non-zero (`LINT_UNAVAILABLE`).
-            continue;
-        };
-        for doc in docs {
-            let Value::Object(map) = doc else {
-                continue;
-            };
-            if inspect_vacuum_map(root, &map, &mut files, &mut visited_rulesets) {
-                return (files.into_iter().collect(), true);
-            }
-        }
-    }
-
-    (files.into_iter().collect(), false)
-}
-
-fn inspect_vacuum_map(
-    root: &Path,
-    map: &serde_json::Map<String, Value>,
-    files: &mut BTreeSet<String>,
-    visited_rulesets: &mut BTreeSet<String>,
-) -> bool {
-    for (raw_key, val) in map {
-        if val.is_null() {
-            continue;
-        }
-
-        let key = raw_key.replace('_', "-").to_ascii_lowercase();
-        match key.as_str() {
-            "functions" | "functions-dir" | "functionsdir" | "output" => return true,
-            "allow-http" | "allow-private-networks" | "fix" if val != &Value::Bool(false) => {
-                return true;
-            }
-            "ruleset" => {
-                let Some(s) = val.as_str() else {
-                    return true;
-                };
-                if !is_builtin_ruleset(s) {
-                    let Some(rel) = repo_rel(s) else {
-                        return true;
-                    };
-                    if inspect_ruleset_file(root, &rel, files, visited_rulesets) {
-                        return true;
-                    }
-                }
-            }
-            "ignore-file" | "base" | "ca-file" | "cert-file" | "key-file" | "changes"
-            | "original" | "breaking-config" | "fix-file" | "fix-policy" => {
-                let Some(s) = val.as_str() else {
-                    return true;
-                };
-                let Some(rel) = repo_rel(s) else {
-                    return true;
-                };
-                if root.join(&rel).is_file() {
-                    files.insert(rel);
-                }
-            }
-            _ => {}
-        }
-    }
-    false
-}
-
-fn inspect_ruleset_file(
-    root: &Path,
-    rel: &str,
-    files: &mut BTreeSet<String>,
-    visited: &mut BTreeSet<String>,
-) -> bool {
-    if !visited.insert(rel.to_owned()) {
-        return false;
-    }
-
-    if visited.len() > 64 {
-        return true;
-    }
-
-    let ruleset_file = root.join(rel);
-    if !ruleset_file.is_file() {
-        return false;
-    }
-
-    files.insert(rel.to_owned());
-
-    let Ok(rs_text) = fs::read_to_string(&ruleset_file) else {
-        return false;
-    };
-    let is_json = Path::new(rel)
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
-    let docs = if is_json {
-        serde_json::from_str::<Value>(&rs_text)
-            .map(|v| vec![v])
-            .map_err(|_| ())
-    } else {
-        parse_yaml_docs(&rs_text).map_err(|_| ())
-    };
-    let Ok(docs) = docs else {
-        return false;
-    };
-
-    let parent_dir = rel.rsplit_once('/').map_or("", |(dir, _)| dir);
-    for doc in docs {
-        let Value::Object(map) = doc else {
-            continue;
-        };
-        for (raw_key, val) in &map {
-            if val.is_null() {
-                continue;
-            }
-
-            let key = raw_key.replace('_', "-").to_ascii_lowercase();
-            if matches!(key.as_str(), "functions" | "functions-dir" | "functionsdir") {
-                return true;
-            }
-
-            if key == "extends" {
-                let Some(targets) = extract_extends_targets(val) else {
-                    return true;
-                };
-                for target in targets {
-                    if is_builtin_ruleset(target) {
-                        continue;
-                    }
-
-                    let Some(child_rel) = repo_rel_from(parent_dir, target) else {
-                        return true;
-                    };
-                    if inspect_ruleset_file(root, &child_rel, files, visited) {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    false
-}
-
-fn extract_extends_targets(val: &Value) -> Option<Vec<&str>> {
-    match val {
-        Value::String(s) => Some(vec![s.as_str()]),
-        Value::Array(items) => {
-            let mut out = Vec::with_capacity(items.len());
-            for item in items {
-                match item {
-                    Value::String(s) => out.push(s.as_str()),
-                    Value::Array(tuple) if matches!(tuple.len(), 1 | 2) => {
-                        let target = tuple.first()?.as_str()?;
-                        if tuple.get(1).is_some_and(|m| !m.is_string()) {
-                            return None;
-                        }
-
-                        out.push(target);
-                    }
-                    _ => return None,
-                }
-            }
-            Some(out)
-        }
-        _ => None,
-    }
 }

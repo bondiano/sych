@@ -1,6 +1,7 @@
 //! Fixtures and assertions for pinned `squawk`, `vacuum`, and `oasdiff` contract checks.
 
 use sych_adapters::git::{LocalSnapshot, SnapshotRequest};
+use sych_adapters::lint;
 use sych_core::broker::{BrokerInput, EvidencePacket, Limits, Priority, build_packets};
 use sych_core::config::{PolicyFiles, RepositoryPolicy, ServerConfig};
 use sych_core::effects::EffectLedger;
@@ -296,4 +297,75 @@ pub fn assert_changed_configs(facts: &[LintFacts]) {
             f.limitations
         );
     }
+}
+
+pub fn assert_squawk_exclusions_and_dotless_oasdiff_config() {
+    let base = [
+        (
+            "migrations/001.sql",
+            "CREATE TABLE users (id BIGINT PRIMARY KEY);\n",
+        ),
+        ("api/users.yaml", BASE_OPENAPI),
+    ];
+    let head = [
+        (
+            "migrations/001.sql",
+            "CREATE TABLE users (id BIGINT PRIMARY KEY);\nCREATE INDEX idx_users ON users (id);\n",
+        ),
+        (".squawk.toml", "excluded_paths = [\"*001.sql\"]\n"),
+        ("api/users.yaml", HEAD_OPENAPI),
+        ("oasdiff.yaml", "exclude-extensions:\n  - x-internal\n"),
+    ];
+    let (_repo, snap) = make_snapshot(&base, &head);
+    let facts = common::architecture::with_tools(|options| lint::collect(&snap, options));
+
+    let squawk = find_facts(&facts, "squawk");
+    assert_eq!(
+        squawk.status,
+        BackendStatus::Ready,
+        "excluded_paths matching all changed migrations must succeed rather than fail: {squawk:?}"
+    );
+    assert_eq!(squawk.diagnostics, []);
+    assert!(
+        squawk
+            .limitations
+            .iter()
+            .any(|l| l.contains(".squawk.toml")),
+        "{:?}",
+        squawk.limitations
+    );
+
+    let oasdiff = find_facts(&facts, "oasdiff");
+    assert_eq!(oasdiff.status, BackendStatus::Ready, "{oasdiff:?}");
+    assert_eq!(oasdiff.config, ["oasdiff.yaml"]);
+    assert!(
+        oasdiff
+            .limitations
+            .iter()
+            .any(|l| l.contains("linter configuration changed") && l.contains("oasdiff.yaml")),
+        "{:?}",
+        oasdiff.limitations
+    );
+
+    let stand_in_facts = common::repo::collect_with(
+        &[(
+            "migrations/001.sql",
+            "CREATE TABLE users (id BIGINT PRIMARY KEY);\n",
+        )],
+        &[(
+            "migrations/001.sql",
+            "CREATE TABLE users (id BIGINT PRIMARY KEY);\nCREATE INDEX idx_users ON users (id);\n",
+        )],
+        |tool| match tool {
+            "squawk" => {
+                "\ncase \"$*\" in *--config*--no-error-on-unmatched-pattern*|*--no-error-on-unmatched-pattern*--config*) printf '[]\\n' ;; *) printf 'missing --config or --no-error-on-unmatched-pattern: %s\\n' \"$*\" >&2; exit 2 ;; esac\n"
+            }
+            _ => "\nprintf '{\"version\":\"2.1.0\",\"runs\":[]}'\n",
+        },
+    );
+    assert_eq!(
+        find_facts(&stand_in_facts, "squawk").status,
+        BackendStatus::Ready,
+        "squawk without .squawk.toml must pass --config in scratch: {stand_in_facts:?}"
+    );
 }

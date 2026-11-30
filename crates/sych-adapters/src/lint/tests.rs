@@ -177,9 +177,11 @@ fn vacuum_config_tracks_viper_variants_and_nested_extends_while_isolating_bypass
         "extends:\n  - ./sub/nested.yaml\n  - [vacuum:oas, recommended]\n",
     )
     .expect("write ruleset");
+    fs::write(safe.path().join(".vacuumignore"), "").expect("write ignore");
+    fs::write(safe.path().join("rules/extra.ignore"), "").expect("write extra ignore");
     fs::write(
         safe.path().join("vacuum.conf.yml"),
-        "ruleset: ./rules/api.yaml\nallow-http: false\n",
+        "lint:\n  ruleset: ./rules/api.yaml\n  ignore-file:\n    - ./.vacuumignore\n    - ./rules/extra.ignore\n  allow-http: false\n  openlint: false\n",
     )
     .expect("write conf");
     let (configs, isolate_safe) = specs::inspect_vacuum_config(safe.path());
@@ -187,7 +189,9 @@ fn vacuum_config_tracks_viper_variants_and_nested_extends_while_isolating_bypass
     assert_eq!(
         configs,
         [
+            ".vacuumignore",
             "rules/api.yaml",
+            "rules/extra.ignore",
             "rules/shared.yaml",
             "rules/sub/nested.yaml",
             "vacuum.conf.yml",
@@ -204,11 +208,31 @@ fn vacuum_config_tracks_viper_variants_and_nested_extends_while_isolating_bypass
             "vacuum.conf.yaml",
             "functions: ./custom\nruleset: [./rules/api.yaml]\n",
         ),
+        ("vacuum.conf.yaml", "lint:\n  functions: ./custom\n"),
+        ("vacuum.conf.yaml", "lint:\n  output: /tmp/out.sarif\n"),
+        (
+            "vacuum.conf.yaml",
+            "lint:\n  fix: true\n  fix-file: ./out.yaml\n",
+        ),
+        (
+            "vacuum.conf.yaml",
+            "lint:\n  globbed-files: \"../*.yaml\"\n",
+        ),
+        ("vacuum.conf.yaml", "lint:\n  openlint: true\n"),
+        ("vacuum.conf.yaml", "lint: not-an-object\n"),
+        (
+            "vacuum.conf.yaml",
+            "lint:\n  ignore-file:\n    - ~/outside\n",
+        ),
+        ("vacuum.conf.yaml", "lint:\n  ruleset: $HOME/ruleset.yaml\n"),
+        ("vacuum.conf.yaml", "ruleset: ./ruleset.js\n"),
+        ("vacuum.conf.json", r#"{"lint.functions": "./custom"}"#),
         ("vacuum.conf.json", r#"{"allow-private-networks": "true"}"#),
         ("vacuum.conf.toml", "ignore-file = \"../outside\"\n"),
         ("vacuum.conf.ini", "functions=./custom\n"),
     ] {
         let dir = tempfile::tempdir().expect("tempdir");
+        fs::write(dir.path().join("ruleset.js"), "export default {};\n").expect("write js");
         fs::write(dir.path().join(cfg_name), body).expect("write");
         assert!(
             specs::inspect_vacuum_config(dir.path()).1,
@@ -220,9 +244,17 @@ fn vacuum_config_tracks_viper_variants_and_nested_extends_while_isolating_bypass
         "functionsDir: ./custom-js\n",
         "extends: https://example.invalid/ruleset.yaml\n",
         "extends:\n  - [../../outside.yaml, all]\n",
+        "extends: ./custom.mjs\n",
+        "overrides:\n  - files:\n      - \"*.yaml\"\n    extends: ./custom.cjs\n",
     ] {
         let dir = tempfile::tempdir().expect("tempdir");
         fs::create_dir_all(dir.path().join("rules")).expect("mkdir");
+        fs::write(dir.path().join("rules/custom.mjs"), "export default {};\n").expect("write mjs");
+        fs::write(
+            dir.path().join("rules/custom.cjs"),
+            "module.exports = {};\n",
+        )
+        .expect("write cjs");
         fs::write(dir.path().join("rules/nested.yaml"), nested_body).expect("write nested");
         fs::write(
             dir.path().join("rules/api.yaml"),
@@ -257,19 +289,23 @@ fn oasdiff_config_isolates_mixed_types_and_escaping_paths_while_preserving_synta
     let safe = tempfile::tempdir().expect("tempdir");
     fs::write(safe.path().join("err.txt"), "").expect("write err.txt");
     fs::write(
-        safe.path().join(".oasdiff.yaml"),
+        safe.path().join("oasdiff.yaml"),
         "err-ignore: ./err.txt\nexclude-extensions:\n  - x-internal\n",
     )
     .expect("write safe");
     let (found, unsafe_cfg) = oasdiff::inspect_config(safe.path());
     assert!(!unsafe_cfg);
-    assert_eq!(found, [".oasdiff.yaml", "err.txt"]);
+    assert_eq!(found, ["err.txt", "oasdiff.yaml"]);
 
     for (name, body) in [
         (".oasdiff.yaml", "template: 123\nerr-ignore: /etc/hosts\n"),
+        ("oasdiff.yaml", "err-ignore: ~/outside\n"),
+        ("oasdiff.yml", "warn-ignore: $HOME/outside\n"),
         (".oasdiff.yml", "warn-ignore: ../../outside\n"),
         (".oasdiff.json", r#"{"severity-levels": ["not-a-string"]}"#),
         (".oasdiff.toml", "template = 42\n"),
+        (".oasdiff.hcl", "err-ignore = \"/etc/hosts\"\n"),
+        ("oasdiff.env", "ERR_IGNORE=/etc/hosts\n"),
     ] {
         let dir = tempfile::tempdir().expect("tempdir");
         fs::write(dir.path().join(name), body).expect("write");
@@ -370,6 +406,10 @@ fn squawk_json_maps_zero_based_lines_and_rejects_empty_or_failed_exits() {
 
     assert_eq!(
         run::squawk("[]", Some(0)).expect("clean").0,
+        [] as [sych_core::CiDiagnostic; 0]
+    );
+    assert_eq!(
+        run::squawk("", Some(0)).expect("all excluded").0,
         [] as [sych_core::CiDiagnostic; 0]
     );
     assert!(

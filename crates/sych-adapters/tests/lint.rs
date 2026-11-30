@@ -371,7 +371,7 @@ fn tool_and_parse_failures_surface_lint_unavailable_gaps_in_fake_review() {
 fn emptied_openapi_and_viper_config_edge_cases_are_handled_by_pinned_tools() {
     let base = [
         ("api/users.yaml", BASE_OPENAPI),
-        ("vacuum.conf.yml", "ruleset: ./rules/api.yaml\n"),
+        ("vacuum.conf.yml", "lint:\n  ruleset: ./rules/api.yaml\n"),
         ("rules/api.yaml", "extends: ./nested.yaml\n"),
         (
             "rules/nested.yaml",
@@ -380,7 +380,7 @@ fn emptied_openapi_and_viper_config_edge_cases_are_handled_by_pinned_tools() {
     ];
     let head = [
         ("api/users.yaml", "{}\n"),
-        ("vacuum.conf.yml", "ruleset: ./rules/api.yaml\n"),
+        ("vacuum.conf.yml", "lint:\n  ruleset: ./rules/api.yaml\n"),
         ("rules/api.yaml", "extends: ./nested.yaml\n"),
         (
             "rules/nested.yaml",
@@ -431,4 +431,5 @@ fn emptied_openapi_and_viper_config_edge_cases_are_handled_by_pinned_tools() {
             .any(|d| d.code.as_deref() == Some("api-path-removed-without-deprecation")),
         "emptied OpenAPI spec reports removed endpoints in oasdiff: {oasdiff:?}"
     );
+    contracts::assert_squawk_exclusions_and_dotless_oasdiff_config();
 }
