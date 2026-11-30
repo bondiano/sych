@@ -12,8 +12,8 @@ mod oasdiff;
 pub(crate) mod run;
 mod specs;
 
+use std::fs;
 use std::path::Path;
-use std::{fs, io};
 
 use serde_json::json;
 use sych_core::{
@@ -350,9 +350,8 @@ fn run_linter(
         .filter(|c| root.join(c).is_file())
         .map(|c| (*c).to_owned())
         .collect();
-    facts
-        .limitations
-        .extend(changed_config(snapshot, linter.configs));
+    let tracked = specs::tracked_configs_for(linter.tool, linter.configs, snapshot);
+    facts.limitations.extend(changed_config(snapshot, &tracked));
 
     let mut args: Vec<String> = linter.args.iter().map(|a| (*a).to_owned()).collect();
     if let Err(err) = isolate(
@@ -369,19 +368,16 @@ fn run_linter(
     }
 
     if linter.tool == "vacuum" && !facts.config.is_empty() {
-        // Include any in-repository ruleset or ignore-file `vacuum.conf.yaml` names in
-        // `changed_config` tracking.
         let extra: Vec<&str> = facts
             .config
             .iter()
             .map(String::as_str)
-            .filter(|c| !linter.configs.contains(c))
+            .filter(|c| !tracked.contains(c))
             .collect();
         facts.limitations.extend(changed_config(snapshot, &extra));
     }
 
-    // Absolute paths: a repository file named like `--output-file=…` must never become an option.
-    args.extend(files.iter().map(|f| root.join(f).display().to_string()));
+    append_file_args(linter.tool, root, files, &mut args);
     if !sandbox::isolated() {
         facts.limitations.push(NOT_ISOLATED.into());
     }
@@ -436,6 +432,19 @@ fn run_linter(
     }
 }
 
+fn append_file_args(tool: &str, root: &Path, files: &[&str], args: &mut Vec<String>) {
+    if tool == "squawk" {
+        // `squawk` expands positional patterns via `glob::glob` in `root` and matches them
+        // against `.squawk.toml`'s repository-relative `excluded_paths`; `--` prevents option
+        // injection and `specs::escape_glob` keeps metacharacters literal.
+        args.push("--".into());
+        args.extend(files.iter().map(|f| specs::escape_glob(f)));
+    } else {
+        // Absolute paths: a repository file named like `--output-file=…` must never become an option.
+        args.extend(files.iter().map(|f| root.join(f).display().to_string()));
+    }
+}
+
 /// The limitation for the declared project `configs` this diff adds, changes or deletes: what
 /// the tool then reports is the author's selection.
 fn changed_config(snapshot: &LocalSnapshot, configs: &[&str]) -> Option<String> {
@@ -467,10 +476,10 @@ fn isolate(
     args: &mut Vec<String>,
     config: &mut Vec<String>,
     limitations: &mut Vec<String>,
-) -> io::Result<()> {
+) -> Result<(), String> {
     if tool == "oxlint" && run::oxlint_runs_code(root) {
         let isolated = scratch.join("oxlintrc.json");
-        fs::write(&isolated, "{}")?;
+        fs::write(&isolated, "{}").map_err(|e| e.to_string())?;
         args.extend([
             "--disable-nested-config".into(),
             "-c".into(),
@@ -486,15 +495,15 @@ fn isolate(
 
     if tool == "squawk" && !root.join(".squawk.toml").is_file() {
         let empty = scratch.join("squawk.toml");
-        fs::write(&empty, "")?;
+        fs::write(&empty, "").map_err(|e| e.to_string())?;
         args.extend(["--config".into(), empty.display().to_string()]);
     }
 
     if tool == "vacuum" {
-        let (present, unsafe_config) = specs::inspect_vacuum_config(root);
+        let (present, unsafe_config) = specs::inspect_vacuum_config(root)?;
         if unsafe_config {
             let isolated = scratch.join("vacuum.conf.yaml");
-            fs::write(&isolated, "{}\n")?;
+            fs::write(&isolated, "{}\n").map_err(|e| e.to_string())?;
             args.extend(["--config".into(), isolated.display().to_string()]);
             config.clear();
             limitations.push(
@@ -510,7 +519,7 @@ fn isolate(
 
     if tool == "clj-kondo" {
         let empty = scratch.join("clj-kondo-config");
-        fs::create_dir_all(&empty)?;
+        fs::create_dir_all(&empty).map_err(|e| e.to_string())?;
         args.extend([
             "--config-dir".into(),
             empty.display().to_string(),

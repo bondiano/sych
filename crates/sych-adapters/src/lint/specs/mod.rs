@@ -11,7 +11,7 @@ use serde_json::Value;
 use sych_core::db_schema::SqlDialect;
 use sych_core::{RepoPath, SourceSide};
 
-pub(super) use self::vacuum::{VACUUM_CONFIGS, inspect_vacuum_config};
+pub(super) use self::vacuum::{VACUUM_CONFIGS, inspect_vacuum_config, tracked_configs_for};
 use crate::db_schema::sql_parse::infer_dialect_from_sql;
 use crate::git::LocalSnapshot;
 
@@ -186,23 +186,23 @@ pub(super) fn parse_yaml_docs(text: &str) -> Result<Vec<Value>, serde_saphyr::Er
 }
 
 /// Parses `text` at `path` into untyped documents: returns `None` if `path` uses an unsupported
-/// format, `Some(Err(()))` on a genuine syntax error, and `Some(Ok(docs))` when parsed.
-pub(super) fn parse_structured_docs(path: &str, text: &str) -> Option<Result<Vec<Value>, ()>> {
+/// format, `Some(Err(reason))` on a syntax or parser error, and `Some(Ok(docs))` when parsed.
+pub(super) fn parse_structured_docs(path: &str, text: &str) -> Option<Result<Vec<Value>, String>> {
     let ext = Path::new(path).extension()?.to_str()?;
     if ext.eq_ignore_ascii_case("json") {
         Some(
             serde_json::from_str::<Value>(text)
                 .map(|v| vec![v])
-                .map_err(|_| ()),
+                .map_err(|e| e.to_string()),
         )
     } else if ext.eq_ignore_ascii_case("toml") {
         Some(
             toml::from_str::<Value>(text)
                 .map(|v| vec![v])
-                .map_err(|_| ()),
+                .map_err(|e| e.to_string()),
         )
     } else if ext.eq_ignore_ascii_case("yaml") || ext.eq_ignore_ascii_case("yml") {
-        Some(parse_yaml_docs(text).map_err(|_| ()))
+        Some(parse_yaml_docs(text).map_err(|e| e.to_string()))
     } else {
         None
     }
@@ -356,4 +356,21 @@ pub(super) fn repo_rel_from(base_dir: &str, rel: &str) -> Option<String> {
 /// Normalizes a repository-root-relative path (`./a/b` -> `a/b`).
 pub(super) fn repo_rel(rel: &str) -> Option<String> {
     repo_rel_from("", rel)
+}
+
+/// Escapes `glob` metacharacters (`?`, `*`, `[`, `]`) so `squawk`'s `glob::glob` treats `path` as
+/// a literal repository-relative filename.
+pub(super) fn escape_glob(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for ch in path.chars() {
+        match ch {
+            '?' | '*' | '[' | ']' => {
+                out.push('[');
+                out.push(ch);
+                out.push(']');
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
 }

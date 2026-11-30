@@ -1,4 +1,4 @@
-//! `vacuum.conf.*` Viper configuration and Spectral/`vacuum` ruleset inspection.
+//! `vacuum.conf` / `vacuum.conf.*` Viper configuration and Spectral/`vacuum` ruleset inspection.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -6,11 +6,13 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::{parse_structured_docs, parse_yaml_docs, repo_rel, repo_rel_from};
+use super::{parse_yaml_docs, repo_rel, repo_rel_from};
+use crate::git::LocalSnapshot;
 
-/// Configuration filenames Go Viper (`SetConfigName("vacuum.conf")`) discovers in the workspace
-/// root when `--config` is not passed.
-pub(in crate::lint) const VACUUM_CONFIGS: [&str; 12] = [
+/// Configuration filenames Go Viper (`SetConfigName("vacuum.conf")` + `SetConfigType("yaml")`)
+/// discovers in the workspace root when `--config` is not passed, including bare `vacuum.conf`.
+pub(in crate::lint) const VACUUM_CONFIGS: [&str; 13] = [
+    "vacuum.conf",
     "vacuum.conf.yaml",
     "vacuum.conf.yml",
     "vacuum.conf.json",
@@ -25,6 +27,42 @@ pub(in crate::lint) const VACUUM_CONFIGS: [&str; 12] = [
     "vacuum.conf.env",
 ];
 
+fn is_vacuum_config_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == "vacuum.conf" || lower.starts_with("vacuum.conf.")
+}
+
+/// Returns declared `configs` plus any root-level case-variant `vacuum.conf*` paths touched in
+/// `snapshot` when `tool == "vacuum"`.
+pub(in crate::lint) fn tracked_configs_for<'a>(
+    tool: &str,
+    configs: &[&'a str],
+    snapshot: &'a LocalSnapshot,
+) -> Vec<&'a str> {
+    let mut tracked = configs.to_vec();
+    if tool == "vacuum" {
+        for file in &snapshot.manifest.files {
+            for side in file.new.iter().chain(&file.old) {
+                let p = side.path.as_str();
+                if !p.contains('/') && is_vacuum_config_name(p) && !tracked.contains(&p) {
+                    tracked.push(p);
+                }
+            }
+        }
+    }
+
+    tracked
+}
+
+fn is_yaml_config_variant(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == "vacuum.conf"
+        || matches!(
+            Path::new(&lower).extension().and_then(|e| e.to_str()),
+            Some("yaml" | "yml" | "json")
+        )
+}
+
 fn is_builtin_ruleset(target: &str) -> bool {
     let Some(rest) = target
         .strip_prefix("spectral:")
@@ -38,12 +76,12 @@ fn is_builtin_ruleset(target: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// Inspects `vacuum.conf.*` in `root`: returns `(in_repo_config_files, needs_isolation)`.
-/// Isolation triggers when any Viper config (including its `lint` sub-object) or transitive local
-/// ruleset loads custom Go/JS functions or JS rulesets, enables HTTP/private network access or
-/// `openlint`/`fix`/`output`/`globbed-files`, uses escaping/env/tilde paths, or sits in an
-/// unparsed Viper config format.
-pub(in crate::lint) fn inspect_vacuum_config(root: &Path) -> (Vec<String>, bool) {
+/// Inspects `vacuum.conf` / `vacuum.conf.*` in `root`:
+/// - `Ok((in_repo_config_files, false))` when all present configs and transitive rulesets are safe;
+/// - `Ok((in_repo_config_files, true))` when isolation via `--config` is needed;
+/// - `Err(reason)` when a config or referenced ruleset fails to read or parse (fail-closed
+///   `LINT_UNAVAILABLE`, never invoking `vacuum` un-isolated on malformed or ambiguous YAML).
+pub(in crate::lint) fn inspect_vacuum_config(root: &Path) -> Result<(Vec<String>, bool), String> {
     let mut configs = BTreeSet::new();
     for cfg in VACUUM_CONFIGS {
         if root.join(cfg).is_file() {
@@ -54,7 +92,7 @@ pub(in crate::lint) fn inspect_vacuum_config(root: &Path) -> (Vec<String>, bool)
         for entry in entries.flatten() {
             if entry.file_type().is_ok_and(|t| t.is_file())
                 && let Some(name) = entry.file_name().to_str()
-                && name.to_ascii_lowercase().starts_with("vacuum.conf.")
+                && is_vacuum_config_name(name)
             {
                 configs.insert(name.to_owned());
             }
@@ -62,50 +100,37 @@ pub(in crate::lint) fn inspect_vacuum_config(root: &Path) -> (Vec<String>, bool)
     }
 
     if configs.is_empty() {
-        return (Vec::new(), false);
+        return Ok((Vec::new(), false));
     }
 
     let mut files = configs.clone();
     let mut visited_rulesets = BTreeSet::new();
     for cfg in configs {
-        let conf_path = root.join(&cfg);
-        let Ok(text) = fs::read_to_string(&conf_path) else {
-            if !is_structured_ext(&cfg) {
-                return (files.into_iter().collect(), true);
-            }
+        if !is_yaml_config_variant(&cfg) {
+            // `vacuum` sets `viper.SetConfigType("yaml")`, so non-YAML/JSON extensions (`.toml`,
+            // `.ini`, `.hcl`, `.env`, etc.) are isolated unconditionally.
+            return Ok((files.into_iter().collect(), true));
+        }
 
-            continue;
-        };
-        let Some(parsed) = parse_structured_docs(&cfg, &text) else {
-            return (files.into_iter().collect(), true);
-        };
-        let Ok(docs) = parsed else {
-            // Keep genuine syntax errors un-isolated so `vacuum` exits non-zero (`LINT_UNAVAILABLE`).
-            continue;
-        };
+        let conf_path = root.join(&cfg);
+        let text = fs::read_to_string(&conf_path).map_err(|e| format!("{cfg}: {e}"))?;
+        // `vacuum` decodes every `vacuum.conf*` file as YAML (`viper.SetConfigType("yaml")`),
+        // which also covers valid JSON. Any YAML parse failure fails closed with `Err`.
+        let docs = parse_yaml_docs(&text).map_err(|e| format!("invalid {cfg}: {e}"))?;
         for doc in docs {
-            let Value::Object(map) = doc else {
-                continue;
-            };
-            if inspect_vacuum_map(root, &map, &mut files, &mut visited_rulesets, 0) {
-                return (files.into_iter().collect(), true);
+            match doc {
+                Value::Null => {}
+                Value::Object(map) => {
+                    if inspect_vacuum_map(root, &map, &mut files, &mut visited_rulesets, 0)? {
+                        return Ok((files.into_iter().collect(), true));
+                    }
+                }
+                _ => return Err(format!("invalid {cfg}: expected a YAML mapping")),
             }
         }
     }
 
-    (files.into_iter().collect(), false)
-}
-
-fn is_structured_ext(path: &str) -> bool {
-    Path::new(path)
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| {
-            matches!(
-                e.to_ascii_lowercase().as_str(),
-                "yaml" | "yml" | "json" | "toml"
-            )
-        })
+    Ok((files.into_iter().collect(), false))
 }
 
 fn inspect_vacuum_map(
@@ -114,9 +139,9 @@ fn inspect_vacuum_map(
     files: &mut BTreeSet<String>,
     visited_rulesets: &mut BTreeSet<String>,
     depth: usize,
-) -> bool {
+) -> Result<bool, String> {
     if depth > 8 {
-        return true;
+        return Ok(true);
     }
 
     for (raw_key, val) in map {
@@ -127,10 +152,10 @@ fn inspect_vacuum_map(
         let normalized = raw_key.replace('_', "-").to_ascii_lowercase();
         if normalized == "lint" {
             let Some(sub_map) = val.as_object() else {
-                return true;
+                return Ok(true);
             };
-            if inspect_vacuum_map(root, sub_map, files, visited_rulesets, depth + 1) {
-                return true;
+            if inspect_vacuum_map(root, sub_map, files, visited_rulesets, depth + 1)? {
+                return Ok(true);
             }
 
             continue;
@@ -144,11 +169,16 @@ fn inspect_vacuum_map(
             }
             "ruleset" => {
                 let Some(s) = val.as_str() else {
-                    return true;
+                    return Ok(true);
                 };
-                !is_builtin_ruleset(s)
-                    && repo_rel(s)
-                        .is_none_or(|rel| inspect_ruleset_file(root, &rel, files, visited_rulesets))
+                if is_builtin_ruleset(s) {
+                    false
+                } else {
+                    let Some(rel) = repo_rel(s) else {
+                        return Ok(true);
+                    };
+                    inspect_ruleset_file(root, &rel, files, visited_rulesets)?
+                }
             }
             "ignore-file" => inspect_path_or_array(root, val, files),
             "base" | "ca-file" | "cert-file" | "key-file" | "changes" | "original"
@@ -158,10 +188,10 @@ fn inspect_vacuum_map(
             _ => false,
         };
         if unsafe_entry {
-            return true;
+            return Ok(true);
         }
     }
-    false
+    Ok(false)
 }
 
 fn inspect_single_path(root: &Path, val: &Value, files: &mut BTreeSet<String>) -> bool {
@@ -193,58 +223,45 @@ fn inspect_ruleset_file(
     rel: &str,
     files: &mut BTreeSet<String>,
     visited: &mut BTreeSet<String>,
-) -> bool {
+) -> Result<bool, String> {
     let Some(ext) = Path::new(rel).extension().and_then(|e| e.to_str()) else {
-        return true;
+        return Ok(true);
     };
-    let is_json = if ext.eq_ignore_ascii_case("json") {
-        true
-    } else if ext.eq_ignore_ascii_case("yaml") || ext.eq_ignore_ascii_case("yml") {
-        false
-    } else {
-        // Reject `.js`, `.cjs`, `.mjs`, `.so`, and other executable/unparsed ruleset extensions.
-        return true;
-    };
+    if !matches!(ext.to_ascii_lowercase().as_str(), "yaml" | "yml" | "json") {
+        // Isolate `.js`, `.cjs`, `.mjs`, `.so`, and other executable/unparsed ruleset extensions.
+        return Ok(true);
+    }
 
     if !visited.insert(rel.to_owned()) {
-        return false;
+        return Ok(false);
     }
 
     if visited.len() > 64 {
-        return true;
+        return Ok(true);
     }
 
     let ruleset_file = root.join(rel);
     if !ruleset_file.is_file() {
-        return false;
+        return Err(format!("ruleset {rel} not found"));
     }
 
     files.insert(rel.to_owned());
 
-    let Ok(rs_text) = fs::read_to_string(&ruleset_file) else {
-        return true;
-    };
-    let docs = if is_json {
-        serde_json::from_str::<Value>(&rs_text)
-            .map(|v| vec![v])
-            .map_err(|_| ())
-    } else {
-        parse_yaml_docs(&rs_text).map_err(|_| ())
-    };
-    let Ok(docs) = docs else {
-        return false;
-    };
-
+    let rs_text = fs::read_to_string(&ruleset_file).map_err(|e| format!("ruleset {rel}: {e}"))?;
+    let docs = parse_yaml_docs(&rs_text).map_err(|e| format!("invalid ruleset {rel}: {e}"))?;
     let parent_dir = rel.rsplit_once('/').map_or("", |(dir, _)| dir);
     for doc in docs {
-        let Value::Object(map) = doc else {
-            continue;
-        };
-        if inspect_ruleset_map(root, parent_dir, &map, files, visited, 0) {
-            return true;
+        match doc {
+            Value::Null => {}
+            Value::Object(map) => {
+                if inspect_ruleset_map(root, parent_dir, &map, files, visited, 0)? {
+                    return Ok(true);
+                }
+            }
+            _ => return Err(format!("invalid ruleset {rel}: expected a YAML mapping")),
         }
     }
-    false
+    Ok(false)
 }
 
 fn inspect_ruleset_map(
@@ -254,9 +271,9 @@ fn inspect_ruleset_map(
     files: &mut BTreeSet<String>,
     visited: &mut BTreeSet<String>,
     depth: usize,
-) -> bool {
+) -> Result<bool, String> {
     if depth > 8 {
-        return true;
+        return Ok(true);
     }
 
     for (raw_key, val) in map {
@@ -265,23 +282,30 @@ fn inspect_ruleset_map(
         }
 
         let key = raw_key.replace('_', "-").to_ascii_lowercase();
-        let unsafe_entry = match key.as_str() {
-            "functions" | "functions-dir" | "functionsdir" => true,
-            "extends" => inspect_extends_value(root, parent_dir, val, files, visited),
-            "overrides" => val.as_array().is_none_or(|items| {
-                items.iter().any(|item| {
-                    item.as_object().is_none_or(|ov_map| {
-                        inspect_ruleset_map(root, parent_dir, ov_map, files, visited, depth + 1)
-                    })
-                })
-            }),
-            _ => false,
-        };
-        if unsafe_entry {
-            return true;
+        match key.as_str() {
+            "functions" | "functions-dir" | "functionsdir" => return Ok(true),
+            "extends" => {
+                if inspect_extends_value(root, parent_dir, val, files, visited)? {
+                    return Ok(true);
+                }
+            }
+            "overrides" => {
+                let Some(items) = val.as_array() else {
+                    return Ok(true);
+                };
+                for item in items {
+                    let Some(ov_map) = item.as_object() else {
+                        return Ok(true);
+                    };
+                    if inspect_ruleset_map(root, parent_dir, ov_map, files, visited, depth + 1)? {
+                        return Ok(true);
+                    }
+                }
+            }
+            _ => {}
         }
     }
-    false
+    Ok(false)
 }
 
 fn inspect_extends_value(
@@ -290,9 +314,9 @@ fn inspect_extends_value(
     val: &Value,
     files: &mut BTreeSet<String>,
     visited: &mut BTreeSet<String>,
-) -> bool {
+) -> Result<bool, String> {
     let Some(targets) = extract_extends_targets(val) else {
-        return true;
+        return Ok(true);
     };
     for target in targets {
         if is_builtin_ruleset(target) {
@@ -300,13 +324,13 @@ fn inspect_extends_value(
         }
 
         let Some(child_rel) = repo_rel_from(parent_dir, target) else {
-            return true;
+            return Ok(true);
         };
-        if inspect_ruleset_file(root, &child_rel, files, visited) {
-            return true;
+        if inspect_ruleset_file(root, &child_rel, files, visited)? {
+            return Ok(true);
         }
     }
-    false
+    Ok(false)
 }
 
 fn extract_extends_targets(val: &Value) -> Option<Vec<&str>> {

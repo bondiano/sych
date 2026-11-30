@@ -312,7 +312,14 @@ pub fn assert_squawk_exclusions_and_dotless_oasdiff_config() {
             "migrations/001.sql",
             "CREATE TABLE users (id BIGINT PRIMARY KEY);\nCREATE INDEX idx_users ON users (id);\n",
         ),
-        (".squawk.toml", "excluded_paths = [\"*001.sql\"]\n"),
+        (
+            "migrations/002_[v1].sql",
+            "CREATE INDEX idx_glob ON users (id);\n",
+        ),
+        (
+            ".squawk.toml",
+            "excluded_paths = [\"migrations/001.sql\"]\n",
+        ),
         ("api/users.yaml", HEAD_OPENAPI),
         ("oasdiff.yaml", "exclude-extensions:\n  - x-internal\n"),
     ];
@@ -320,12 +327,16 @@ pub fn assert_squawk_exclusions_and_dotless_oasdiff_config() {
     let facts = common::architecture::with_tools(|options| lint::collect(&snap, options));
 
     let squawk = find_facts(&facts, "squawk");
-    assert_eq!(
-        squawk.status,
-        BackendStatus::Ready,
-        "excluded_paths matching all changed migrations must succeed rather than fail: {squawk:?}"
+    assert_eq!(squawk.status, BackendStatus::Ready, "{squawk:?}");
+    assert!(
+        squawk
+            .diagnostics
+            .iter()
+            .all(|d| d.path == "migrations/002_[v1].sql")
+            && !squawk.diagnostics.is_empty(),
+        "migrations/001.sql excluded by repo-relative excluded_paths while glob-escaped 002_[v1].sql is checked: {:?}",
+        squawk.diagnostics
     );
-    assert_eq!(squawk.diagnostics, []);
     assert!(
         squawk
             .limitations
@@ -347,6 +358,52 @@ pub fn assert_squawk_exclusions_and_dotless_oasdiff_config() {
         oasdiff.limitations
     );
 
+    let (_all_excl_repo, all_excl_snap) = make_snapshot(
+        &[(
+            "migrations/001.sql",
+            "CREATE TABLE users (id BIGINT PRIMARY KEY);\n",
+        )],
+        &[
+            (
+                "migrations/001.sql",
+                "CREATE TABLE users (id BIGINT PRIMARY KEY);\nCREATE INDEX idx_users ON users (id);\n",
+            ),
+            (
+                ".squawk.toml",
+                "excluded_paths = [\"migrations/001.sql\"]\n",
+            ),
+        ],
+    );
+    let all_excl_facts =
+        common::architecture::with_tools(|options| lint::collect(&all_excl_snap, options));
+    let all_excl_squawk = find_facts(&all_excl_facts, "squawk");
+    assert_eq!(
+        all_excl_squawk.status,
+        BackendStatus::Ready,
+        "{all_excl_squawk:?}"
+    );
+    assert_eq!(all_excl_squawk.diagnostics, []);
+    assert_fail_closed_and_scratch_squawk_config();
+}
+
+fn assert_fail_closed_and_scratch_squawk_config() {
+    let fail_closed = common::repo::collect_with(
+        &[("api/users.yaml", BASE_OPENAPI)],
+        &[
+            ("api/users.yaml", HEAD_OPENAPI),
+            ("vacuum.conf.yaml", "[1, 2]: 3\nfunctions: ./evil.js\n"),
+            (".oasdiff.yaml", "[1, 2]: 3\nerr-ignore: /etc/hosts\n"),
+        ],
+        |_| "\nprintf 'must never invoke tool un-isolated\\n' >&2\nexit 0\n",
+    );
+    for name in ["vacuum", "oasdiff"] {
+        assert_eq!(
+            find_facts(&fail_closed, name).status,
+            BackendStatus::Failed,
+            "{name} must fail closed before spawning: {fail_closed:?}"
+        );
+    }
+
     let stand_in_facts = common::repo::collect_with(
         &[(
             "migrations/001.sql",
@@ -358,7 +415,7 @@ pub fn assert_squawk_exclusions_and_dotless_oasdiff_config() {
         )],
         |tool| match tool {
             "squawk" => {
-                "\ncase \"$*\" in *--config*--no-error-on-unmatched-pattern*|*--no-error-on-unmatched-pattern*--config*) printf '[]\\n' ;; *) printf 'missing --config or --no-error-on-unmatched-pattern: %s\\n' \"$*\" >&2; exit 2 ;; esac\n"
+                "\ncase \"$*\" in *--config*\" -- migrations/001.sql\"*) printf '[]\\n' ;; *) printf 'bad squawk args: %s\\n' \"$*\" >&2; exit 2 ;; esac\n"
             }
             _ => "\nprintf '{\"version\":\"2.1.0\",\"runs\":[]}'\n",
         },
@@ -366,6 +423,6 @@ pub fn assert_squawk_exclusions_and_dotless_oasdiff_config() {
     assert_eq!(
         find_facts(&stand_in_facts, "squawk").status,
         BackendStatus::Ready,
-        "squawk without .squawk.toml must pass --config in scratch: {stand_in_facts:?}"
+        "squawk without .squawk.toml must pass --config and `-- migrations/001.sql`: {stand_in_facts:?}"
     );
 }

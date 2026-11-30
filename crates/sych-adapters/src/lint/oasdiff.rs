@@ -189,8 +189,24 @@ fn configure(
     scratch: &Path,
     facts: &mut LintFacts,
 ) -> Result<Option<PathBuf>, String> {
-    let (present_configs, unsafe_config) = inspect_config(root);
     let mut tracked_configs: BTreeSet<&str> = CONFIGS.into_iter().collect();
+    for file in &snapshot.manifest.files {
+        for side in file.new.iter().chain(&file.old) {
+            let p = side.path.as_str();
+            if !p.contains('/') && is_oasdiff_config_name(p) {
+                tracked_configs.insert(p);
+            }
+        }
+    }
+
+    let (present_configs, unsafe_config) = match inspect_config(root) {
+        Ok(res) => res,
+        Err(why) => {
+            let tracked: Vec<&str> = tracked_configs.into_iter().collect();
+            facts.limitations.extend(changed_config(snapshot, &tracked));
+            return Err(format!("{TOOL} configuration invalid: {why}"));
+        }
+    };
     for c in &present_configs {
         tracked_configs.insert(c.as_str());
     }
@@ -370,7 +386,12 @@ fn find_key_line(lines: &[&str], start: usize, end: usize, key: &str) -> Option<
         .map(|rel| start + rel)
 }
 
-pub(super) fn inspect_config(root: &Path) -> (Vec<String>, bool) {
+fn is_oasdiff_config_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with(".oasdiff.") || lower.starts_with("oasdiff.")
+}
+
+pub(super) fn inspect_config(root: &Path) -> Result<(Vec<String>, bool), String> {
     let mut configs = BTreeSet::new();
     for cfg in CONFIGS {
         if root.join(cfg).is_file() {
@@ -381,62 +402,58 @@ pub(super) fn inspect_config(root: &Path) -> (Vec<String>, bool) {
         for entry in entries.flatten() {
             if entry.file_type().is_ok_and(|t| t.is_file())
                 && let Some(name) = entry.file_name().to_str()
+                && is_oasdiff_config_name(name)
             {
-                let lower = name.to_ascii_lowercase();
-                if lower.starts_with(".oasdiff.") || lower.starts_with("oasdiff.") {
-                    configs.insert(name.to_owned());
-                }
+                configs.insert(name.to_owned());
             }
         }
     }
 
     let mut found = configs.clone();
     for cfg in configs {
-        let path = root.join(&cfg);
-        let Ok(text) = fs::read_to_string(&path) else {
-            if Path::new(&cfg)
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_none_or(|e| {
-                    !matches!(
-                        e.to_ascii_lowercase().as_str(),
-                        "yaml" | "yml" | "json" | "toml"
-                    )
-                })
-            {
-                return (found.into_iter().collect(), true);
-            }
+        let is_structured = Path::new(&cfg)
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| {
+                matches!(
+                    e.to_ascii_lowercase().as_str(),
+                    "yaml" | "yml" | "json" | "toml"
+                )
+            });
+        if !is_structured {
+            return Ok((found.into_iter().collect(), true));
+        }
 
-            continue;
-        };
+        let path = root.join(&cfg);
+        let text = fs::read_to_string(&path).map_err(|e| format!("{cfg}: {e}"))?;
         let Some(parsed) = specs::parse_structured_docs(&cfg, &text) else {
-            return (found.into_iter().collect(), true);
+            return Ok((found.into_iter().collect(), true));
         };
-        let Ok(docs) = parsed else {
-            // Keep genuine syntax errors un-isolated so `oasdiff` fails (`LINT_UNAVAILABLE`).
-            continue;
-        };
+        let docs = parsed.map_err(|e| format!("{cfg}: {e}"))?;
         for doc in docs {
-            let serde_json::Value::Object(map) = doc else {
-                continue;
-            };
-            for (raw_key, val) in map {
-                let key = raw_key.replace('_', "-").to_ascii_lowercase();
-                if PATH_KEYS.contains(&key.as_str()) && !val.is_null() {
-                    let Some(s) = val.as_str() else {
-                        return (found.into_iter().collect(), true);
-                    };
-                    let Some(rel) = specs::repo_rel(s) else {
-                        return (found.into_iter().collect(), true);
-                    };
-                    if root.join(&rel).is_file() {
-                        found.insert(rel);
+            match doc {
+                serde_json::Value::Null => {}
+                serde_json::Value::Object(map) => {
+                    for (raw_key, val) in map {
+                        let key = raw_key.replace('_', "-").to_ascii_lowercase();
+                        if PATH_KEYS.contains(&key.as_str()) && !val.is_null() {
+                            let Some(s) = val.as_str() else {
+                                return Ok((found.into_iter().collect(), true));
+                            };
+                            let Some(rel) = specs::repo_rel(s) else {
+                                return Ok((found.into_iter().collect(), true));
+                            };
+                            if root.join(&rel).is_file() {
+                                found.insert(rel);
+                            }
+                        }
                     }
                 }
+                _ => return Err(format!("{cfg}: expected a mapping")),
             }
         }
     }
-    (found.into_iter().collect(), false)
+    Ok((found.into_iter().collect(), false))
 }
 
 fn new_facts(snapshot: &LocalSnapshot, files: Vec<String>) -> LintFacts {
