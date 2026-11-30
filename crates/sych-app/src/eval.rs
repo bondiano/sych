@@ -258,9 +258,15 @@ pub fn run(
         );
     }
 
+    let options = serde_saphyr::options! {
+        with_snippet: false,
+        strict_booleans: true,
+        leading_zero_numbers_as_strings: true,
+        non_finite_float_policy: serde_saphyr::NonFiniteFloatPolicy::PassThrough,
+    };
     let suite: Suite = fs::read_to_string(suite_path)
         .map_err(|e| e.to_string())
-        .and_then(|t| serde_yaml_ng::from_str(&t).map_err(|e| e.to_string()))
+        .and_then(|t| serde_saphyr::from_str_with_options(&t, options).map_err(|e| e.to_string()))
         .map_err(|err| {
             Failure::invalid(format!("invalid suite {}: {err}", suite_path.display()))
         })?;

@@ -8,7 +8,7 @@ use crate::quality::Tolerated;
 use crate::quality::stages::{Losses, Shown, Spread};
 
 fn case(variant: &str, start: u32, end: u32) -> QualityCase {
-    serde_yaml_ng::from_str(&format!(
+    serde_saphyr::from_str(&format!(
         "schema_version: 1\nid: c\nsplit: development\nlanguage: go\nvariant: {variant}\n\
          profiles: [correctness]\nrationale: r\nexpected:\n  obligations:\n    - {{ rule_id: EFFECT-01, expected_status: violated }}\n  \
          findings:\n    - category: defect\n      semantic_target: t\n      required_condition: c\n      \

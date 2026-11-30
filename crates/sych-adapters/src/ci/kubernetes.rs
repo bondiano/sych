@@ -1,7 +1,6 @@
 //! Rendered Kubernetes manifests (`helm template`, `kustomize build`): multi-document YAML
 //! reduced to rollout structure. Env values, `ConfigMap` and `Secret` data are never read.
 
-use serde::Deserialize;
 use serde_json::Value;
 use sych_core::CiFacts;
 use sych_core::kubernetes::{EvidenceStage, K8sObject, RenderedManifests};
@@ -137,8 +136,20 @@ fn stage(doc: &Value) -> EvidenceStage {
 pub fn parse(text: &str, facts: &mut CiFacts) -> Result<(), CiError> {
     let mut rendered = RenderedManifests::default();
     let mut docs = Vec::new();
-    for doc in serde_yaml_ng::Deserializer::from_str(text) {
-        let v = Value::deserialize(doc).map_err(|e| malformed(facts, &e))?;
+    let options = serde_saphyr::options! {
+        with_snippet: false,
+        strict_booleans: true,
+        leading_zero_numbers_as_strings: true,
+        non_finite_float_policy: serde_saphyr::NonFiniteFloatPolicy::PassThrough,
+        budget: serde_saphyr::budget! {
+            max_documents: MAX_RECORDS * 8,
+            max_nodes: 2_000_000,
+            max_events: 8_000_000,
+        },
+    };
+    for v in serde_saphyr::from_multiple_with_options::<Value>(text, options)
+        .map_err(|e| malformed(facts, &e))?
+    {
         match v["kind"].as_str() {
             Some(k) if k.ends_with("List") => {
                 docs.extend(v["items"].as_array().cloned().unwrap_or_default());
@@ -268,5 +279,80 @@ metadata: {name: web}
     fn malformed_yaml_and_kindless_documents_are_errors() {
         assert!(parse("kind: [", &mut facts()).is_err());
         assert!(parse("apiVersion: v1\nmetadata: {name: x}\n", &mut facts()).is_err());
+    }
+
+    #[test]
+    fn malformed_yaml_errors_never_echo_secret_or_env_values() {
+        let syntax_bad = "apiVersion: v1\nkind: Secret\nmetadata: {name: db}\n\
+                          stringData: {password: hunter2-secret, pin: pin99, sha: 48e9102}\nspec: [\n";
+        let err = parse(syntax_bad, &mut facts()).expect_err("syntax error");
+        let text = format!("{err} {err:?}");
+        assert!(
+            !text.contains("hunter2-secret")
+                && !text.contains("pin99")
+                && !text.contains("48e9102"),
+            "{text}"
+        );
+
+        let kindless = "apiVersion: v1\nmetadata: {name: db}\nstringData: {sha: 48e9102}\n";
+        let err = parse(kindless, &mut facts()).expect_err("kindless error");
+        let text = format!("{err} {err:?}");
+        assert!(!text.contains("48e9102"), "{text}");
+
+        let dup_key = "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\n\
+                       spec:\n  env: [{name: KEY, value: pin99}]\n  replicas: 1\n  replicas: 2\n";
+        let err = parse(dup_key, &mut facts()).expect_err("duplicate key error");
+        let text = format!("{err} {err:?}");
+        assert!(!text.contains("pin99"), "{text}");
+    }
+
+    #[test]
+    fn yaml_12_scalars_and_overflowing_tokens_preserve_facts_without_leaking() {
+        let yaml = "---\n\
+            apiVersion: v1\nkind: Secret\nmetadata: {name: off}\n\
+            stringData: {token: 48e9102, inf_val: .inf, nan_val: .nan}\n---\n\
+            apiVersion: apps/v1\nkind: Deployment\n\
+            metadata: {name: 0123, namespace: no}\n\
+            spec:\n  selector: {matchLabels: {tier: no, rev: 0123}}\n  \
+            template:\n    metadata: {labels: {tier: no, rev: 0123}}\n    \
+            spec:\n      containers:\n        - name: on\n          \
+            env:\n            - {name: GIT_SHA, value: 48e9102}\n            \
+            - {name: S, valueFrom: {secretKeyRef: {name: off, key: token}}}\n            \
+            - {name: C, valueFrom: {configMapKeyRef: {name: 0755, key: cfg}}}\n      \
+            volumes:\n        - {name: v, persistentVolumeClaim: {claimName: 00}}\n---\n\
+            apiVersion: example.com/v1\nkind: On\nmetadata: {name: custom}\n";
+        let mut f = facts();
+        parse(yaml, &mut f).expect("yaml 1.2 scalars and overflowing tokens parse");
+        let m = f.kubernetes.expect("kubernetes");
+        assert_eq!(m.objects.len(), 1);
+        let deploy = &m.objects[0];
+        assert_eq!(deploy.name, "0123");
+        assert_eq!(deploy.namespace.as_deref(), Some("no"));
+        assert!(!deploy.selector_mismatch);
+        assert_eq!(deploy.without_readiness, ["on"]);
+        assert_eq!(deploy.secret_refs, ["off"]);
+        assert_eq!(deploy.config_refs, ["0755"]);
+        assert_eq!(deploy.persistent_claims, ["00"]);
+        assert_eq!(m.unsupported_kinds, ["On"]);
+        let serialized = serde_json::to_string(&m).expect("json");
+        assert!(!serialized.contains("48e9102"), "{serialized}");
+    }
+
+    #[test]
+    fn manifests_beyond_max_records_record_a_limitation_instead_of_failing() {
+        let count = MAX_RECORDS + 5;
+        let yaml = "---\napiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec: {}\n"
+            .repeat(count);
+        let mut f = facts();
+        parse(&yaml, &mut f).expect("over-cap manifest parses");
+        let m = f.kubernetes.expect("kubernetes");
+        assert_eq!(m.objects.len(), MAX_RECORDS);
+        assert!(
+            f.limitations
+                .iter()
+                .any(|l| l.contains(&format!("objects over {MAX_RECORDS} were not read"))),
+            "{:?}",
+            f.limitations
+        );
     }
 }

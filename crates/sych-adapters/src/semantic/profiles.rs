@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-use serde::Deserialize;
 use serde_json::{Value, json};
 use sych_core::Language;
 
@@ -272,13 +271,22 @@ fn typescript_version(root: &Path) -> Result<(String, &'static str), ToolError> 
 /// pnpm 11+ writes a multi-document lockfile (package-manager pin first), so all documents
 /// are read.
 fn pnpm_typescript(text: &str) -> BTreeSet<String> {
-    let documents: Vec<serde_yaml_ng::Value> = serde_yaml_ng::Deserializer::from_str(text)
-        .map_while(|doc| serde_yaml_ng::Value::deserialize(doc).ok())
-        .collect();
+    let options = serde_saphyr::options! {
+        with_snippet: false,
+        strict_booleans: true,
+        leading_zero_numbers_as_strings: true,
+        non_finite_float_policy: serde_saphyr::NonFiniteFloatPolicy::PassThrough,
+        budget: serde_saphyr::budget! {
+            max_nodes: 2_000_000,
+            max_events: 8_000_000,
+        },
+    };
+    let documents: Vec<Value> =
+        serde_saphyr::from_multiple_with_options(text, options).unwrap_or_default();
     documents
         .iter()
         .flat_map(|lock| match lock.get("importers") {
-            Some(serde_yaml_ng::Value::Mapping(map)) => map.values().collect(),
+            Some(Value::Object(map)) => map.values().collect(),
             _ => vec![lock],
         })
         .flat_map(|importer| {

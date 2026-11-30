@@ -54,7 +54,7 @@ fn ledger(base: &[(&str, &str)], head: &[(&str, &str)]) -> EffectLedger {
         max_blob_bytes: 1 << 20,
     })
     .expect("snapshot");
-    let registry: Vec<Effect> = serde_yaml_ng::from_str(REGISTRY).expect("registry");
+    let registry: Vec<Effect> = serde_saphyr::from_str(REGISTRY).expect("registry");
     let facts = syntax::collect(&snapshot, &registry);
     effects::ledger(
         &snapshot.snapshot.id,

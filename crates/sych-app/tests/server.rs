@@ -24,7 +24,7 @@ use database::TestDir;
 const SECRET: &str = "webhook-secret";
 
 fn connection(max_body_bytes: u32) -> GithubConnection {
-    serde_yaml_ng::from_str(&format!(
+    serde_saphyr::from_str(&format!(
         "id: gh\napp_id: 1\nprivate_key_file_env: KEY\nwebhook_secret_env: HOOK\n\
          repositories: [o/r]\nbot_login: sych[bot]\nmax_body_bytes: {max_body_bytes}"
     ))

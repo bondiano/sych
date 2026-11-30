@@ -422,12 +422,21 @@ fn read_cases(suite: &Path) -> Result<Vec<Parsed>, String> {
         .filter(|p| p.extension().is_some_and(|x| x == "yaml"))
         .collect();
     paths.sort();
+    let options = serde_saphyr::options! {
+        with_snippet: false,
+        strict_booleans: true,
+        leading_zero_numbers_as_strings: true,
+        non_finite_float_policy: serde_saphyr::NonFiniteFloatPolicy::PassThrough,
+    };
     Ok(paths
         .into_iter()
         .map(|p| {
             let parsed = fs::read_to_string(&p)
                 .map_err(|e| e.to_string())
-                .and_then(|t| serde_yaml_ng::from_str(&t).map_err(|e| e.to_string()));
+                .and_then(|t| {
+                    serde_saphyr::from_str_with_options(&t, options.clone())
+                        .map_err(|e| e.to_string())
+                });
             (p, parsed)
         })
         .collect())

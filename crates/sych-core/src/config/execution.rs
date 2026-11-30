@@ -249,7 +249,7 @@ mod tests {
         let yaml = "enabled: true\nallowed_profiles: [go-test]\nprofiles:\n  go-test:\n    image: golang:1.26@sha256:0000000000000000000000000000000000000000000000000000000000000000\n    executable: /usr/local/go/bin/go\n    args: [test, {param: race, one_of: [-race, -count=1]}, ./...]\n    timeout_seconds: 300\n";
         Execution {
             enabled,
-            ..serde_yaml_ng::from_str(yaml).expect("execution")
+            ..serde_saphyr::from_str(yaml).expect("execution")
         }
     }
 

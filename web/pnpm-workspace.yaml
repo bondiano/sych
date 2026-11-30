@@ -4,3 +4,12 @@ allowBuilds:
 
 # Delay updates to freshly published npm releases by 7 days (in minutes).
 minimumReleaseAge: 10080
+
+# Pin patched transitive dev dependencies flagged by OSV-Scanner (#240).
+overrides:
+  '@hono/node-server@<2.1.6': '>=2.1.6'
+  'decode-uri-component@<0.5.1': '>=0.5.1'
+  'glob@>=10 <14.0.2': '>=14.0.2'
+  'hono@<4.13.16': '>=4.13.16'
+  'minimatch@>=10 <11.0.1': '>=11.0.1'
+  'zod@<4.6.6': '>=4.6.6'
