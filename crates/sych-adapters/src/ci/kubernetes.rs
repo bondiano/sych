@@ -137,6 +137,7 @@ pub fn parse(text: &str, facts: &mut CiFacts) -> Result<(), CiError> {
     let mut rendered = RenderedManifests::default();
     let mut docs = Vec::new();
     let options = serde_saphyr::options! {
+        with_snippet: false,
         budget: serde_saphyr::budget! {
             max_documents: MAX_RECORDS * 8,
             max_nodes: 2_000_000,
@@ -275,6 +276,24 @@ metadata: {name: web}
     fn malformed_yaml_and_kindless_documents_are_errors() {
         assert!(parse("kind: [", &mut facts()).is_err());
         assert!(parse("apiVersion: v1\nmetadata: {name: x}\n", &mut facts()).is_err());
+    }
+
+    #[test]
+    fn malformed_yaml_errors_never_echo_secret_or_env_values() {
+        let syntax_bad = "apiVersion: v1\nkind: Secret\nmetadata: {name: db}\n\
+                          stringData: {password: hunter2-secret, pin: pin99}\nspec: [\n";
+        let err = parse(syntax_bad, &mut facts()).expect_err("syntax error");
+        let text = format!("{err} {err:?}");
+        assert!(
+            !text.contains("hunter2-secret") && !text.contains("pin99"),
+            "{text}"
+        );
+
+        let dup_key = "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\n\
+                       spec:\n  env: [{name: KEY, value: pin99}]\n  replicas: 1\n  replicas: 2\n";
+        let err = parse(dup_key, &mut facts()).expect_err("duplicate key error");
+        let text = format!("{err} {err:?}");
+        assert!(!text.contains("pin99"), "{text}");
     }
 
     #[test]

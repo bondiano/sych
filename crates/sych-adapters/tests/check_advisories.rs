@@ -97,7 +97,10 @@ fn future_suppression_review_dates_pass_validation() {
          [[IgnoredVulns]]\nid = \"GHSA-0000-0000-0002\"\nignoreUntil = 2027-02-01\n\
          reason = \"Legacy field still validated.\"\n\n\
          [[PackageOverrides]]\nname = \"example-pkg\"\nignore = true\n\
-         effectiveUntil = 2027-03-01\nreason = \"Temporary override.\"\n",
+         effectiveUntil = 2027-03-01\nreason = \"Temporary override.\"\n\n\
+         [[PackageOverrides]]\nname = \"vuln-subtable-pkg\"\neffectiveUntil = 2027-03-15\n\
+         reason = \"Scoped vulnerability override.\"\n[PackageOverrides.vulnerability]\nignore = true\n\n\
+         [[PackageOverrides]]\nname = \"license-only-pkg\"\n[PackageOverrides.license]\noverride = [\"MIT\"]\n",
     )
     .expect("osv-scanner.toml");
 
@@ -215,6 +218,31 @@ fn invalid_osv_suppressions_exit_two() {
         (
             "expired PackageOverrides ignore",
             "[[PackageOverrides]]\nname = \"pkg\"\nignore = true\neffectiveUntil = 2026-10-01\nreason = \"old\"\n",
+            "has expired",
+        ),
+        (
+            "non-table PackageOverrides entry",
+            "PackageOverrides = [\"not-a-table\"]\n",
+            "PackageOverrides[0]: expected table entry",
+        ),
+        (
+            "non-table PackageOverrides.vulnerability",
+            "[[PackageOverrides]]\nname = \"pkg\"\nvulnerability = \"bad\"\n",
+            "PackageOverrides[0].vulnerability: expected table entry",
+        ),
+        (
+            "PackageOverrides.vulnerability.ignore missing review date",
+            "[[PackageOverrides]]\nname = \"pkg\"\nreason = \"waiting\"\n[PackageOverrides.vulnerability]\nignore = true\n",
+            "missing effectiveUntil",
+        ),
+        (
+            "PackageOverrides.vulnerability.ignore missing name and reason",
+            "[[PackageOverrides]]\neffectiveUntil = 2027-02-01\n[PackageOverrides.vulnerability]\nignore = true\n",
+            "missing name",
+        ),
+        (
+            "PackageOverrides.vulnerability.ignore expired date",
+            "[[PackageOverrides]]\nname = \"pkg\"\neffectiveUntil = 2026-10-01\nreason = \"old\"\n[PackageOverrides.vulnerability]\nignore = true\n",
             "has expired",
         ),
     ];

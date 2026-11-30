@@ -57,6 +57,7 @@ jobs:
         id: scan
         env:
           EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
         run: |
           set +e
           scripts/check-advisories --report-file advisory-report.md
@@ -69,11 +70,11 @@ jobs:
           if ((code >= 2)); then
             exit "$code"
           fi
-          if [[ "$EVENT_NAME" == "pull_request" ]] && ((code != 0)); then
+          if [[ "$EVENT_NAME" == "pull_request" || "$GITHUB_REF" != "refs/heads/main" ]] && ((code != 0)); then
             exit "$code"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name != 'pull_request' && (steps.scan.outputs.exit_code == '0' || steps.scan.outputs.exit_code == '1')
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (steps.scan.outputs.exit_code == '0' || steps.scan.outputs.exit_code == '1')
         with:
           name: advisory-report
           path: advisory-report.md

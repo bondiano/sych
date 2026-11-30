@@ -150,7 +150,19 @@ except tomllib.TOMLDecodeError as exc:
     print(f"check-advisories: {deny_path}: invalid TOML: {exc}", file=sys.stderr)
     sys.exit(2)
 
-for idx, entry in enumerate(deny_data.get("advisories", {}).get("ignore", [])):
+advisories_section = deny_data.get("advisories", {})
+if not isinstance(advisories_section, dict):
+    errors.append(f"{deny_path}: advisories: expected table")
+    deny_ignores: list[object] = []
+else:
+    raw_ignores = advisories_section.get("ignore", [])
+    if not isinstance(raw_ignores, list):
+        errors.append(f"{deny_path}: advisories.ignore: expected array")
+        deny_ignores = []
+    else:
+        deny_ignores = raw_ignores
+
+for idx, entry in enumerate(deny_ignores):
     if isinstance(entry, str):
         errors.append(
             f"{deny_path}: advisories.ignore[{idx}] ({entry}): must be a table with "
@@ -190,7 +202,12 @@ if osv_path.is_file():
         print(f"check-advisories: {osv_path}: invalid TOML: {exc}", file=sys.stderr)
         sys.exit(2)
 
-    for idx, entry in enumerate(osv_data.get("IgnoredVulns", [])):
+    ignored_vulns = osv_data.get("IgnoredVulns", [])
+    if not isinstance(ignored_vulns, list):
+        errors.append(f"{osv_path}: IgnoredVulns: expected array of tables")
+        ignored_vulns = []
+
+    for idx, entry in enumerate(ignored_vulns):
         if not isinstance(entry, dict):
             errors.append(f"{osv_path}: IgnoredVulns[{idx}]: expected table entry")
             continue
@@ -205,8 +222,25 @@ if osv_path.is_file():
             errors.append(f"{osv_path}: {vuln_id}: missing non-empty reason")
         validate_osv_dates(entry, str(osv_path), vuln_id)
 
-    for idx, entry in enumerate(osv_data.get("PackageOverrides", [])):
-        if not isinstance(entry, dict) or not entry.get("ignore"):
+    pkg_overrides = osv_data.get("PackageOverrides", [])
+    if not isinstance(pkg_overrides, list):
+        errors.append(f"{osv_path}: PackageOverrides: expected array of tables")
+        pkg_overrides = []
+
+    for idx, entry in enumerate(pkg_overrides):
+        if not isinstance(entry, dict):
+            errors.append(f"{osv_path}: PackageOverrides[{idx}]: expected table entry")
+            continue
+        vuln_section = entry.get("vulnerability")
+        if vuln_section is not None and not isinstance(vuln_section, dict):
+            errors.append(
+                f"{osv_path}: PackageOverrides[{idx}].vulnerability: expected table entry"
+            )
+            continue
+        ignores_vulns = bool(entry.get("ignore")) or (
+            isinstance(vuln_section, dict) and bool(vuln_section.get("ignore"))
+        )
+        if not ignores_vulns:
             continue
         raw_name = entry.get("name")
         pkg_name = raw_name.strip() if isinstance(raw_name, str) else ""
