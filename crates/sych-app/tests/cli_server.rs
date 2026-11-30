@@ -17,7 +17,7 @@ mod fake_model;
 mod world;
 
 use world::database::inspect;
-use world::{World, commit, commit_result, git, now, world, world_with};
+use world::{World, advance, commit, commit_result, git, now, world, world_with};
 
 fn config(dir: &Path) -> PathBuf {
     let path = dir.join("cli.yaml");
@@ -369,7 +369,7 @@ async fn review_change_passes_redacted_pr_description_to_discovery_only() {
         "{discovery_user}"
     );
     assert!(
-        discovery_user.contains("[secret values redacted]>>>"),
+        discovery_user.contains("the author's description of the change (low trust)>>>"),
         "{discovery_user}"
     );
     assert!(!discovery_user.contains(CANARY), "{discovery_user}");
@@ -413,4 +413,113 @@ async fn server_worker_falls_back_to_commit_messages_when_pr_body_is_empty() {
         fallback_user.contains("src/c.rs") && !fallback_user.contains("Chore"),
         "bodyless PR falls back to commit messages: {fallback_user}"
     );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn review_change_rejects_source_backed_outputs_and_invalid_models_with_exit_2() {
+    let w = world(None).await;
+    let (cfg, pem) = change_cli_config(&w, "http://127.0.0.1:9/api/v1");
+    let cfg_arg = cfg.to_str().expect("utf8");
+
+    let bad_outputs: &[&[&str]] = &[
+        &["--out-dir", "bundle"],
+        &["--open"],
+        &["--fixes-patch", "fixes.patch"],
+        &["--format", "markdown"],
+        &["--format", "html"],
+        &["--format", "report-view"],
+        &["--models", "no-such-profile"],
+    ];
+    for extra in bad_outputs {
+        let out = Command::new(env!("CARGO_BIN_EXE_sych"))
+            .args(["review", "--change", "github:gh:o/r:7", "--config", cfg_arg])
+            .args(*extra)
+            .env("CLI_APP_KEY", &pem)
+            .env("CLI_HOOK", "hook-secret")
+            .output()
+            .expect("sych");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "flags {extra:?}: {stderr}");
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn server_worker_retries_transient_pr_read_before_freezing_and_recovers_description() {
+    let model = fake_model::start_with(proposing_candidate);
+    let w = world_with(None, Some(&model.endpoint)).await;
+    let head = w.branch("src/d.rs");
+    {
+        let mut s = fake_github::lock(&w.fake);
+        let mut p = fake_github::pull_json(7, &head, &w.base);
+        p["title"] = json!("Retryable title");
+        p["body"] = json!("Recovered after 502.");
+        s.pulls.insert(7, p);
+    }
+
+    w.pr_event("d-retry-desc", "opened", &head).await;
+    w.schedule(6).await;
+
+    fake_github::lock(&w.fake).fail_next.insert(
+        "GET /repos/o/r/pulls/7".into(),
+        (502, json!({"message": "Bad Gateway"})),
+    );
+    assert!(w.engine.work_once().await.expect("first attempt releases"));
+    assert_eq!(w.states().await, ["RUNNING"]);
+
+    advance(5);
+    assert!(w.engine.work_once().await.expect("retry completes"));
+    assert_eq!(w.states().await, ["COMPLETED"]);
+
+    let requests = model.requests();
+    let user = find_schema(&requests, &["discovery", "review"])["messages"][1]["content"]
+        .as_str()
+        .expect("user");
+    assert!(
+        user.contains("Retryable title\n\nRecovered after 502."),
+        "{user}"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn server_worker_marks_run_failed_when_claimed_review_errors_before_session() {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+    use sych_adapters::github::Github;
+    use sych_app::args::ModelSelection;
+    use sych_app::server::{Conn, Engine};
+
+    let w = world(None).await;
+    let head = w.branch("src/e.rs");
+    w.open_pull(&head, &w.base, false);
+    w.pr_event("d-bad-model", "opened", &head).await;
+    w.schedule(6).await;
+
+    let url = fake_github::lock(&w.fake).base.clone();
+    let conn = &w.engine.conns["gh"];
+    let conns = BTreeMap::from([(
+        "gh".into(),
+        Conn {
+            gh: Github::new(&url, world::app_key()).expect("gh"),
+            binding: conn.binding.clone(),
+            config: conn.config.clone(),
+        },
+    )]);
+    let mut bad_review = w.engine.review.clone();
+    bad_review.models = ModelSelection::Profile("nonexistent".into());
+    let bad_engine = Engine {
+        app: Arc::clone(&w.app),
+        conns,
+        store: w.engine.store.clone(),
+        review: bad_review,
+        owner: "w-bad".into(),
+        lease_seconds: 60,
+        after_evidence_seconds: w.engine.after_evidence_seconds,
+        heartbeat: w.engine.heartbeat,
+        public_base_url: None,
+        retention: w.engine.retention,
+        digest: None,
+        now,
+    };
+    assert!(bad_engine.work_once().await.expect("work_once"));
+    assert_eq!(w.states().await, ["FAILED"]);
 }

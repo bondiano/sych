@@ -246,6 +246,21 @@ impl Engine {
         let intent = match conn.gh.pull(&change.full_name, change.number, token).await {
             Ok(pull) => pull.description(),
             Err(err) => {
+                if let Some(at) = retry_at(
+                    err.kind,
+                    claim.attempts,
+                    err.retry_after_seconds,
+                    0,
+                    (self.now)().as_second(),
+                    claim.deadline,
+                ) {
+                    tracing::info!(run = %claim.run.id, at, error = %err, "job retried later");
+                    storage
+                        .release(&claim.fence, at, Some(&err.to_string()), (self.now)())
+                        .await?;
+                    return Ok(None);
+                }
+
                 tracing::warn!(
                     run = %claim.run.id,
                     change = change.id,
@@ -370,9 +385,16 @@ impl Engine {
                 }
             }
         };
-        // The session already marked a failed run under its fence.
+        // `session.save` marks a failed run under its fence once reached; `fail_claimed` covers
+        // an earlier failure (such as `pin`, `model_profile` or `derived_facts`) and is a no-op
+        // once the run is already terminal or no longer under this fence.
         if let Err(e) = outcome {
-            tracing::warn!(run = %claim.run.id, error = %format!("{e:#}"), "analysis ended without a result");
+            let reason = format!("{e:#}");
+            tracing::warn!(run = %claim.run.id, error = %reason, "analysis ended without a result");
+            self.app
+                .storage
+                .fail_claimed(&claim.fence, &claim.run.id, &reason, (self.now)())
+                .await?;
             self.app
                 .storage
                 .enqueue_failure_check(&claim.run, (self.now)().as_second())

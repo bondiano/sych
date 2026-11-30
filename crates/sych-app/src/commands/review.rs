@@ -1,15 +1,19 @@
 use std::io::{self, IsTerminal};
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
 use sych_adapters::git::capture_local_head;
-use sych_core::SnapshotHeadKind;
+use sych_core::config::{Mode, RunMode, ServerConfig};
+use sych_core::scm::ScmErrorKind;
+use sych_core::{SnapshotHeadKind, redact};
 use sych_storage::Storage;
 use tokio::time;
 
 use crate::args::{ModelSelection, ReportOutput, ReviewArguments};
+use crate::backend::{self, ResolveError};
 use crate::errors::Failure;
 use crate::output::{
     EmitMode, emit, emit_json, emit_report_with_source_repo, validate_report_output,
@@ -17,6 +21,7 @@ use crate::output::{
 use crate::render::ReportFormat;
 use crate::server::App;
 use crate::server::build::{EngineConfig, connections, engine};
+use crate::server::requests::RequestError;
 use crate::storage::{block_on, store_config};
 use crate::{config, render, render_sarif, review};
 
@@ -153,6 +158,7 @@ fn change_review(
         .ok_or_else(|| Failure::invalid("--change needs --config"))?;
     let server = config::server(Some(path))?;
     let models = ModelSelection::for_review(args.models.as_ref(), server.default_models.as_deref());
+    validate_change_models(path, &server, &models)?;
     let store = store_config(Some(path), &server)?;
     let conns = connections(&server)?;
     let result = block_on(async {
@@ -180,7 +186,7 @@ fn change_review(
                 args.checks.clone(),
             )
             .await
-            .map_err(|e| anyhow::anyhow!("{e}"))?;
+            .map_err(map_request_error)?;
         let tenant = run.partition.tenant_id.clone();
         // A run waiting for CI is released until its deadline; poll until it is terminal.
         loop {
@@ -208,4 +214,34 @@ fn change_review(
     }
 
     Ok(review::exit_code(args.exit_policy, &result))
+}
+
+fn validate_change_models(
+    config: &Path,
+    server: &ServerConfig,
+    models: &ModelSelection,
+) -> anyhow::Result<()> {
+    let selected = match models {
+        ModelSelection::Fake => return Ok(()),
+        ModelSelection::Roles => None,
+        ModelSelection::Profile(name) => Some(name.as_str()),
+    };
+    let mode = match server.mode {
+        Mode::Personal => RunMode::PersonalService,
+        Mode::Corporate => RunMode::Corporate,
+    };
+    backend::routing(config, server, selected, false, mode).map_err(|e| match e {
+        ResolveError::Invalid(e) => Failure::invalid(redact(&e)),
+        ResolveError::Credentials(e) => Failure::permission(e),
+    })?;
+    Ok(())
+}
+
+fn map_request_error(err: RequestError) -> Failure {
+    match err {
+        RequestError::NotFound(m) | RequestError::Refused(m) => Failure::invalid(m),
+        RequestError::Scm(e) if e.kind == ScmErrorKind::Unauthorized => Failure::permission(e),
+        RequestError::Scm(e) => Failure::no_result(e),
+        RequestError::Storage(e) => Failure::no_result(e),
+    }
 }
