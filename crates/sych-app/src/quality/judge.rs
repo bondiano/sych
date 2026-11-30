@@ -227,7 +227,13 @@ pub fn run(report: &Path, judgments: &Path, output: Option<&Path>) -> anyhow::Re
             report.display()
         ))
     })?;
-    let judgments: Vec<Judgment> = serde_saphyr::from_str(&read(judgments)?)
+    let options = serde_saphyr::options! {
+        with_snippet: false,
+        strict_booleans: true,
+        leading_zero_numbers_as_strings: true,
+        non_finite_float_policy: serde_saphyr::NonFiniteFloatPolicy::PassThrough,
+    };
+    let judgments: Vec<Judgment> = serde_saphyr::from_str_with_options(&read(judgments)?, options)
         .map_err(|e| Failure::invalid(format!("{}: {e}", judgments.display())))?;
     let judged = judge(&input, judgments).map_err(Failure::invalid)?;
     emit_json(&judged, output)?;

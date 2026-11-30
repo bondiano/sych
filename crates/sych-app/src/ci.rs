@@ -34,7 +34,13 @@ pub fn import(
 ) -> anyhow::Result<Vec<CiFacts>> {
     let manifest: Option<CiManifest> = manifest
         .map(|path| -> anyhow::Result<CiManifest> {
-            serde_saphyr::from_str(&read(path)?).map_err(|e| {
+            let options = serde_saphyr::options! {
+                with_snippet: false,
+                strict_booleans: true,
+                leading_zero_numbers_as_strings: true,
+                non_finite_float_policy: serde_saphyr::NonFiniteFloatPolicy::PassThrough,
+            };
+            serde_saphyr::from_str_with_options(&read(path)?, options).map_err(|e| {
                 Failure::invalid(format!("{}: invalid CI manifest: {e}", path.display())).into()
             })
         })

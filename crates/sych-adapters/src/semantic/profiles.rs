@@ -272,6 +272,10 @@ fn typescript_version(root: &Path) -> Result<(String, &'static str), ToolError> 
 /// are read.
 fn pnpm_typescript(text: &str) -> BTreeSet<String> {
     let options = serde_saphyr::options! {
+        with_snippet: false,
+        strict_booleans: true,
+        leading_zero_numbers_as_strings: true,
+        non_finite_float_policy: serde_saphyr::NonFiniteFloatPolicy::PassThrough,
         budget: serde_saphyr::budget! {
             max_nodes: 2_000_000,
             max_events: 8_000_000,

@@ -69,6 +69,9 @@ pub fn parse_yaml<T: DeserializeOwned>(file: &str, text: &str) -> Result<T, Conf
     let mut path = String::from(".");
     let options = serde_saphyr::options! {
         with_snippet: false,
+        strict_booleans: true,
+        leading_zero_numbers_as_strings: true,
+        non_finite_float_policy: serde_saphyr::NonFiniteFloatPolicy::PassThrough,
     };
     serde_saphyr::with_deserializer_from_str_with_options(text, options, |de| {
         serde_path_to_error::deserialize(de).map_err(|e| {
@@ -123,7 +126,19 @@ pub(crate) fn is_env_name(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
+    use serde::Deserialize;
+    use serde_json::Value;
+
     use super::*;
+
+    #[derive(Debug, Deserialize)]
+    struct Sample {
+        enabled: bool,
+        #[serde(default)]
+        options: BTreeMap<String, Value>,
+    }
 
     #[test]
     fn env_names_are_upper_snake_case() {
@@ -131,5 +146,28 @@ mod tests {
         assert!(!is_env_name("sk-or-v1-0123456789abcdef"));
         assert!(!is_env_name(""));
         assert!(!is_env_name("1ABC"));
+    }
+
+    #[test]
+    fn parse_yaml_enforces_yaml_12_booleans_leading_zeros_and_non_finite_floats() {
+        for legacy_bool in ["yes", "no", "on", "off", "y", "n"] {
+            assert!(
+                parse_yaml::<Sample>("sych.yaml", &format!("enabled: {legacy_bool}\n")).is_err(),
+                "{legacy_bool} must not deserialize as bool"
+            );
+        }
+
+        let parsed: Sample = parse_yaml(
+            "sych.yaml",
+            "enabled: true\noptions:\n  tables: [on, no]\n  prefixes: [00, 0755]\n  sha: 48e9102\n",
+        )
+        .expect("yaml 1.2 scalars parse");
+        assert!(parsed.enabled);
+        assert_eq!(parsed.options["tables"], serde_json::json!(["on", "no"]));
+        assert_eq!(
+            parsed.options["prefixes"],
+            serde_json::json!(["00", "0755"])
+        );
+        assert_eq!(parsed.options["sha"], Value::Null);
     }
 }
