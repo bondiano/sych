@@ -79,10 +79,10 @@ pub fn configuration(root: &Path) -> (BTreeMap<String, String>, Vec<String>) {
         }
     }
     if let Ok(text) = fs::read_to_string(root.join("pnpm-workspace.yaml")) {
-        let globs: Vec<String> = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text)
+        let globs: Vec<String> = serde_saphyr::from_str::<Value>(&text)
             .ok()
             .and_then(|w| {
-                let packages = w.get("packages")?.as_sequence()?;
+                let packages = w.get("packages")?.as_array()?;
                 Some(
                     packages
                         .iter()

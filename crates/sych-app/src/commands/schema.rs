@@ -310,7 +310,7 @@ pub fn evaluate_stateless(
     let cfg = match config {
         Some(c) => {
             // Re-validate via YAML round-trip so every rule id, option and exclusion is checked.
-            let yaml = serde_yaml_ng::to_string(c).map_err(|e| e.to_string())?;
+            let yaml = serde_saphyr::to_string(c).map_err(|e| e.to_string())?;
             DbSchemaConfig::parse_yaml("request.config", &yaml).map_err(|errs| {
                 errs.into_iter()
                     .map(|e| e.to_string())

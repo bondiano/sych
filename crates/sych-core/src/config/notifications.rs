@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn a_digest_is_due_for_a_day_after_its_weekly_slot() {
         let digest: super::WeeklyDigest =
-            serde_yaml_ng::from_str("{weekday: tuesday, hour_utc: 9, slack: {webhook_url_env: S}}")
+            serde_saphyr::from_str("{weekday: tuesday, hour_utc: 9, slack: {webhook_url_env: S}}")
                 .expect("digest");
         // 2026-11-03 is a Tuesday; 09:00 UTC is 1_793_696_400.
         let slot = 1_793_696_400;

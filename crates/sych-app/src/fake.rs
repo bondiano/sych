@@ -83,7 +83,7 @@ pub struct Scripted {
 impl FakeResponses {
     pub fn read(path: &Path) -> Result<Self, String> {
         let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        serde_yaml_ng::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+        serde_saphyr::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
     }
 
     /// Binds the fixture to the snapshot. Unknown keys, paths or lines are input errors.

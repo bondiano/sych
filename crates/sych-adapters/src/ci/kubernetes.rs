@@ -1,7 +1,6 @@
 //! Rendered Kubernetes manifests (`helm template`, `kustomize build`): multi-document YAML
 //! reduced to rollout structure. Env values, `ConfigMap` and `Secret` data are never read.
 
-use serde::Deserialize;
 use serde_json::Value;
 use sych_core::CiFacts;
 use sych_core::kubernetes::{EvidenceStage, K8sObject, RenderedManifests};
@@ -137,8 +136,16 @@ fn stage(doc: &Value) -> EvidenceStage {
 pub fn parse(text: &str, facts: &mut CiFacts) -> Result<(), CiError> {
     let mut rendered = RenderedManifests::default();
     let mut docs = Vec::new();
-    for doc in serde_yaml_ng::Deserializer::from_str(text) {
-        let v = Value::deserialize(doc).map_err(|e| malformed(facts, &e))?;
+    let options = serde_saphyr::options! {
+        budget: serde_saphyr::budget! {
+            max_documents: MAX_RECORDS * 8,
+            max_nodes: 2_000_000,
+            max_events: 8_000_000,
+        },
+    };
+    for v in serde_saphyr::from_multiple_with_options::<Value>(text, options)
+        .map_err(|e| malformed(facts, &e))?
+    {
         match v["kind"].as_str() {
             Some(k) if k.ends_with("List") => {
                 docs.extend(v["items"].as_array().cloned().unwrap_or_default());
@@ -268,5 +275,23 @@ metadata: {name: web}
     fn malformed_yaml_and_kindless_documents_are_errors() {
         assert!(parse("kind: [", &mut facts()).is_err());
         assert!(parse("apiVersion: v1\nmetadata: {name: x}\n", &mut facts()).is_err());
+    }
+
+    #[test]
+    fn manifests_beyond_max_records_record_a_limitation_instead_of_failing() {
+        let count = MAX_RECORDS + 5;
+        let yaml = "---\napiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec: {}\n"
+            .repeat(count);
+        let mut f = facts();
+        parse(&yaml, &mut f).expect("over-cap manifest parses");
+        let m = f.kubernetes.expect("kubernetes");
+        assert_eq!(m.objects.len(), MAX_RECORDS);
+        assert!(
+            f.limitations
+                .iter()
+                .any(|l| l.contains(&format!("objects over {MAX_RECORDS} were not read"))),
+            "{:?}",
+            f.limitations
+        );
     }
 }

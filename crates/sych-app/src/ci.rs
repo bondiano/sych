@@ -34,7 +34,7 @@ pub fn import(
 ) -> anyhow::Result<Vec<CiFacts>> {
     let manifest: Option<CiManifest> = manifest
         .map(|path| -> anyhow::Result<CiManifest> {
-            serde_yaml_ng::from_str(&read(path)?).map_err(|e| {
+            serde_saphyr::from_str(&read(path)?).map_err(|e| {
                 Failure::invalid(format!("{}: invalid CI manifest: {e}", path.display())).into()
             })
         })

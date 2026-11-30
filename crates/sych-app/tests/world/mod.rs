@@ -115,12 +115,12 @@ fn clients() -> Vec<(ApiClient, Secret)> {
     CLIENTS
         .iter()
         .map(|(name, role, repo)| {
-            let client = serde_yaml_ng::from_value(
-                serde_yaml_ng::to_value(json!({"name": name,
-                "token_env": format!("{}_TOKEN", name.to_uppercase()), "role": role,
-                "repositories": [repo]}))
-                .expect("value"),
-            )
+            let client = serde_json::from_value(json!({
+                "name": name,
+                "token_env": format!("{}_TOKEN", name.to_uppercase()),
+                "role": role,
+                "repositories": [repo],
+            }))
             .expect("client");
             (client, Secret::new(format!("{name}-token-0123456789")))
         })
@@ -198,18 +198,15 @@ pub async fn world_server(policy: Option<&str>, endpoint: Option<&str>, extra: &
 
     let base = commit(&origin, "src/lib.rs", "pub fn a() {}\n");
     let (url, fake) = start().await;
-    let config: GithubConnection = serde_yaml_ng::from_value(
-        serde_yaml_ng::to_value(json!({
-            "id": "gh", "app_id": 1, "private_key_file_env": "KEY", "webhook_secret_env": "HOOK",
-            "repositories": ["o/r"], "bot_login": "sych[bot]", "api_base_url": url, "publish": true,
-            "git_base_url": format!("file://{}", dir.path().join("git").display()),
+    let config: GithubConnection = serde_json::from_value(json!({
+        "id": "gh", "app_id": 1, "private_key_file_env": "KEY", "webhook_secret_env": "HOOK",
+        "repositories": ["o/r"], "bot_login": "sych[bot]", "api_base_url": url, "publish": true,
+        "git_base_url": format!("file://{}", dir.path().join("git").display()),
         "artifact_hosts": ["127.0.0.1"],
         "oauth": {"client_id": "Iv1.test", "client_secret_env": "OAUTH", "web_base_url": url},
         "ci_reports": [{"report": "tests", "workflow": ".github/workflows/ci.yml", "job": "test",
             "artifact": "reports", "path": "junit.xml", "checkout_manifest": "sych-ci.json"}]
-        }))
-        .expect("value"),
-    )
+    }))
     .expect("connection");
     let store = dir.config().clone();
     Storage::migrate(&store).await.expect("migrate");

@@ -427,7 +427,7 @@ fn read_cases(suite: &Path) -> Result<Vec<Parsed>, String> {
         .map(|p| {
             let parsed = fs::read_to_string(&p)
                 .map_err(|e| e.to_string())
-                .and_then(|t| serde_yaml_ng::from_str(&t).map_err(|e| e.to_string()));
+                .and_then(|t| serde_saphyr::from_str(&t).map_err(|e| e.to_string()));
             (p, parsed)
         })
         .collect())

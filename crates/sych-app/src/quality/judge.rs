@@ -227,7 +227,7 @@ pub fn run(report: &Path, judgments: &Path, output: Option<&Path>) -> anyhow::Re
             report.display()
         ))
     })?;
-    let judgments: Vec<Judgment> = serde_yaml_ng::from_str(&read(judgments)?)
+    let judgments: Vec<Judgment> = serde_saphyr::from_str(&read(judgments)?)
         .map_err(|e| Failure::invalid(format!("{}: {e}", judgments.display())))?;
     let judged = judge(&input, judgments).map_err(Failure::invalid)?;
     emit_json(&judged, output)?;
@@ -254,7 +254,7 @@ mod tests {
     }
 
     fn judgments(yaml: &str) -> Vec<Judgment> {
-        serde_yaml_ng::from_str(yaml).expect("judgments")
+        serde_saphyr::from_str(yaml).expect("judgments")
     }
 
     #[test]

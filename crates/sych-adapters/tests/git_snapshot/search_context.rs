@@ -82,7 +82,7 @@ fn search_context_exposes_nearby_evidence_in_existing_quality_pairs() {
             Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../eval/quality/dev/{id}.yaml")),
         )
         .expect("existing quality case");
-        let case: Case = serde_yaml_ng::from_str(&yaml).expect("case");
+        let case: Case = serde_saphyr::from_str(&yaml).expect("case");
         assert!(
             case.head[file].contains(evidence),
             "{id}: independent source oracle"

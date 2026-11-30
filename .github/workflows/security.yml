@@ -1,0 +1,133 @@
+name: Security
+
+# Lockfile vulnerability scanning across Cargo, pnpm and npm lockfiles (#240).
+# Pull requests that touch dependency manifests, lockfiles or advisory policy are gated directly;
+# weekly scheduled runs monitor main against asynchronous RustSec/OSV updates and reconcile a
+# single tracking issue without breaking unrelated pull requests.
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/**/Cargo.toml"
+      - "deny.toml"
+      - "osv-scanner.toml"
+      - "web/package.json"
+      - "web/pnpm-lock.yaml"
+      - "web/pnpm-workspace.yaml"
+      - "site/package.json"
+      - "site/package-lock.json"
+      - "crates/sych-adapters/src/tools/npm/scip-typescript/package.json"
+      - "crates/sych-adapters/src/tools/npm/scip-typescript/pnpm-lock.yaml"
+      - "scripts/check-advisories"
+      - ".github/workflows/security.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      scan_exit: ${{ steps.scan.outputs.exit_code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain
+      - name: Install CLI quality gates
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Enforce suppression review dates
+        run: scripts/check-advisories --check-dates-only
+      - name: Scan lockfile advisories
+        id: scan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set +e
+          scripts/check-advisories --report-file advisory-report.md
+          code=$?
+          set -e
+          echo "exit_code=${code}" >> "$GITHUB_OUTPUT"
+          if [[ -f advisory-report.md ]]; then
+            cat advisory-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if ((code >= 2)); then
+            exit "$code"
+          fi
+          if [[ "$EVENT_NAME" == "pull_request" ]] && ((code != 0)); then
+            exit "$code"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request' && (steps.scan.outputs.exit_code == '0' || steps.scan.outputs.exit_code == '1')
+        with:
+          name: advisory-report
+          path: advisory-report.md
+          retention-days: 7
+
+  tracking-issue:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (needs.advisories.outputs.scan_exit == '0' || needs.advisories.outputs.scan_exit == '1')
+    needs: advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: advisory-report
+          path: report
+      - name: Reconcile tracking issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCAN_EXIT: ${{ needs.advisories.outputs.scan_exit }}
+          HEAD_SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Lockfile security advisories"
+          marker="<!-- sych:security-advisories -->"
+          existing="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues?state=all&per_page=100" \
+            --jq ".[] | select(.pull_request == null and .title == \"${title}\" and ((.body // \"\") | contains(\"${marker}\")))" \
+            | jq -s '.[0] // empty')"
+          issue_number=""
+          issue_state=""
+          if [[ -n "$existing" ]]; then
+            issue_number="$(jq -r '.number' <<<"$existing")"
+            issue_state="$(jq -r '.state' <<<"$existing")"
+          fi
+
+          if [[ "$SCAN_EXIT" == "1" ]]; then
+            {
+              echo "$marker"
+              echo "Automated lockfile scan on \`${HEAD_SHA:0:12}\` ([workflow run](${RUN_URL})) reported active advisories."
+              echo ""
+              cat report/advisory-report.md
+            } > issue-body.md
+
+            if [[ -n "$issue_number" ]]; then
+              if [[ "$issue_state" == "closed" ]]; then
+                gh issue reopen "$issue_number" --repo "$GITHUB_REPOSITORY"
+              fi
+              gh issue edit "$issue_number" --repo "$GITHUB_REPOSITORY" --body-file issue-body.md
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file issue-body.md
+            fi
+          elif [[ "$SCAN_EXIT" == "0" && "$issue_state" == "open" ]]; then
+            gh issue close "$issue_number" --repo "$GITHUB_REPOSITORY" \
+              --comment "All four lockfiles passed \`cargo deny check advisories\` and \`osv-scanner\` on \`${HEAD_SHA:0:12}\` (${RUN_URL})."
+          fi

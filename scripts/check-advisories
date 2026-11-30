@@ -1,0 +1,333 @@
+#!/usr/bin/env bash
+# Lockfile security advisory scan and suppression review-date check (#240).
+#
+# Exit codes:
+#   0  All suppression review dates are valid and no advisories were reported.
+#   1  Suppression review dates are valid, and cargo-deny or osv-scanner reported advisories.
+#   2  Invalid CLI usage, missing/expired suppression review date, missing lockfile, or tool error.
+set -euo pipefail
+
+caller_pwd="$(pwd -P)"
+root="${SYCH_REPO_ROOT:-$(git rev-parse --show-toplevel)}"
+
+resolve_caller_path() {
+    case "$1" in
+        /*) printf '%s\n' "$1" ;;
+        *)
+            if [[ "$caller_pwd" == "$root" ]]; then
+                printf '%s\n' "$1"
+            else
+                printf '%s/%s\n' "$caller_pwd" "$1"
+            fi
+            ;;
+    esac
+}
+
+cd "$root"
+
+deny_config="deny.toml"
+osv_config="osv-scanner.toml"
+today="${SYCH_TODAY:-$(date -u +%Y-%m-%d)}"
+check_dates_only=0
+report_file=""
+
+while (($# > 0)); do
+    case "$1" in
+        --deny-config)
+            [[ $# -ge 2 ]] || { echo "check-advisories: --deny-config requires a path" >&2; exit 2; }
+            deny_config="$(resolve_caller_path "$2")"
+            shift 2
+            ;;
+        --osv-config)
+            [[ $# -ge 2 ]] || { echo "check-advisories: --osv-config requires a path" >&2; exit 2; }
+            osv_config="$(resolve_caller_path "$2")"
+            shift 2
+            ;;
+        --today)
+            [[ $# -ge 2 ]] || { echo "check-advisories: --today requires YYYY-MM-DD" >&2; exit 2; }
+            today="$2"
+            shift 2
+            ;;
+        --check-dates-only)
+            check_dates_only=1
+            shift
+            ;;
+        --report-file)
+            [[ $# -ge 2 ]] || { echo "check-advisories: --report-file requires a path" >&2; exit 2; }
+            report_file="$(resolve_caller_path "$2")"
+            shift 2
+            ;;
+        -h|--help)
+            cat <<'EOF'
+Usage: scripts/check-advisories [--deny-config PATH] [--osv-config PATH] [--today YYYY-MM-DD] [--check-dates-only] [--report-file PATH]
+EOF
+            exit 0
+            ;;
+        *)
+            echo "check-advisories: unknown argument: $1" >&2
+            exit 2
+            ;;
+    esac
+done
+
+python3 - "$deny_config" "$osv_config" "$today" <<'PY'
+import datetime
+import pathlib
+import re
+import sys
+import tomllib
+
+deny_path = pathlib.Path(sys.argv[1])
+osv_path = pathlib.Path(sys.argv[2])
+try:
+    today = datetime.date.fromisoformat(sys.argv[3])
+except ValueError as exc:
+    print(f"check-advisories: invalid --today date {sys.argv[3]!r}: {exc}", file=sys.stderr)
+    sys.exit(2)
+
+errors: list[str] = []
+review_by_pattern = re.compile(r"\breview-by:\s*(\S+)")
+
+
+def check_future(review_date: datetime.date, source: str, item_id: str) -> None:
+    if review_date <= today:
+        errors.append(
+            f"{source}: {item_id}: review date {review_date.isoformat()} has expired (today is {today.isoformat()})"
+        )
+
+
+def parse_str_review_date(raw: str, source: str, item_id: str) -> None:
+    cleaned = raw.rstrip(":;,. )]")
+    try:
+        review_date = datetime.date.fromisoformat(cleaned)
+    except ValueError:
+        errors.append(
+            f"{source}: {item_id}: invalid calendar review date {cleaned!r} (expected YYYY-MM-DD)"
+        )
+        return
+    check_future(review_date, source, item_id)
+
+
+def parse_toml_review_date(raw: object, source: str, item_id: str, field: str) -> None:
+    if isinstance(raw, datetime.datetime):
+        review_date = raw.date()
+    elif isinstance(raw, datetime.date):
+        review_date = raw
+    elif isinstance(raw, str):
+        errors.append(
+            f"{source}: {item_id}: {field} must be an unquoted TOML date YYYY-MM-DD, not string {raw!r}"
+        )
+        return
+    else:
+        errors.append(
+            f"{source}: {item_id}: missing {field} calendar review date (expected unquoted YYYY-MM-DD > {today.isoformat()})"
+        )
+        return
+    check_future(review_date, source, item_id)
+
+
+def validate_osv_dates(entry: dict[str, object], source: str, item_id: str) -> None:
+    has_effective = "effectiveUntil" in entry
+    has_ignore = "ignoreUntil" in entry
+    if not has_effective and not has_ignore:
+        errors.append(
+            f"{source}: {item_id}: missing effectiveUntil (or ignoreUntil) calendar review date (expected unquoted YYYY-MM-DD > {today.isoformat()})"
+        )
+        return
+    if has_effective:
+        parse_toml_review_date(entry.get("effectiveUntil"), source, item_id, "effectiveUntil")
+    if has_ignore:
+        parse_toml_review_date(entry.get("ignoreUntil"), source, item_id, "ignoreUntil")
+
+
+if not deny_path.is_file():
+    print(f"check-advisories: missing {deny_path}", file=sys.stderr)
+    sys.exit(2)
+
+try:
+    deny_data = tomllib.loads(deny_path.read_text(encoding="utf-8"))
+except tomllib.TOMLDecodeError as exc:
+    print(f"check-advisories: {deny_path}: invalid TOML: {exc}", file=sys.stderr)
+    sys.exit(2)
+
+for idx, entry in enumerate(deny_data.get("advisories", {}).get("ignore", [])):
+    if isinstance(entry, str):
+        errors.append(
+            f"{deny_path}: advisories.ignore[{idx}] ({entry}): must be a table with "
+            "reason = 'review-by: YYYY-MM-DD: ...'"
+        )
+        continue
+    if not isinstance(entry, dict):
+        errors.append(f"{deny_path}: advisories.ignore[{idx}]: expected table entry")
+        continue
+    raw_id = entry.get("id")
+    adv_id = raw_id.strip() if isinstance(raw_id, str) else ""
+    if not adv_id:
+        errors.append(f"{deny_path}: advisories.ignore[{idx}]: missing id")
+        adv_id = f"advisories.ignore[{idx}]"
+    raw_reason = entry.get("reason")
+    reason = raw_reason.strip() if isinstance(raw_reason, str) else ""
+    if not reason:
+        errors.append(f"{deny_path}: {adv_id}: missing non-empty reason with 'review-by: YYYY-MM-DD: ...'")
+        continue
+    match = review_by_pattern.search(reason)
+    if match is None:
+        errors.append(
+            f"{deny_path}: {adv_id}: reason must include 'review-by: YYYY-MM-DD' (e.g. 'review-by: 2027-01-15: ...')"
+        )
+        continue
+    rationale = (reason[: match.start()] + reason[match.end() :]).strip(" :;-.,()[]")
+    if not rationale:
+        errors.append(
+            f"{deny_path}: {adv_id}: reason must include an explanation alongside review-by date"
+        )
+    parse_str_review_date(match.group(1), str(deny_path), adv_id)
+
+if osv_path.is_file():
+    try:
+        osv_data = tomllib.loads(osv_path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as exc:
+        print(f"check-advisories: {osv_path}: invalid TOML: {exc}", file=sys.stderr)
+        sys.exit(2)
+
+    for idx, entry in enumerate(osv_data.get("IgnoredVulns", [])):
+        if not isinstance(entry, dict):
+            errors.append(f"{osv_path}: IgnoredVulns[{idx}]: expected table entry")
+            continue
+        raw_id = entry.get("id")
+        vuln_id = raw_id.strip() if isinstance(raw_id, str) else ""
+        if not vuln_id:
+            errors.append(f"{osv_path}: IgnoredVulns[{idx}]: missing id")
+            vuln_id = f"IgnoredVulns[{idx}]"
+        raw_reason = entry.get("reason")
+        reason = raw_reason.strip() if isinstance(raw_reason, str) else ""
+        if not reason:
+            errors.append(f"{osv_path}: {vuln_id}: missing non-empty reason")
+        validate_osv_dates(entry, str(osv_path), vuln_id)
+
+    for idx, entry in enumerate(osv_data.get("PackageOverrides", [])):
+        if not isinstance(entry, dict) or not entry.get("ignore"):
+            continue
+        raw_name = entry.get("name")
+        pkg_name = raw_name.strip() if isinstance(raw_name, str) else ""
+        if not pkg_name:
+            errors.append(f"{osv_path}: PackageOverrides[{idx}]: missing name")
+            pkg_name = f"PackageOverrides[{idx}]"
+        raw_reason = entry.get("reason")
+        reason = raw_reason.strip() if isinstance(raw_reason, str) else ""
+        if not reason:
+            errors.append(f"{osv_path}: {pkg_name}: missing non-empty reason")
+        validate_osv_dates(entry, str(osv_path), pkg_name)
+
+if errors:
+    for err in errors:
+        print(f"check-advisories: {err}", file=sys.stderr)
+    sys.exit(2)
+PY
+
+if ((check_dates_only == 1)); then
+    exit 0
+fi
+
+lockfiles=(
+    "Cargo.lock"
+    "web/pnpm-lock.yaml"
+    "site/package-lock.json"
+    "crates/sych-adapters/src/tools/npm/scip-typescript/pnpm-lock.yaml"
+)
+
+for lf in "${lockfiles[@]}"; do
+    if [[ ! -f "$lf" ]]; then
+        echo "check-advisories: missing lockfile: $lf" >&2
+        exit 2
+    fi
+done
+
+tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/sych-advisories.XXXXXX")"
+trap 'rm -rf "$tmp_dir"' EXIT
+
+deny_log="$tmp_dir/cargo-deny.txt"
+osv_log="$tmp_dir/osv-scanner.txt"
+
+set +e
+cargo deny --manifest-path Cargo.toml --config "$deny_config" check advisories >"$deny_log" 2>&1
+deny_rc=$?
+set -e
+cat "$deny_log"
+
+if ((deny_rc != 0)) && ! grep -q "advisories FAILED" "$deny_log"; then
+    echo "check-advisories: cargo-deny failed with a tool or database error (exit $deny_rc)" >&2
+    exit 2
+fi
+
+osv_args=(scan source)
+if [[ -f "$osv_config" ]]; then
+    osv_args+=(--config "$osv_config")
+fi
+for lf in "${lockfiles[@]}"; do
+    osv_args+=("--lockfile=$lf")
+done
+
+set +e
+osv-scanner "${osv_args[@]}" >"$osv_log" 2>&1
+osv_rc=$?
+set -e
+cat "$osv_log"
+
+if ((osv_rc > 1)); then
+    echo "check-advisories: osv-scanner failed with a tool or scan error (exit $osv_rc)" >&2
+    exit 2
+fi
+
+overall_rc=0
+if ((deny_rc != 0 || osv_rc != 0)); then
+    overall_rc=1
+fi
+
+emit_bounded_log() {
+    local file="$1"
+    local max_bytes=24000
+    local size
+    size="$(wc -c <"$file" | tr -d ' ')"
+    if ((size > max_bytes)); then
+        head -c "$max_bytes" "$file"
+        printf '\n... (truncated from %s bytes; see workflow logs for full output)\n' "$size"
+    else
+        cat "$file"
+    fi
+}
+
+if [[ -n "$report_file" ]]; then
+    deny_status="clean"
+    ((deny_rc != 0)) && deny_status="findings reported"
+    osv_status="clean"
+    ((osv_rc != 0)) && osv_status="findings reported"
+    {
+        echo "## Lockfile Security Advisories"
+        echo ""
+        echo "- Date (UTC): \`$today\`"
+        echo "- \`cargo deny check advisories\`: **$deny_status**"
+        echo "- \`osv-scanner scan source\` (${#lockfiles[@]} lockfiles): **$osv_status**"
+        echo ""
+        echo "### Scanned lockfiles"
+        for lf in "${lockfiles[@]}"; do
+            echo "- \`$lf\`"
+        done
+        if ((deny_rc != 0)); then
+            echo ""
+            echo "### \`cargo deny check advisories\`"
+            echo '```text'
+            emit_bounded_log "$deny_log"
+            echo '```'
+        fi
+        if ((osv_rc != 0)); then
+            echo ""
+            echo "### \`osv-scanner scan source\`"
+            echo '```text'
+            emit_bounded_log "$osv_log"
+            echo '```'
+        fi
+    } >"$report_file"
+fi
+
+exit "$overall_rc"

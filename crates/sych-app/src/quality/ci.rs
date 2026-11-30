@@ -94,7 +94,7 @@ mod tests {
              profiles: [infrastructure]\nrationale: r\nbase:\n  infra/db.tf: |\n    a = 1\nhead:\n  infra/db.tf: |\n    a = 2\n\
              ci:\n  plan.json: '{plan}'\nexpected:\n  obligations:\n    - {{ rule_id: TF-CHANGE, expected_status: UNKNOWN }}\n  unknown: u\n"
         );
-        serde_yaml_ng::from_str(&yaml).expect("case")
+        serde_saphyr::from_str(&yaml).expect("case")
     }
 
     #[test]

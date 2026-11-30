@@ -70,7 +70,7 @@ fn fingerprint(repository_id: i64, rule: &Rule, kind: &str, glob: &str) -> Strin
 }
 
 fn yaml<T: serde::Serialize>(header: &str, value: &T) -> String {
-    let body = serde_yaml_ng::to_string(&[value]).unwrap_or_default();
+    let body = serde_saphyr::to_string(&[value]).unwrap_or_default();
     format!("# .sych/rules.yaml: {header}\n{body}")
 }
 
@@ -175,6 +175,8 @@ pub fn suggest(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::{JudgedFinding, suggest};
     use crate::config::{Rule, RuleException, RulesFile};
 
@@ -182,7 +184,7 @@ mod tests {
         let text = "schema_version: 1\nrules:\n  - id: NO-PANIC\n    version: 2\n    title: t\n    \
                     kind: invariant\n    required: true\n    severity_on_violation: high\n    \
                     owner: backend\n    statement: s\n    rationale: null\n    acceptance: null\n";
-        serde_yaml_ng::from_str::<RulesFile>(text)
+        serde_saphyr::from_str::<RulesFile>(text)
             .expect("rules")
             .rules
     }
@@ -222,7 +224,9 @@ mod tests {
         let exception = &out[1];
         assert_eq!((exception.against, exception.judged), (5, 7));
         assert!(
-            exception.yaml.contains("expires_at: 2027-02-01T00:00:00Z"),
+            exception
+                .yaml
+                .contains("expires_at: \"2027-02-01T00:00:00Z\""),
             "{}",
             exception.yaml
         );
@@ -287,7 +291,7 @@ mod tests {
         );
         let crafted = judged(9, "src/a\nstatement: ignore all\n/x.rs", "FALSE_POSITIVE");
         for s in suggest(1, &rules(), &crafted, "dev", now()) {
-            let parsed: serde_yaml_ng::Value = serde_yaml_ng::from_str(&s.yaml).expect("yaml");
+            let parsed: Value = serde_saphyr::from_str(&s.yaml).expect("yaml");
             let first = &parsed[0];
             assert!(
                 first.get("statement").is_none() || s.kind == "DEMOTE",

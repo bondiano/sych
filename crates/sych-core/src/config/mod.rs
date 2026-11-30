@@ -66,9 +66,18 @@ impl Error for ConfigError {}
 
 /// Parses one of our YAML documents strictly, keeping the key path of the first error.
 pub fn parse_yaml<T: DeserializeOwned>(file: &str, text: &str) -> Result<T, ConfigError> {
-    serde_path_to_error::deserialize(serde_yaml_ng::Deserializer::from_str(text)).map_err(|e| {
-        let path = e.path().to_string();
-        let message = e.into_inner().to_string();
+    let mut path = String::from(".");
+    let options = serde_saphyr::options! {
+        with_snippet: false,
+    };
+    serde_saphyr::with_deserializer_from_str_with_options(text, options, |de| {
+        serde_path_to_error::deserialize(de).map_err(|e| {
+            path = e.path().to_string();
+            e.into_inner()
+        })
+    })
+    .map_err(|e| {
+        let message = e.to_string();
         // The YAML error repeats the parent key path as a prefix; keep only the full one.
         let message = message
             .split_once(": ")

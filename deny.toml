@@ -1,8 +1,15 @@
 # Workspace dependency policy enforced by `cargo deny check licenses bans sources` in `just lint`.
-# Vulnerability advisories depend on external feeds and are tracked separately (#240).
+# Live vulnerability advisories run in `.github/workflows/security.yml` via `scripts/check-advisories`.
 
 [graph]
 all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+# Temporary suppressions must use `{ id = "RUSTSEC-...", reason = "review-by: YYYY-MM-DD: ..." }`;
+# `scripts/check-advisories` rejects missing or expired calendar review dates.
+ignore = []
 
 [licenses]
 version = 2

@@ -1,0 +1,10 @@
+# OSV-Scanner configuration read by `scripts/check-advisories`.
+# Temporary suppressions must declare `id`, a non-empty `reason`, and a future unquoted
+# `effectiveUntil` (or `ignoreUntil`) calendar date (`YYYY-MM-DD`); `scripts/check-advisories`
+# rejects missing, string-quoted, or expired dates.
+#
+# Example:
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# effectiveUntil = 2027-01-15
+# reason = "Transitive build-only dependency; waiting on upstream release."

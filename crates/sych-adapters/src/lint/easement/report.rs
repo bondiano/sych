@@ -172,7 +172,7 @@ enum Extends {
 /// configs it extends, its baseline and its diagram. A path leaving the repository is dropped.
 // shortcut: only the first level of `extends` is followed; follow nested ones when a project uses them.
 pub(super) fn config_paths(dir: &str, config: &str, text: &str) -> BTreeSet<String> {
-    let parsed: Config = serde_yaml_ng::from_str(text).unwrap_or_default();
+    let parsed: Config = serde_saphyr::from_str(text).unwrap_or_default();
     let extends = match parsed.extends {
         Extends::None => Vec::new(),
         Extends::One(path) => vec![path],
