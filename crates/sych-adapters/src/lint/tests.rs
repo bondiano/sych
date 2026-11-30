@@ -159,38 +159,183 @@ fn js_plugins_or_js_configs_disable_the_project_oxlint_config() {
 }
 
 #[test]
-fn vacuum_config_tracks_local_ruleset_and_isolates_custom_functions_or_urls() {
+fn vacuum_config_tracks_viper_variants_and_nested_extends_while_isolating_bypasses() {
     let safe = tempfile::tempdir().expect("tempdir");
-    fs::create_dir_all(safe.path().join("rules")).expect("mkdir");
+    fs::create_dir_all(safe.path().join("rules/sub")).expect("mkdir");
+    fs::write(
+        safe.path().join("rules/shared.yaml"),
+        "extends: [[spectral:oas, recommended]]\n",
+    )
+    .expect("write shared");
+    fs::write(
+        safe.path().join("rules/sub/nested.yaml"),
+        "extends: ../shared.yaml\n",
+    )
+    .expect("write nested");
     fs::write(
         safe.path().join("rules/api.yaml"),
-        "extends: [[spectral:oas, recommended]]\n",
+        "extends:\n  - ./sub/nested.yaml\n  - [vacuum:oas, recommended]\n",
     )
     .expect("write ruleset");
     fs::write(
-        safe.path().join("vacuum.conf.yaml"),
-        "ruleset: ./rules/api.yaml\n",
+        safe.path().join("vacuum.conf.yml"),
+        "ruleset: ./rules/api.yaml\nallow-http: false\n",
     )
     .expect("write conf");
     let (configs, isolate_safe) = specs::inspect_vacuum_config(safe.path());
     assert!(!isolate_safe);
-    assert_eq!(configs, ["rules/api.yaml", "vacuum.conf.yaml"]);
+    assert_eq!(
+        configs,
+        [
+            "rules/api.yaml",
+            "rules/shared.yaml",
+            "rules/sub/nested.yaml",
+            "vacuum.conf.yml",
+        ]
+    );
 
-    let custom_fn = tempfile::tempdir().expect("tempdir");
-    fs::write(
-        custom_fn.path().join("vacuum.conf.yaml"),
-        "functions: ./custom\n",
-    )
-    .expect("write");
-    assert!(specs::inspect_vacuum_config(custom_fn.path()).1);
+    for (cfg_name, body) in [
+        ("vacuum.conf.yaml", "functions: ./custom\nallow-http: yes\n"),
+        (
+            "vacuum.conf.yaml",
+            "functions: ./custom\nallow-http: \"true\"\n",
+        ),
+        (
+            "vacuum.conf.yaml",
+            "functions: ./custom\nruleset: [./rules/api.yaml]\n",
+        ),
+        ("vacuum.conf.json", r#"{"allow-private-networks": "true"}"#),
+        ("vacuum.conf.toml", "ignore-file = \"../outside\"\n"),
+        ("vacuum.conf.ini", "functions=./custom\n"),
+    ] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        fs::write(dir.path().join(cfg_name), body).expect("write");
+        assert!(
+            specs::inspect_vacuum_config(dir.path()).1,
+            "must isolate {cfg_name} with {body:?}"
+        );
+    }
 
-    let remote_rs = tempfile::tempdir().expect("tempdir");
+    for nested_body in [
+        "functionsDir: ./custom-js\n",
+        "extends: https://example.invalid/ruleset.yaml\n",
+        "extends:\n  - [../../outside.yaml, all]\n",
+    ] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        fs::create_dir_all(dir.path().join("rules")).expect("mkdir");
+        fs::write(dir.path().join("rules/nested.yaml"), nested_body).expect("write nested");
+        fs::write(
+            dir.path().join("rules/api.yaml"),
+            "extends: ./nested.yaml\n",
+        )
+        .expect("write api");
+        fs::write(
+            dir.path().join("vacuum.conf.yaml"),
+            "ruleset: ./rules/api.yaml\n",
+        )
+        .expect("write conf");
+        assert!(
+            specs::inspect_vacuum_config(dir.path()).1,
+            "must isolate nested ruleset {nested_body:?}"
+        );
+    }
+
+    let syntax_err = tempfile::tempdir().expect("tempdir");
     fs::write(
-        remote_rs.path().join("vacuum.conf.yaml"),
-        "ruleset: https://example.invalid/ruleset.yaml\n",
+        syntax_err.path().join("vacuum.conf.yaml"),
+        "ruleset: [unclosed\n",
     )
-    .expect("write");
-    assert!(specs::inspect_vacuum_config(remote_rs.path()).1);
+    .expect("write broken");
+    assert!(
+        !specs::inspect_vacuum_config(syntax_err.path()).1,
+        "genuine syntax error stays un-isolated so vacuum reports LINT_UNAVAILABLE"
+    );
+}
+
+#[test]
+fn oasdiff_config_isolates_mixed_types_and_escaping_paths_while_preserving_syntax_errors() {
+    let safe = tempfile::tempdir().expect("tempdir");
+    fs::write(safe.path().join("err.txt"), "").expect("write err.txt");
+    fs::write(
+        safe.path().join(".oasdiff.yaml"),
+        "err-ignore: ./err.txt\nexclude-extensions:\n  - x-internal\n",
+    )
+    .expect("write safe");
+    let (found, unsafe_cfg) = oasdiff::inspect_config(safe.path());
+    assert!(!unsafe_cfg);
+    assert_eq!(found, [".oasdiff.yaml", "err.txt"]);
+
+    for (name, body) in [
+        (".oasdiff.yaml", "template: 123\nerr-ignore: /etc/hosts\n"),
+        (".oasdiff.yml", "warn-ignore: ../../outside\n"),
+        (".oasdiff.json", r#"{"severity-levels": ["not-a-string"]}"#),
+        (".oasdiff.toml", "template = 42\n"),
+    ] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        fs::write(dir.path().join(name), body).expect("write");
+        assert!(
+            oasdiff::inspect_config(dir.path()).1,
+            "must isolate {name} with {body:?}"
+        );
+    }
+
+    let broken = tempfile::tempdir().expect("tempdir");
+    fs::write(broken.path().join(".oasdiff.yaml"), "err-ignore: [broken\n").expect("write");
+    assert!(!oasdiff::inspect_config(broken.path()).1);
+}
+
+#[test]
+fn degraded_or_emptied_specs_fall_back_to_diff_base_classification() {
+    let base = [
+        (
+            "api/empty.yaml",
+            "openapi: 3.0.3\ninfo:\n  title: API\n  version: 1.0.0\npaths: {}\n",
+        ),
+        (
+            "api/stripped.yaml",
+            "openapi: 3.0.3\ninfo:\n  title: API\n  version: 1.0.0\npaths: {}\n",
+        ),
+        (
+            "api/typo.yaml",
+            "openapi: 3.0.3\ninfo:\n  title: API\n  version: 1.0.0\npaths: {}\n",
+        ),
+        (
+            "events/emptied.yaml",
+            "asyncapi: 3.0.0\ninfo:\n  title: Events\n  version: 1.0.0\nchannels: {}\n",
+        ),
+        ("config/app.yaml", "feature: true\n"),
+    ];
+    let head = [
+        ("api/empty.yaml", "{}\n"),
+        ("api/stripped.yaml", "openapi: 3.0.3\n"),
+        (
+            "api/typo.yaml",
+            "open_api: 3.0.3\ninfo:\n  title: API\n  version: 1.0.0\npaths: {}\n",
+        ),
+        ("events/emptied.yaml", ""),
+        ("config/app.yaml", "{}\n"),
+    ];
+    let (_repo, snap) = snapshot(&base, &head);
+    for path in ["api/empty.yaml", "api/stripped.yaml", "api/typo.yaml"] {
+        assert_eq!(
+            specs::spec_kind(&snap, path),
+            Some(specs::SpecKind::OpenApi)
+        );
+    }
+    assert_eq!(
+        specs::spec_kind(&snap, "events/emptied.yaml"),
+        Some(specs::SpecKind::AsyncApi3)
+    );
+    assert_eq!(specs::spec_kind(&snap, "config/app.yaml"), None);
+
+    let pair_paths: Vec<String> = oasdiff::pairs(&snap)
+        .into_iter()
+        .map(|(_, new)| new.as_str().to_owned())
+        .collect();
+    assert_eq!(
+        pair_paths,
+        ["api/empty.yaml", "api/stripped.yaml", "api/typo.yaml"]
+    );
 }
 
 #[test]

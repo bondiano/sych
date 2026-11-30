@@ -366,3 +366,69 @@ fn tool_and_parse_failures_surface_lint_unavailable_gaps_in_fake_review() {
         assert_eq!(f.status, BackendStatus::Failed, "{name}: {f:?}");
     }
 }
+
+#[test]
+fn emptied_openapi_and_viper_config_edge_cases_are_handled_by_pinned_tools() {
+    let base = [
+        ("api/users.yaml", BASE_OPENAPI),
+        ("vacuum.conf.yml", "ruleset: ./rules/api.yaml\n"),
+        ("rules/api.yaml", "extends: ./nested.yaml\n"),
+        (
+            "rules/nested.yaml",
+            "extends: [[spectral:oas, recommended]]\n",
+        ),
+    ];
+    let head = [
+        ("api/users.yaml", "{}\n"),
+        ("vacuum.conf.yml", "ruleset: ./rules/api.yaml\n"),
+        ("rules/api.yaml", "extends: ./nested.yaml\n"),
+        (
+            "rules/nested.yaml",
+            "extends: [[spectral:oas, recommended]]\nrules: {}\n",
+        ),
+        (
+            ".oasdiff.yaml",
+            "template: 123\nerr-ignore: /nonexistent_outside_repo\n",
+        ),
+    ];
+    let (_repo, snap) = make_snapshot(&base, &head);
+    let facts = common::architecture::with_tools(|options| lint::collect(&snap, options));
+
+    let vacuum = find_facts(&facts, "vacuum");
+    assert_eq!(
+        vacuum.status,
+        BackendStatus::Failed,
+        "emptied OpenAPI spec must fail vacuum rather than skip: {vacuum:?}"
+    );
+    assert!(
+        vacuum.limitations.iter().any(|l| {
+            l.contains("linter configuration changed in this diff")
+                && l.contains("rules/nested.yaml")
+        }),
+        "nested extends ruleset tracked in changed_config: {:?}",
+        vacuum.limitations
+    );
+
+    let oasdiff = find_facts(&facts, "oasdiff");
+    assert_eq!(
+        oasdiff.status,
+        BackendStatus::Ready,
+        "mixed-type .oasdiff.yaml must be isolated rather than reading /nonexistent_outside_repo: {oasdiff:?}"
+    );
+    assert!(
+        oasdiff
+            .limitations
+            .iter()
+            .any(|l| l.contains("oasdiff configuration references paths outside")),
+        "{:?}",
+        oasdiff.limitations
+    );
+    assert!(
+        oasdiff
+            .diagnostics
+            .iter()
+            .chain(&oasdiff.introduced)
+            .any(|d| d.code.as_deref() == Some("api-path-removed-without-deprecation")),
+        "emptied OpenAPI spec reports removed endpoints in oasdiff: {oasdiff:?}"
+    );
+}

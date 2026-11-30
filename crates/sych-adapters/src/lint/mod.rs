@@ -102,7 +102,7 @@ const LINTERS: [Linter; 10] = [
     Linter {
         tool: "vacuum",
         selects: |s, p| specs::spec_kind(s, p).is_some(),
-        configs: &["vacuum.conf.yaml"],
+        configs: &specs::VACUUM_CONFIGS,
         format: Format::Sarif,
         args: &[
             "lint",

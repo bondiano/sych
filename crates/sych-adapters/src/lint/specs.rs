@@ -7,11 +7,29 @@ use std::path::Path;
 
 use serde::Deserialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
+use serde_json::Value;
 use sych_core::db_schema::SqlDialect;
 use sych_core::{RepoPath, SourceSide};
 
 use crate::db_schema::sql_parse::infer_dialect_from_sql;
 use crate::git::LocalSnapshot;
+
+/// Configuration filenames Go Viper (`SetConfigName("vacuum.conf")`) discovers in the workspace
+/// root when `--config` is not passed.
+pub(super) const VACUUM_CONFIGS: [&str; 12] = [
+    "vacuum.conf.yaml",
+    "vacuum.conf.yml",
+    "vacuum.conf.json",
+    "vacuum.conf.toml",
+    "vacuum.conf.ini",
+    "vacuum.conf.properties",
+    "vacuum.conf.props",
+    "vacuum.conf.prop",
+    "vacuum.conf.hcl",
+    "vacuum.conf.tfvars",
+    "vacuum.conf.dotenv",
+    "vacuum.conf.env",
+];
 
 /// Non-PostgreSQL dialect path markers that disqualify a `.sql` migration from `squawk`.
 const NON_POSTGRES_MARKERS: [&str; 10] = [
@@ -154,7 +172,7 @@ fn is_spec_extension(path: &str) -> Option<bool> {
     }
 }
 
-pub(super) fn parse_yaml<T: DeserializeOwned>(text: &str) -> Result<T, serde_saphyr::Error> {
+fn parse_yaml<T: DeserializeOwned>(text: &str) -> Result<T, serde_saphyr::Error> {
     let options = serde_saphyr::options! {
         with_snippet: false,
         strict_booleans: true,
@@ -166,6 +184,44 @@ pub(super) fn parse_yaml<T: DeserializeOwned>(text: &str) -> Result<T, serde_sap
         },
     };
     serde_saphyr::from_str_with_options(text, options)
+}
+
+fn parse_yaml_docs(text: &str) -> Result<Vec<Value>, serde_saphyr::Error> {
+    let options = serde_saphyr::options! {
+        with_snippet: false,
+        strict_booleans: true,
+        leading_zero_numbers_as_strings: true,
+        non_finite_float_policy: serde_saphyr::NonFiniteFloatPolicy::PassThrough,
+        budget: serde_saphyr::budget! {
+            max_documents: 64,
+            max_nodes: 1_000_000,
+            max_events: 4_000_000,
+        },
+    };
+    serde_saphyr::from_multiple_with_options(text, options)
+}
+
+/// Parses `text` at `path` into untyped documents: returns `None` if `path` uses an unsupported
+/// format, `Some(Err(()))` on a genuine syntax error, and `Some(Ok(docs))` when parsed.
+pub(super) fn parse_structured_docs(path: &str, text: &str) -> Option<Result<Vec<Value>, ()>> {
+    let ext = Path::new(path).extension()?.to_str()?;
+    if ext.eq_ignore_ascii_case("json") {
+        Some(
+            serde_json::from_str::<Value>(text)
+                .map(|v| vec![v])
+                .map_err(|_| ()),
+        )
+    } else if ext.eq_ignore_ascii_case("toml") {
+        Some(
+            toml::from_str::<Value>(text)
+                .map(|v| vec![v])
+                .map_err(|_| ()),
+        )
+    } else if ext.eq_ignore_ascii_case("yaml") || ext.eq_ignore_ascii_case("yml") {
+        Some(parse_yaml_docs(text).map_err(|_| ()))
+    } else {
+        None
+    }
 }
 
 /// Parses `text` at `path`: `Ok(Some(kind))` for a recognized API spec, `Ok(None)` for valid
@@ -223,16 +279,16 @@ pub(super) fn classify_spec_text(path: &str, text: &str) -> Option<SpecKind> {
     parse_spec_text(path, text).ok().flatten()
 }
 
-/// Classifies `head_path` on `HEAD`; if `HEAD` broke the JSON/YAML syntax of an existing spec,
-/// falls back to its `DIFF_BASE` counterpart so `vacuum` and `oasdiff` report `LINT_UNAVAILABLE`
-/// instead of silently skipping the broken spec.
+/// Classifies `head_path` on `HEAD`; if `HEAD` is no longer a recognized spec (broken syntax,
+/// emptied file, or stripped version/sections), falls back to its `DIFF_BASE` counterpart so
+/// `vacuum` and `oasdiff` report diagnostics or `LINT_UNAVAILABLE` instead of skipping it.
 pub(super) fn spec_kind(snapshot: &LocalSnapshot, head_path: &str) -> Option<SpecKind> {
     is_spec_extension(head_path)?;
     let repo_path: RepoPath = head_path.parse().ok()?;
     if let Ok((_, text)) = snapshot.blob(SourceSide::Head, &repo_path)
-        && let Ok(found) = parse_spec_text(head_path, &text)
+        && let Ok(Some(kind)) = parse_spec_text(head_path, &text)
     {
-        return found;
+        return Some(kind);
     }
 
     let old_path = snapshot
@@ -247,7 +303,8 @@ pub(super) fn spec_kind(snapshot: &LocalSnapshot, head_path: &str) -> Option<Spe
 }
 
 /// Whether `(old_path, new_path)` should be compared with `oasdiff breaking`: `HEAD` is an
-/// `OpenAPI` spec, or `HEAD` failed to parse and `DIFF_BASE` was an `OpenAPI` spec.
+/// `OpenAPI` spec, or `HEAD` is neither `OpenAPI` nor `AsyncAPI` 3 while `DIFF_BASE` was an
+/// `OpenAPI` spec.
 pub(super) fn is_openapi_pair(
     snapshot: &LocalSnapshot,
     old_path: &RepoPath,
@@ -260,8 +317,8 @@ pub(super) fn is_openapi_pair(
     if let Ok((_, head_text)) = snapshot.blob(SourceSide::Head, new_path) {
         match parse_spec_text(new_path.as_str(), &head_text) {
             Ok(Some(SpecKind::OpenApi)) => return true,
-            Ok(Some(SpecKind::AsyncApi3) | None) => return false,
-            Err(()) => {}
+            Ok(Some(SpecKind::AsyncApi3)) => return false,
+            Ok(None) | Err(()) => {}
         }
     }
 
@@ -272,119 +329,266 @@ pub(super) fn is_openapi_pair(
         == Some(SpecKind::OpenApi)
 }
 
-#[derive(Deserialize, Default)]
-#[serde(untagged)]
-enum StringList {
-    #[default]
-    None,
-    One(String),
-    Many(Vec<String>),
-}
-
-impl StringList {
-    fn into_vec(self) -> Vec<String> {
-        match self {
-            Self::None => Vec::new(),
-            Self::One(s) => vec![s],
-            Self::Many(v) => v,
-        }
-    }
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "kebab-case")]
-struct VacuumConf {
-    functions: Option<String>,
-    ruleset: Option<String>,
-    #[serde(default)]
-    ignore_file: StringList,
-    allow_http: Option<bool>,
-    allow_private_networks: Option<bool>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-struct VacuumRuleset {
-    functions: Option<IgnoredAny>,
-    functions_dir: Option<String>,
-}
-
-/// Normalizes a relative repository path (`./a/b` -> `a/b`); returns `None` if it is empty,
-/// absolute, a URL, or escapes the repository with `..`.
-pub(super) fn repo_rel(rel: &str) -> Option<String> {
-    if rel.starts_with('/') || rel.contains("://") {
+/// Normalizes `rel` resolved against `base_dir` (empty for the repository root); returns `None` if
+/// `rel` is empty, absolute, contains backslashes, carries a URI/drive scheme, or climbs above the
+/// repository root with `..`.
+pub(super) fn repo_rel_from(base_dir: &str, rel: &str) -> Option<String> {
+    if rel.is_empty() || rel.starts_with('/') || rel.contains('\\') || rel.contains("://") {
         return None;
     }
 
-    let mut parts: Vec<&str> = Vec::new();
+    if let Some((scheme, _)) = rel.split_once(':')
+        && !scheme.contains('/')
+        && (scheme.len() == 1
+            || matches!(
+                scheme.to_ascii_lowercase().as_str(),
+                "http" | "https" | "file" | "ftp" | "data" | "javascript"
+            ))
+    {
+        return None;
+    }
+
+    let mut parts: Vec<&str> = base_dir.split('/').filter(|p| !p.is_empty()).collect();
     for part in rel.split('/') {
         match part {
             "" | "." => {}
-            ".." => return None,
+            ".." => {
+                parts.pop()?;
+            }
             other => parts.push(other),
         }
     }
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
-/// Inspects `vacuum.conf.yaml` in `root`: returns `(in_repo_config_files, needs_isolation)`.
-/// Isolation triggers when the config or its ruleset loads custom Go/JS functions, enables HTTP
-/// network access, or references paths outside the repository.
+/// Normalizes a repository-root-relative path (`./a/b` -> `a/b`).
+pub(super) fn repo_rel(rel: &str) -> Option<String> {
+    repo_rel_from("", rel)
+}
+
+fn is_builtin_ruleset(target: &str) -> bool {
+    let Some(rest) = target
+        .strip_prefix("spectral:")
+        .or_else(|| target.strip_prefix("vacuum:"))
+    else {
+        return false;
+    };
+    !rest.is_empty()
+        && rest
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Inspects `vacuum.conf.*` in `root`: returns `(in_repo_config_files, needs_isolation)`.
+/// Isolation triggers when any Viper config or transitive local ruleset loads custom Go/JS
+/// functions, enables HTTP/private network access, uses non-string or escaping paths, or sits in
+/// an unparsed Viper config format.
 pub(super) fn inspect_vacuum_config(root: &Path) -> (Vec<String>, bool) {
-    let conf_path = root.join("vacuum.conf.yaml");
-    if !conf_path.is_file() {
+    let mut configs = BTreeSet::new();
+    for cfg in VACUUM_CONFIGS {
+        if root.join(cfg).is_file() {
+            configs.insert(cfg.to_owned());
+        }
+    }
+    if let Ok(entries) = fs::read_dir(root) {
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_file())
+                && let Some(name) = entry.file_name().to_str()
+                && name.to_ascii_lowercase().starts_with("vacuum.conf.")
+            {
+                configs.insert(name.to_owned());
+            }
+        }
+    }
+
+    if configs.is_empty() {
         return (Vec::new(), false);
     }
 
-    let mut files = BTreeSet::from(["vacuum.conf.yaml".to_owned()]);
-    let Ok(text) = fs::read_to_string(&conf_path) else {
-        return (files.into_iter().collect(), false);
-    };
-    let Ok(conf) = parse_yaml::<VacuumConf>(&text) else {
-        // Keep broken YAML un-isolated so `vacuum` reports the configuration error honestly.
-        return (files.into_iter().collect(), false);
-    };
-
-    if conf.functions.is_some()
-        || conf.allow_http == Some(true)
-        || conf.allow_private_networks == Some(true)
-    {
-        return (files.into_iter().collect(), true);
-    }
-
-    if let Some(ruleset) = &conf.ruleset {
-        let Some(rel) = repo_rel(ruleset) else {
-            return (files.into_iter().collect(), true);
-        };
-        let ruleset_file = root.join(&rel);
-        if let Ok(rs_text) = fs::read_to_string(&ruleset_file) {
-            let is_json = Path::new(&rel)
+    let mut files = configs.clone();
+    let mut visited_rulesets = BTreeSet::new();
+    for cfg in configs {
+        let conf_path = root.join(&cfg);
+        let Ok(text) = fs::read_to_string(&conf_path) else {
+            if Path::new(&cfg)
                 .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
-            let parsed = if is_json {
-                serde_json::from_str::<VacuumRuleset>(&rs_text).ok()
-            } else {
-                parse_yaml::<VacuumRuleset>(&rs_text).ok()
-            };
-            if parsed.is_some_and(|rs| rs.functions.is_some() || rs.functions_dir.is_some()) {
-                files.insert(rel);
+                .and_then(|e| e.to_str())
+                .is_none_or(|e| {
+                    !matches!(
+                        e.to_ascii_lowercase().as_str(),
+                        "yaml" | "yml" | "json" | "toml"
+                    )
+                })
+            {
                 return (files.into_iter().collect(), true);
             }
-        }
 
-        if ruleset_file.is_file() {
-            files.insert(rel);
-        }
-    }
-
-    for ignore in conf.ignore_file.into_vec() {
-        let Some(rel) = repo_rel(&ignore) else {
+            continue;
+        };
+        let Some(parsed) = parse_structured_docs(&cfg, &text) else {
             return (files.into_iter().collect(), true);
         };
-        if root.join(&rel).is_file() {
-            files.insert(rel);
+        let Ok(docs) = parsed else {
+            // Keep genuine syntax errors un-isolated so `vacuum` exits non-zero (`LINT_UNAVAILABLE`).
+            continue;
+        };
+        for doc in docs {
+            let Value::Object(map) = doc else {
+                continue;
+            };
+            if inspect_vacuum_map(root, &map, &mut files, &mut visited_rulesets) {
+                return (files.into_iter().collect(), true);
+            }
         }
     }
 
     (files.into_iter().collect(), false)
+}
+
+fn inspect_vacuum_map(
+    root: &Path,
+    map: &serde_json::Map<String, Value>,
+    files: &mut BTreeSet<String>,
+    visited_rulesets: &mut BTreeSet<String>,
+) -> bool {
+    for (raw_key, val) in map {
+        if val.is_null() {
+            continue;
+        }
+
+        let key = raw_key.replace('_', "-").to_ascii_lowercase();
+        match key.as_str() {
+            "functions" | "functions-dir" | "functionsdir" | "output" => return true,
+            "allow-http" | "allow-private-networks" | "fix" if val != &Value::Bool(false) => {
+                return true;
+            }
+            "ruleset" => {
+                let Some(s) = val.as_str() else {
+                    return true;
+                };
+                if !is_builtin_ruleset(s) {
+                    let Some(rel) = repo_rel(s) else {
+                        return true;
+                    };
+                    if inspect_ruleset_file(root, &rel, files, visited_rulesets) {
+                        return true;
+                    }
+                }
+            }
+            "ignore-file" | "base" | "ca-file" | "cert-file" | "key-file" | "changes"
+            | "original" | "breaking-config" | "fix-file" | "fix-policy" => {
+                let Some(s) = val.as_str() else {
+                    return true;
+                };
+                let Some(rel) = repo_rel(s) else {
+                    return true;
+                };
+                if root.join(&rel).is_file() {
+                    files.insert(rel);
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn inspect_ruleset_file(
+    root: &Path,
+    rel: &str,
+    files: &mut BTreeSet<String>,
+    visited: &mut BTreeSet<String>,
+) -> bool {
+    if !visited.insert(rel.to_owned()) {
+        return false;
+    }
+
+    if visited.len() > 64 {
+        return true;
+    }
+
+    let ruleset_file = root.join(rel);
+    if !ruleset_file.is_file() {
+        return false;
+    }
+
+    files.insert(rel.to_owned());
+
+    let Ok(rs_text) = fs::read_to_string(&ruleset_file) else {
+        return false;
+    };
+    let is_json = Path::new(rel)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
+    let docs = if is_json {
+        serde_json::from_str::<Value>(&rs_text)
+            .map(|v| vec![v])
+            .map_err(|_| ())
+    } else {
+        parse_yaml_docs(&rs_text).map_err(|_| ())
+    };
+    let Ok(docs) = docs else {
+        return false;
+    };
+
+    let parent_dir = rel.rsplit_once('/').map_or("", |(dir, _)| dir);
+    for doc in docs {
+        let Value::Object(map) = doc else {
+            continue;
+        };
+        for (raw_key, val) in &map {
+            if val.is_null() {
+                continue;
+            }
+
+            let key = raw_key.replace('_', "-").to_ascii_lowercase();
+            if matches!(key.as_str(), "functions" | "functions-dir" | "functionsdir") {
+                return true;
+            }
+
+            if key == "extends" {
+                let Some(targets) = extract_extends_targets(val) else {
+                    return true;
+                };
+                for target in targets {
+                    if is_builtin_ruleset(target) {
+                        continue;
+                    }
+
+                    let Some(child_rel) = repo_rel_from(parent_dir, target) else {
+                        return true;
+                    };
+                    if inspect_ruleset_file(root, &child_rel, files, visited) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn extract_extends_targets(val: &Value) -> Option<Vec<&str>> {
+    match val {
+        Value::String(s) => Some(vec![s.as_str()]),
+        Value::Array(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                match item {
+                    Value::String(s) => out.push(s.as_str()),
+                    Value::Array(tuple) if matches!(tuple.len(), 1 | 2) => {
+                        let target = tuple.first()?.as_str()?;
+                        if tuple.get(1).is_some_and(|m| !m.is_string()) {
+                            return None;
+                        }
+
+                        out.push(target);
+                    }
+                    _ => return None,
+                }
+            }
+            Some(out)
+        }
+        _ => None,
+    }
 }

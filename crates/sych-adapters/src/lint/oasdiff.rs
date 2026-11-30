@@ -58,14 +58,7 @@ struct OasdiffSource {
     line: Option<u32>,
 }
 
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "kebab-case")]
-struct OasdiffConfig {
-    err_ignore: Option<String>,
-    warn_ignore: Option<String>,
-    severity_levels: Option<String>,
-    template: Option<String>,
-}
+const PATH_KEYS: [&str; 4] = ["err-ignore", "warn-ignore", "severity-levels", "template"];
 
 /// `OpenAPI` `(diff_base_path, head_path)` pairs modified, renamed, or copied in `snapshot`.
 /// Newly added `OpenAPI` specs (`old == None`) and deleted specs (`new == None`) are skipped.
@@ -355,7 +348,7 @@ fn find_key_line(lines: &[&str], start: usize, end: usize, key: &str) -> Option<
         .map(|rel| start + rel)
 }
 
-fn inspect_config(root: &Path) -> (Vec<String>, bool) {
+pub(super) fn inspect_config(root: &Path) -> (Vec<String>, bool) {
     let mut found = BTreeSet::new();
     for cfg in CONFIGS {
         let path = root.join(cfg);
@@ -367,29 +360,29 @@ fn inspect_config(root: &Path) -> (Vec<String>, bool) {
         let Ok(text) = fs::read_to_string(&path) else {
             continue;
         };
-        let ext = Path::new(cfg).extension().and_then(|e| e.to_str());
-        let parsed = if ext.is_some_and(|e| e.eq_ignore_ascii_case("json")) {
-            serde_json::from_str::<OasdiffConfig>(&text).ok()
-        } else if ext.is_some_and(|e| e.eq_ignore_ascii_case("toml")) {
-            toml::from_str::<OasdiffConfig>(&text).ok()
-        } else {
-            specs::parse_yaml::<OasdiffConfig>(&text).ok()
+        let Some(parsed) = specs::parse_structured_docs(cfg, &text) else {
+            return (found.into_iter().collect(), true);
         };
-        if let Some(parsed) = parsed {
-            for extra in [
-                parsed.err_ignore,
-                parsed.warn_ignore,
-                parsed.severity_levels,
-                parsed.template,
-            ]
-            .into_iter()
-            .flatten()
-            {
-                let Some(rel) = specs::repo_rel(&extra) else {
-                    return (found.into_iter().collect(), true);
-                };
-                if root.join(&rel).is_file() {
-                    found.insert(rel);
+        let Ok(docs) = parsed else {
+            // Keep genuine syntax errors un-isolated so `oasdiff` fails (`LINT_UNAVAILABLE`).
+            continue;
+        };
+        for doc in docs {
+            let serde_json::Value::Object(map) = doc else {
+                continue;
+            };
+            for (raw_key, val) in map {
+                let key = raw_key.replace('_', "-").to_ascii_lowercase();
+                if PATH_KEYS.contains(&key.as_str()) && !val.is_null() {
+                    let Some(s) = val.as_str() else {
+                        return (found.into_iter().collect(), true);
+                    };
+                    let Some(rel) = specs::repo_rel(s) else {
+                        return (found.into_iter().collect(), true);
+                    };
+                    if root.join(&rel).is_file() {
+                        found.insert(rel);
+                    }
                 }
             }
         }
