@@ -7,8 +7,9 @@ same facts (`--semantic off` disables this) and passes them to the ContextBroker
 
 ## Pinned language servers
 
-Server versions, URLs and SHA-256 are maintained by Sych: [`pinned.json`](../crates/sych-adapters/src/tools/pinned.json),
-and for easement and the indexers it runs [`indexers.json`](../crates/sych-adapters/src/tools/indexers.json).
+Server versions, URLs and SHA-256 are maintained by Sych: [`servers.json`](../crates/sych-adapters/src/tools/servers.json)
+for language servers and package installers, [`pinned.json`](../crates/sych-adapters/src/tools/pinned.json) for linters
+and contract checkers, and [`indexers.json`](../crates/sych-adapters/src/tools/indexers.json) for easement and the indexers it runs.
 `PATH` and system-installed servers are not used. On first request a server is downloaded over HTTPS,
 verified against the pinned SHA-256, unpacked into a temporary directory and atomically renamed into
 `$SYCH_TOOLS_DIR`, otherwise `$XDG_CACHE_HOME/sych/tools`, otherwise `~/.cache/sych/tools`
@@ -22,8 +23,8 @@ verified against the pinned SHA-256, unpacked into a temporary directory and ato
 | Python | ty `0.0.93` `ty server` (GitHub release, musl on Linux) with `untrustedWorkspace: true`, plus the syntax facts below | the single pinned one | same |
 
 Linters are pinned the same way (GitHub release, SHA-256 from the release digest): ruff `0.17.2`, oxlint `1.89.0`, sqruff `0.43.0`,
-mago `1.59.0`, jarl `0.7.1`, clj-kondo `2026.10.26`, actionlint `1.7.12`, zizmor `1.31.1`, easement `0.6.1` (`.tar.xz`); see
-[Pinned linters](#pinned-linters). easement's indexers: Node `26.13.0` (`.tar.xz`, SHA-256 from the release `SHASUMS256.txt`),
+squawk `2.72.0` (raw binary), vacuum `0.43.0`, oasdiff `1.37.0`, mago `1.59.0`, jarl `0.7.1`, clj-kondo `2026.10.26`,
+actionlint `1.7.12`, zizmor `1.31.1`, easement `0.6.1` (`.tar.xz`); see [Pinned linters](#pinned-linters). easement's indexers: Node `26.13.0` (`.tar.xz`, SHA-256 from the release `SHASUMS256.txt`),
 scip-python `0.6.8` (the npm tarball, a self-contained bundle), scip-typescript `0.6.1` (installed by the pinned pnpm
 `12.14.0` from a Sych-owned [lockfile](../crates/sych-adapters/src/tools/npm/scip-typescript/pnpm-lock.yaml) that holds the
 integrity of every package, scripts off; `sha256` is the lockfile's) and scip-go `0.2.9` (built with the pinned Go, like gopls).
@@ -249,6 +250,9 @@ execute repository code and work without project setup:
 | ruff | `.py`, `.pyi` | `check --output-format sarif --no-cache --exit-zero --force-exclude` | `pyproject.toml`, `ruff.toml`, `.ruff.toml`; without them — ruff default rules |
 | oxlint | `.js/.jsx/.mjs/.cjs/.ts/.tsx/.mts/.cts` — also in a JS project without a TypeScript backend | `--format sarif` | `.oxlintrc.json`; if `jsPlugins` or `oxlint.config.*` (JS/TS) appear anywhere in the tree, the project config is not read (`--disable-nested-config -c {}`); this is a limitation |
 | sqruff | `.sql` | `lint --format sarif` (release builds have no Python templaters: jinja/dbt templates are not rendered) | `.sqruff`, `.sqlfluff`, `pyproject.toml`; dialect from them, else ANSI |
+| squawk | PostgreSQL migration `.sql` files (`migrations/`, `migrate/`, `drizzle/`, `alembic/`, excluding SQLite/MySQL paths, dialect cues, seeds, tests and fixtures) | `--reporter json` (0-based JSON lines mapped to 1-based `HEAD` `CodeRef`s; no database connection) | `.squawk.toml` |
+| vacuum | OpenAPI 2.0/3.x and AsyncAPI 3.x `.y(a)ml`/`.json` specifications (detected from top-level document keys, not filename alone) | `lint --format sarif --no-update-check --no-banner --remote=false --fail-severity none --min-score 0` | `vacuum.conf.yaml` and the local `ruleset`/`ignore-file` it names; if it loads custom `functions`, remote rulesets or HTTP access, default rules are used instead (`--config {}`) with a limitation |
+| oasdiff | modified, renamed or copied OpenAPI 2.0/3.x `.y(a)ml`/`.json` specifications (`DIFF_BASE` vs `HEAD`; newly added specs without a `DIFF_BASE` counterpart are skipped) | `breaking --allow-external-refs=false --open=false --fetch=false --composed=false --format json` | `.oasdiff.{yaml,yml,json,toml}` and any in-repository ignore or severity files it names; escaping paths switch to `--config {}` with a limitation |
 | mago | `.php` | `--no-extensions --no-version-check lint --reporting-format sarif` — extension hosts from the config are unsandboxed processes and are never started; `analyze` is not run (it needs `vendor/`) | `mago.{toml,yaml,yml,json}`, `mago.dist.*` |
 | clj-kondo | `.clj`, `.cljs`, `.cljc` | `--repro --cache false --config '{:output {:format :sarif}}' --config-dir <empty> --lint` (zip release; static build on x86_64 Linux) | none: the project's `.clj-kondo` is never read, because its hooks and imported configs run repository Clojure; when it exists, a limitation says default rules were used |
 | jarl | `.r`, `.R` | `check --output-format sarif`; with an empty `PATH` it finds no `Rscript`, so package-specific rules (which would start R in the project) are skipped | `jarl.toml`, `.jarl.toml` |
@@ -291,8 +295,18 @@ root) or `easement:<dir>`, and repository paths.
   own file when that file changed (`lint easement … (new on head): …`), and of a changed policy file. Otherwise a
   limitation lists it.
 
+`oasdiff` compares each modified, renamed (`old_path` on `DIFF_BASE` vs `path` on `HEAD`) or copied OpenAPI specification
+between a materialized `DIFF_BASE` blob and the materialized `HEAD` workspace with `--allow-external-refs=false`, so
+specs cannot make SSRF requests or read outside the specification. Breaking changes whose `revisionSource` falls on a
+changed `HEAD` line go into `diagnostics`; breaking changes at unchanged lines (such as a removed endpoint or required
+response property anchored to its surviving operation or section on `HEAD`, or a change surfaced through a renamed spec
+or changed `.oasdiff.*` config) go into `introduced`, so both enter the specification's packet as `REFUTING`. External
+`$ref`s, malformed specifications (including a diff that breaks YAML/JSON syntax of an existing spec), broken
+`.squawk.toml` / `vacuum.conf.yaml` / `.oasdiff.*` files, and tool crashes mark the producer `FAILED` and emit
+`LINT_UNAVAILABLE: <producer> for <path>: …` rather than a silent pass.
+
 In a unit's packet, findings on changed head lines are `REFUTING` (`lint <linter> <level> <rule>: …`); findings on
-unchanged lines do not enter the packet. A linter that could not be downloaded or run is the gap
+unchanged lines do not enter the packet unless recorded in `introduced` (`easement`, `oasdiff`). A linter that could not be downloaded or run is the gap
 `LINT_UNAVAILABLE`: its silence is not read as a clean result. Workflow findings (actionlint, zizmor) go
 into the packet of any language and supplement TEST-INTEGRITY. ESLint, clippy, golangci-lint, mypy/pyright are not run:
 they execute the project's config/plugins or require a build; their reports are accepted from CI (SARIF, cargo JSON, etc.).

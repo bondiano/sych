@@ -150,15 +150,18 @@ fn unseen_unknown(plan: &ReviewPlan, packets: &[EvidencePacket], a: Assessment) 
     }
 }
 
-/// Required spans of packets without an obligation (discovery) that did not fit, and changed
-/// code the snapshot does not show: the change was not read in full, whatever the rules say.
+/// Required spans of packets without an obligation (discovery) that did not fit, changed code
+/// the snapshot does not show, and pinned linters that could not run (`LINT_UNAVAILABLE`): the
+/// change was not checked in full, whatever the rules or `--models fake` say.
 pub fn context_gaps(packets: &[EvidencePacket]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for gap in packets
         .iter()
         .filter(|p| p.request.obligation_id.is_none())
         .flat_map(|p| &p.gaps)
-        .filter(|g| g.starts_with(REQUIRED_OVER_BUDGET) || unseen(g))
+        .filter(|g| {
+            g.starts_with(REQUIRED_OVER_BUDGET) || g.starts_with("LINT_UNAVAILABLE:") || unseen(g)
+        })
     {
         if !out.contains(gap) {
             out.push(gap.clone());

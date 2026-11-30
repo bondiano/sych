@@ -1,151 +1,6 @@
 {
   "tools": [
     {
-      "name": "rust-analyzer",
-      "version": "2026-10-19",
-      "archive": "gzip",
-      "binary": "rust-analyzer",
-      "targets": {
-        "aarch64-linux": {
-          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-10-19/rust-analyzer-aarch64-unknown-linux-gnu.gz",
-          "sha256": "d31ee384ab788b9abd8e7aa8e1322f23e6cd4310471d373e9a79ce4656e21896"
-        },
-        "x86_64-linux": {
-          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-10-19/rust-analyzer-x86_64-unknown-linux-gnu.gz",
-          "sha256": "8fde1c9dae81459f98e99eedae3654846a9166abea686306c26e57773be558da"
-        },
-        "aarch64-macos": {
-          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-10-19/rust-analyzer-aarch64-apple-darwin.gz",
-          "sha256": "eedad08a96f7bf92afd0890463787337d17591ea2e3df216033c6bc3ccc9d802"
-        },
-        "x86_64-macos": {
-          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-10-19/rust-analyzer-x86_64-apple-darwin.gz",
-          "sha256": "bdfd46e82731a8d3502d852d28b6462c1f1c13eed0b3e76bbcf1ba839028249c"
-        }
-      }
-    },
-    {
-      "name": "typescript",
-      "version": "7.0.2",
-      "archive": "tar-gzip",
-      "binary": "package/lib/tsc",
-      "targets": {
-        "aarch64-linux": {
-          "url": "https://registry.npmjs.org/@typescript/typescript-linux-arm64/-/typescript-linux-arm64-7.0.2.tgz",
-          "sha256": "c83d931ac9dd7549cde6e71246aa9d6a9812843023df3e277fe3b5dcf41dd0ea"
-        },
-        "x86_64-linux": {
-          "url": "https://registry.npmjs.org/@typescript/typescript-linux-x64/-/typescript-linux-x64-7.0.2.tgz",
-          "sha256": "7ecad6f67377e831856367ab062ef394f21506a611405bf8ac0ff039348637d3"
-        },
-        "aarch64-macos": {
-          "url": "https://registry.npmjs.org/@typescript/typescript-darwin-arm64/-/typescript-darwin-arm64-7.0.2.tgz",
-          "sha256": "902e2fe1cf0799198ef902c6b8c310a450fef629a6baba41d45641ef75c04ebd"
-        },
-        "x86_64-macos": {
-          "url": "https://registry.npmjs.org/@typescript/typescript-darwin-x64/-/typescript-darwin-x64-7.0.2.tgz",
-          "sha256": "eba158cb54050f723d5ff781438f33de5640054440bb4f2bd170cfe9bc2eb551"
-        }
-      }
-    },
-    {
-      "name": "pnpm",
-      "version": "12.14.0",
-      "archive": "tar-gzip",
-      "binary": "package/pnpm",
-      "targets": {
-        "aarch64-linux": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.linux-arm64/-/exe.linux-arm64-12.14.0.tgz",
-          "sha256": "e7ca24224eb626a032828ec584c67903ad2f389911b849d009ed70a19f70d8d3"
-        },
-        "x86_64-linux": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.14.0.tgz",
-          "sha256": "1de98ed2e9621113b0887b06322b461efb9df73d913fc1d151039b10b7117a41"
-        },
-        "aarch64-macos": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.darwin-arm64/-/exe.darwin-arm64-12.14.0.tgz",
-          "sha256": "06136920c9cccad4f615bb080e054d9ac086fedfc32497bd87a892b7a4586f6f"
-        },
-        "x86_64-macos": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.darwin-x64/-/exe.darwin-x64-12.14.0.tgz",
-          "sha256": "4fe5aa6c0ba3013f8aefb1cc23dd3c54f7272814be4b0275eb4d6a98d7769e26"
-        }
-      }
-    },
-    {
-      "name": "pnpm",
-      "version": "12.16.1",
-      "archive": "tar-gzip",
-      "binary": "package/pnpm",
-      "targets": {
-        "aarch64-linux": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.linux-arm64/-/exe.linux-arm64-12.16.1.tgz",
-          "sha256": "2895aac19e24b17e70d84ca57c934f5dfcee2292c6191fe3ac624706586b80cd"
-        },
-        "x86_64-linux": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.16.1.tgz",
-          "sha256": "c9e9d45f7844d32f8717c4cac7c51aee2a7318cd56afd95eb253125b09d6bc32"
-        },
-        "aarch64-macos": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.darwin-arm64/-/exe.darwin-arm64-12.16.1.tgz",
-          "sha256": "dd8abd12b31406d7f8e0199b3a8fd8b3eb58fc22b7fb330d66af317d60393d25"
-        },
-        "x86_64-macos": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.darwin-x64/-/exe.darwin-x64-12.16.1.tgz",
-          "sha256": "4401797300e857d9909574d7c5881c11ce0569078e614f7d5af40e7d1647f8b3"
-        }
-      }
-    },
-    {
-      "name": "go",
-      "version": "1.27.3",
-      "archive": "tar-gzip",
-      "binary": "go/bin/go",
-      "targets": {
-        "aarch64-linux": {
-          "url": "https://go.dev/dl/go1.27.3.linux-arm64.tar.gz",
-          "sha256": "a06e99309dbcbdca1a8ccd2282c3ee146e55930886e26b4f1193269587165f49"
-        },
-        "x86_64-linux": {
-          "url": "https://go.dev/dl/go1.27.3.linux-amd64.tar.gz",
-          "sha256": "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40"
-        },
-        "aarch64-macos": {
-          "url": "https://go.dev/dl/go1.27.3.darwin-arm64.tar.gz",
-          "sha256": "dd3908cf20959d798c1e06ebe5b72213f0505ce01373b40ce3110975a6cd99c2"
-        },
-        "x86_64-macos": {
-          "url": "https://go.dev/dl/go1.27.3.darwin-amd64.tar.gz",
-          "sha256": "b6f8e931e4ab497fcde6da8ae4499a58f9d258e55c8a80824a516eae5950a750"
-        }
-      }
-    },
-    {
-      "name": "gopls",
-      "version": "0.24.0",
-      "archive": "go-module",
-      "binary": "gopls",
-      "module": "golang.org/x/tools/gopls@v0.24.0",
-      "targets": {
-        "aarch64-linux": {
-          "url": "https://proxy.golang.org/golang.org/x/tools/gopls/@v/v0.24.0.zip",
-          "sha256": "9cf3bf2df7d86b8b0feb651eb9e99ae4f3e764f19a6631a5faf646bdb4de9388"
-        },
-        "x86_64-linux": {
-          "url": "https://proxy.golang.org/golang.org/x/tools/gopls/@v/v0.24.0.zip",
-          "sha256": "9cf3bf2df7d86b8b0feb651eb9e99ae4f3e764f19a6631a5faf646bdb4de9388"
-        },
-        "aarch64-macos": {
-          "url": "https://proxy.golang.org/golang.org/x/tools/gopls/@v/v0.24.0.zip",
-          "sha256": "9cf3bf2df7d86b8b0feb651eb9e99ae4f3e764f19a6631a5faf646bdb4de9388"
-        },
-        "x86_64-macos": {
-          "url": "https://proxy.golang.org/golang.org/x/tools/gopls/@v/v0.24.0.zip",
-          "sha256": "9cf3bf2df7d86b8b0feb651eb9e99ae4f3e764f19a6631a5faf646bdb4de9388"
-        }
-      }
-    },
-    {
       "name": "ruff",
       "version": "0.17.2",
       "archive": "tar-gzip",
@@ -330,34 +185,6 @@
       }
     },
     {
-      "name": "ty",
-      "version": "0.0.93",
-      "archive": "tar-gzip",
-      "binary": "ty",
-      "targets": {
-        "aarch64-linux": {
-          "url": "https://github.com/astral-sh/ty/releases/download/0.0.93/ty-aarch64-unknown-linux-musl.tar.gz",
-          "sha256": "4f29f491984d81ae2dd9221b2c19fc971fcd5bae1d36841db7003fd344d3f750",
-          "binary": "ty-aarch64-unknown-linux-musl/ty"
-        },
-        "x86_64-linux": {
-          "url": "https://github.com/astral-sh/ty/releases/download/0.0.93/ty-x86_64-unknown-linux-musl.tar.gz",
-          "sha256": "7b5818953dc37b90bb032298702538ad5cc971024ba3c1bebe3a2795e6761272",
-          "binary": "ty-x86_64-unknown-linux-musl/ty"
-        },
-        "aarch64-macos": {
-          "url": "https://github.com/astral-sh/ty/releases/download/0.0.93/ty-aarch64-apple-darwin.tar.gz",
-          "sha256": "1bfef47e4e2d64e76a111cedde4fe2e6c0e48291dff6d3a9f4bf53af15550116",
-          "binary": "ty-aarch64-apple-darwin/ty"
-        },
-        "x86_64-macos": {
-          "url": "https://github.com/astral-sh/ty/releases/download/0.0.93/ty-x86_64-apple-darwin.tar.gz",
-          "sha256": "495b60f2f757c6730cd6592e09f0bdf4435a5f459a81cad84c22d35f785083ab",
-          "binary": "ty-x86_64-apple-darwin/ty"
-        }
-      }
-    },
-    {
       "name": "clj-kondo",
       "version": "2026.10.26",
       "archive": "zip",
@@ -378,6 +205,78 @@
         "x86_64-macos": {
           "url": "https://github.com/clj-kondo/clj-kondo/releases/download/v2026.10.26/clj-kondo-2026.10.26-macos-amd64.zip",
           "sha256": "46716b2c4fa250f9c267c8f6d140ef7ed6d5a1c4c3798720c634142b5fa35bf9"
+        }
+      }
+    },
+    {
+      "name": "squawk",
+      "version": "2.72.0",
+      "archive": "binary",
+      "binary": "squawk",
+      "targets": {
+        "aarch64-linux": {
+          "url": "https://github.com/sbdchd/squawk/releases/download/v2.72.0/squawk-linux-arm64",
+          "sha256": "bcb529c1344512de5ce70695d89e7b1ae58738f73c05187a5f56cbf079417cf2"
+        },
+        "x86_64-linux": {
+          "url": "https://github.com/sbdchd/squawk/releases/download/v2.72.0/squawk-linux-x64",
+          "sha256": "a61661808119a82515565503111099b070c869f73698f61cb1785de5d0c8b11a"
+        },
+        "aarch64-macos": {
+          "url": "https://github.com/sbdchd/squawk/releases/download/v2.72.0/squawk-darwin-arm64",
+          "sha256": "f2cced2d962a5642a089a90a0cf826c65786a59a0a2bd3cd96ddadff3583c2b4"
+        },
+        "x86_64-macos": {
+          "url": "https://github.com/sbdchd/squawk/releases/download/v2.72.0/squawk-darwin-x64",
+          "sha256": "ba255f16260663457e66e6888fcecebcfb64e9e35d7ef041e92834f8c9d2d849"
+        }
+      }
+    },
+    {
+      "name": "vacuum",
+      "version": "0.43.0",
+      "archive": "tar-gzip",
+      "binary": "vacuum",
+      "targets": {
+        "aarch64-linux": {
+          "url": "https://github.com/daveshanley/vacuum/releases/download/v0.43.0/vacuum_0.43.0_linux_arm64.tar.gz",
+          "sha256": "28994fff7f72ddb9bc3db693ac02bd02bd10673d2d4bb5a1e11bf1a0a3c62feb"
+        },
+        "x86_64-linux": {
+          "url": "https://github.com/daveshanley/vacuum/releases/download/v0.43.0/vacuum_0.43.0_linux_x86_64.tar.gz",
+          "sha256": "dda7f381ad4429b0a788b888e646989554246c0116e93b7cf577b1ed1e8864c5"
+        },
+        "aarch64-macos": {
+          "url": "https://github.com/daveshanley/vacuum/releases/download/v0.43.0/vacuum_0.43.0_darwin_arm64.tar.gz",
+          "sha256": "f98de69865bcf87fa0f04635ed1e086e0a7f15e81a3d5117a2343a3cb592c262"
+        },
+        "x86_64-macos": {
+          "url": "https://github.com/daveshanley/vacuum/releases/download/v0.43.0/vacuum_0.43.0_darwin_x86_64.tar.gz",
+          "sha256": "0bba67c8d4a213dbfd57c0355c3fe79eb0bf5eee059b781e9e515adc0c375851"
+        }
+      }
+    },
+    {
+      "name": "oasdiff",
+      "version": "1.37.0",
+      "archive": "tar-gzip",
+      "binary": "oasdiff",
+      "targets": {
+        "aarch64-linux": {
+          "url": "https://github.com/oasdiff/oasdiff/releases/download/v1.37.0/oasdiff_1.37.0_linux_arm64.tar.gz",
+          "sha256": "072a425ac647ecf2808721e91293fd644cee7935d2b32e650b3158539b2c7898"
+        },
+        "x86_64-linux": {
+          "url": "https://github.com/oasdiff/oasdiff/releases/download/v1.37.0/oasdiff_1.37.0_linux_amd64.tar.gz",
+          "sha256": "eac87307d31d08c36800c58a409c247f1c5db37fbb72e2544402f22a87cbca3c"
+        },
+        "aarch64-macos": {
+          "url": "https://github.com/oasdiff/oasdiff/releases/download/v1.37.0/oasdiff_1.37.0_darwin_all.tar.gz",
+          "sha256": "eccf5b9f46e689f8adcd79b79d4fdbde26a28301b6a74a0b449ad6a49e187e45"
+        },
+        "x86_64-macos": {
+          "url": "https://github.com/oasdiff/oasdiff/releases/download/v1.37.0/oasdiff_1.37.0_darwin_all.tar.gz",
+          "sha256": "eccf5b9f46e689f8adcd79b79d4fdbde26a28301b6a74a0b449ad6a49e187e45"
         }
       }
     }

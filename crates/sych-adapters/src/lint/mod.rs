@@ -1,15 +1,19 @@
 //! Pinned linters on the head's changed files: ruff for Python, oxlint for JS/TS (also where no
-//! TypeScript backend applies), sqruff for SQL, mago for PHP, jarl for R, clj-kondo for Clojure,
+//! TypeScript backend applies), sqruff for SQL, squawk for PostgreSQL migrations, vacuum for
+//! `OpenAPI` and `AsyncAPI` 3 specifications, mago for PHP, jarl for R, clj-kondo for Clojure,
 //! actionlint and zizmor for GitHub workflows. Each is a single verified binary that reads source
 //! and its own config but never executes repository code: it runs on a materialized head with an
-//! empty `PATH` and `HOME`, no network options, and a time bound. easement checks the
+//! empty `PATH` and `HOME`, no network options, and a time bound. `oasdiff` checks `DIFF_BASE` vs
+//! `HEAD` `OpenAPI` specifications for breaking changes (see [`oasdiff`]), and `easement` checks the
 //! architecture of each project an `easement.yml` roots (see [`easement`]).
 
 pub(crate) mod easement;
+mod oasdiff;
 pub(crate) mod run;
+mod specs;
 
+use std::fs;
 use std::path::Path;
-use std::{fs, io};
 
 use serde_json::json;
 use sych_core::{
@@ -30,11 +34,13 @@ enum Format {
     Sarif,
     /// `actionlint -format '{{json .}}'`.
     ActionlintJson,
+    /// `squawk --reporter json`.
+    SquawkJson,
 }
 
 struct Linter {
     tool: &'static str,
-    selects: fn(&str) -> bool,
+    selects: fn(&LocalSnapshot, &str) -> bool,
     /// Project files the linter reads its configuration from.
     configs: &'static [&'static str],
     format: Format,
@@ -57,10 +63,10 @@ fn action_or_workflow(path: &str) -> bool {
         || matches!(path, ".github/dependabot.yml" | ".github/dependabot.yaml")
 }
 
-const LINTERS: [Linter; 8] = [
+const LINTERS: [Linter; 10] = [
     Linter {
         tool: "ruff",
-        selects: |p| ext(p, &["py", "pyi"]),
+        selects: |_, p| ext(p, &["py", "pyi"]),
         configs: &["pyproject.toml", "ruff.toml", ".ruff.toml"],
         format: Format::Sarif,
         args: &[
@@ -74,21 +80,46 @@ const LINTERS: [Linter; 8] = [
     },
     Linter {
         tool: "oxlint",
-        selects: |p| ext(p, &["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"]),
+        selects: |_, p| ext(p, &["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"]),
         configs: &[".oxlintrc.json"],
         format: Format::Sarif,
         args: &["--format", "sarif"],
     },
     Linter {
         tool: "sqruff",
-        selects: |p| ext(p, &["sql"]),
+        selects: |_, p| ext(p, &["sql"]),
         configs: &[".sqruff", ".sqlfluff", "pyproject.toml"],
         format: Format::Sarif,
         args: &["lint", "--format", "sarif"],
     },
     Linter {
+        tool: "squawk",
+        selects: specs::is_postgres_migration,
+        configs: &[".squawk.toml"],
+        format: Format::SquawkJson,
+        args: &["--reporter", "json", "--no-error-on-unmatched-pattern"],
+    },
+    Linter {
+        tool: "vacuum",
+        selects: |s, p| specs::spec_kind(s, p).is_some(),
+        configs: &specs::VACUUM_CONFIGS,
+        format: Format::Sarif,
+        args: &[
+            "lint",
+            "--format",
+            "sarif",
+            "--no-update-check",
+            "--no-banner",
+            "--remote=false",
+            "--fail-severity",
+            "none",
+            "--min-score",
+            "0",
+        ],
+    },
+    Linter {
         tool: "mago",
-        selects: |p| ext(p, &["php"]),
+        selects: |_, p| ext(p, &["php"]),
         configs: &[
             "mago.toml",
             "mago.yaml",
@@ -112,7 +143,7 @@ const LINTERS: [Linter; 8] = [
     },
     Linter {
         tool: "jarl",
-        selects: |p| ext(p, &["r", "R"]),
+        selects: |_, p| ext(p, &["r", "R"]),
         configs: &["jarl.toml", ".jarl.toml"],
         format: Format::Sarif,
         // Package-specific rules would start `Rscript` from the project root; with an empty
@@ -121,7 +152,7 @@ const LINTERS: [Linter; 8] = [
     },
     Linter {
         tool: "clj-kondo",
-        selects: |p| ext(p, &["clj", "cljs", "cljc"]),
+        selects: |_, p| ext(p, &["clj", "cljs", "cljc"]),
         // The project's `.clj-kondo` is never read: its hooks run repository Clojure.
         configs: &[],
         format: Format::Sarif,
@@ -136,7 +167,7 @@ const LINTERS: [Linter; 8] = [
     },
     Linter {
         tool: "actionlint",
-        selects: workflow,
+        selects: |_, p| workflow(p),
         configs: &[".github/actionlint.yaml", ".github/actionlint.yml"],
         format: Format::ActionlintJson,
         // Without these it would run shellcheck and pyflakes found on `PATH`.
@@ -150,7 +181,7 @@ const LINTERS: [Linter; 8] = [
     },
     Linter {
         tool: "zizmor",
-        selects: action_or_workflow,
+        selects: |_, p| action_or_workflow(p),
         configs: &["zizmor.yml", ".github/zizmor.yml"],
         format: Format::Sarif,
         args: &["--offline", "--format", "sarif"],
@@ -175,13 +206,18 @@ pub fn collect(snapshot: &LocalSnapshot, options: &Options<'_>) -> Vec<LintFacts
         .map(|l| {
             (
                 l,
-                changed.iter().copied().filter(|p| (l.selects)(p)).collect(),
+                changed
+                    .iter()
+                    .copied()
+                    .filter(|p| (l.selects)(snapshot, p))
+                    .collect(),
             )
         })
         .filter(|(_, files): &(_, Vec<&str>)| !files.is_empty())
         .collect();
+    let oasdiff_pairs = oasdiff::pairs(snapshot);
     let projects = easement::projects(snapshot);
-    if wanted.is_empty() && projects.is_empty() {
+    if wanted.is_empty() && oasdiff_pairs.is_empty() && projects.is_empty() {
         return Vec::new();
     }
 
@@ -245,6 +281,13 @@ pub fn collect(snapshot: &LocalSnapshot, options: &Options<'_>) -> Vec<LintFacts
             facts
         })
         .collect();
+    out.extend(oasdiff::collect(
+        snapshot,
+        &oasdiff_pairs,
+        &materialized,
+        scratch.path(),
+        resolve,
+    ));
     out.extend(easement::collect(
         snapshot,
         &projects,
@@ -307,9 +350,8 @@ fn run_linter(
         .filter(|c| root.join(c).is_file())
         .map(|c| (*c).to_owned())
         .collect();
-    facts
-        .limitations
-        .extend(changed_config(snapshot, linter.configs));
+    let tracked = specs::tracked_configs_for(linter.tool, linter.configs, snapshot);
+    facts.limitations.extend(changed_config(snapshot, &tracked));
 
     let mut args: Vec<String> = linter.args.iter().map(|a| (*a).to_owned()).collect();
     if let Err(err) = isolate(
@@ -317,6 +359,7 @@ fn run_linter(
         root,
         scratch,
         &mut args,
+        &mut facts.config,
         &mut facts.limitations,
     ) {
         facts.status = BackendStatus::Failed;
@@ -324,8 +367,17 @@ fn run_linter(
         return;
     }
 
-    // Absolute paths: a repository file named like `--output-file=…` must never become an option.
-    args.extend(files.iter().map(|f| root.join(f).display().to_string()));
+    if linter.tool == "vacuum" && !facts.config.is_empty() {
+        let extra: Vec<&str> = facts
+            .config
+            .iter()
+            .map(String::as_str)
+            .filter(|c| !tracked.contains(c))
+            .collect();
+        facts.limitations.extend(changed_config(snapshot, &extra));
+    }
+
+    append_file_args(linter.tool, root, files, &mut args);
     if !sandbox::isolated() {
         facts.limitations.push(NOT_ISOLATED.into());
     }
@@ -343,9 +395,14 @@ fn run_linter(
     let stdout = String::from_utf8_lossy(&out.stdout)
         .replace(&format!("file://{root_text}/"), "")
         .replace(&format!("{root_text}/"), "");
-    let parsed = match linter.format {
-        Format::Sarif => sarif(&stdout, linter.tool),
-        Format::ActionlintJson => run::actionlint(&stdout),
+    let parsed = if linter.tool == "vacuum" && !out.status.success() {
+        Err(format!("exit status {}", out.status))
+    } else {
+        match linter.format {
+            Format::Sarif => sarif(&stdout, linter.tool),
+            Format::ActionlintJson => run::actionlint(&stdout),
+            Format::SquawkJson => run::squawk(&stdout, out.status.code()),
+        }
     };
     match parsed {
         Ok((diagnostics, limitations)) => {
@@ -372,6 +429,19 @@ fn run_linter(
                 linter.tool
             ));
         }
+    }
+}
+
+fn append_file_args(tool: &str, root: &Path, files: &[&str], args: &mut Vec<String>) {
+    if tool == "squawk" {
+        // `squawk` expands positional patterns via `glob::glob` in `root` and matches them
+        // against `.squawk.toml`'s repository-relative `excluded_paths`; `--` prevents option
+        // injection and `specs::escape_glob` keeps metacharacters literal.
+        args.push("--".into());
+        args.extend(files.iter().map(|f| specs::escape_glob(f)));
+    } else {
+        // Absolute paths: a repository file named like `--output-file=…` must never become an option.
+        args.extend(files.iter().map(|f| root.join(f).display().to_string()));
     }
 }
 
@@ -404,27 +474,52 @@ fn isolate(
     root: &Path,
     scratch: &Path,
     args: &mut Vec<String>,
+    config: &mut Vec<String>,
     limitations: &mut Vec<String>,
-) -> io::Result<()> {
+) -> Result<(), String> {
     if tool == "oxlint" && run::oxlint_runs_code(root) {
         let isolated = scratch.join("oxlintrc.json");
-        if fs::write(&isolated, "{}").is_ok() {
-            args.extend([
-                "--disable-nested-config".into(),
-                "-c".into(),
-                isolated.display().to_string(),
-            ]);
+        fs::write(&isolated, "{}").map_err(|e| e.to_string())?;
+        args.extend([
+            "--disable-nested-config".into(),
+            "-c".into(),
+            isolated.display().to_string(),
+        ]);
+        config.clear();
+        limitations.push(
+            "the project's oxlint configuration loads JS plugins or a JS config, which would \
+             run repository code: default rules were used instead"
+                .into(),
+        );
+    }
+
+    if tool == "squawk" && !root.join(".squawk.toml").is_file() {
+        let empty = scratch.join("squawk.toml");
+        fs::write(&empty, "").map_err(|e| e.to_string())?;
+        args.extend(["--config".into(), empty.display().to_string()]);
+    }
+
+    if tool == "vacuum" {
+        let (present, unsafe_config) = specs::inspect_vacuum_config(root)?;
+        if unsafe_config {
+            let isolated = scratch.join("vacuum.conf.yaml");
+            fs::write(&isolated, "{}\n").map_err(|e| e.to_string())?;
+            args.extend(["--config".into(), isolated.display().to_string()]);
+            config.clear();
             limitations.push(
-                "the project's oxlint configuration loads JS plugins or a JS config, which would \
-                 run repository code: default rules were used instead"
+                "the project's vacuum configuration loads custom functions or external rulesets, \
+                 which could run repository code or make network calls: default rules were used \
+                 instead"
                     .into(),
             );
+        } else {
+            *config = present;
         }
     }
 
     if tool == "clj-kondo" {
         let empty = scratch.join("clj-kondo-config");
-        fs::create_dir_all(&empty)?;
+        fs::create_dir_all(&empty).map_err(|e| e.to_string())?;
         args.extend([
             "--config-dir".into(),
             empty.display().to_string(),

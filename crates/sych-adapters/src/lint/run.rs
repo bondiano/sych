@@ -9,6 +9,7 @@ use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
+use serde::Deserialize;
 use serde_json::Value;
 use sych_core::CiDiagnostic;
 
@@ -217,6 +218,83 @@ pub(super) fn actionlint(text: &str) -> Result<(Vec<CiDiagnostic>, Vec<String>),
         })
         .collect();
     Ok((diagnostics, Vec::new()))
+}
+
+#[derive(Deserialize)]
+struct SquawkFinding {
+    file: String,
+    /// 0-based line number in squawk's JSON output.
+    line: u32,
+    level: String,
+    message: String,
+    note: Option<String>,
+    help: Option<String>,
+    rule_name: String,
+}
+
+/// `squawk --reporter json --no-error-on-unmatched-pattern` output
+/// (`[{"file", "line", "level", "message", "help", "rule_name"}]`).
+/// `squawk` exits 0 when clean (`[]`, or empty stdout when all files matched `excluded_paths`) and
+/// 1 when findings exist (`[...]`); a configuration or CLI failure exits 1 with empty stdout, so
+/// empty stdout on non-zero exit, non-JSON stdout, and exit codes outside `0 | 1` fail rather than
+/// passing silently.
+pub(super) fn squawk(
+    text: &str,
+    exit_code: Option<i32>,
+) -> Result<(Vec<CiDiagnostic>, Vec<String>), String> {
+    if !matches!(exit_code, Some(0 | 1)) {
+        return Err(format!("exit status {exit_code:?}"));
+    }
+
+    let trimmed = text.trim();
+    if trimmed.is_empty() && exit_code == Some(0) {
+        return Ok((Vec::new(), Vec::new()));
+    }
+
+    let findings: Vec<SquawkFinding> = serde_json::from_str(trimmed).map_err(|e| e.to_string())?;
+    let mut outside = 0usize;
+    let mut diagnostics = Vec::with_capacity(findings.len());
+    for f in findings {
+        let path = f.file.strip_prefix("file://").unwrap_or(&f.file);
+        let path = path.strip_prefix("./").unwrap_or(path);
+        if path.is_empty() || path.starts_with('/') || path.contains("..") {
+            outside += 1;
+            continue;
+        }
+
+        let level = if f.level.eq_ignore_ascii_case("error") {
+            "error"
+        } else if f.level.eq_ignore_ascii_case("warning") {
+            "warning"
+        } else {
+            "note"
+        };
+        let mut message = f.message;
+        if let Some(note) = f.note.as_deref().filter(|s| !s.is_empty()) {
+            message = format!("{message}; note: {note}");
+        }
+
+        if let Some(help) = f.help.as_deref().filter(|s| !s.is_empty()) {
+            message = format!("{message}; help: {help}");
+        }
+
+        diagnostics.push(CiDiagnostic {
+            code_ref: None,
+            path: path.to_owned(),
+            line: f.line.saturating_add(1),
+            level: level.into(),
+            code: (!f.rule_name.is_empty()).then_some(f.rule_name),
+            message: message.chars().take(300).collect(),
+        });
+    }
+    let mut limitations = Vec::new();
+    if outside > 0 {
+        limitations.push(format!(
+            "{outside} diagnostics outside the repository were dropped"
+        ));
+    }
+
+    Ok((diagnostics, limitations))
 }
 
 #[cfg(test)]
