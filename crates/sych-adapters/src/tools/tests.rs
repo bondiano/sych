@@ -57,6 +57,9 @@ fn manifest_pins_every_tool_for_supported_hosts() {
         "ruff",
         "oxlint",
         "sqruff",
+        "squawk",
+        "vacuum",
+        "oasdiff",
         "mago",
         "jarl",
         "clj-kondo",
@@ -76,6 +79,30 @@ fn manifest_pins_every_tool_for_supported_hosts() {
         pinned("typescript", "5.9.3"),
         Err(ToolError::Unsupported(_))
     ));
+}
+
+#[test]
+fn binary_install_writes_executable_binary() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let bytes = b"#!/bin/sh\necho ok\n";
+    let dir = root.path().join("t/1/host");
+    install(
+        bytes,
+        &tool(ArchiveKind::Binary, "t"),
+        &artifact(bytes),
+        &dir,
+    )
+    .expect("install");
+    assert_eq!(fs::read(dir.join("t")).expect("binary"), bytes);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(dir.join("t"))
+            .expect("metadata")
+            .permissions()
+            .mode();
+        assert_ne!(mode & 0o111, 0, "installed binary must be executable");
+    }
 }
 
 #[test]

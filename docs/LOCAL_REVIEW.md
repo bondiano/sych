@@ -100,8 +100,8 @@ sych explain --run RUN_ID --obligation EFFECT-01 --format markdown
   - partial coverage, UNKNOWN obligations, unreviewed paths and open questions go to
     `invocations[0].toolExecutionNotifications`, so an empty `results` is not a clean review.
 - `--semantic on|off` (`on` by default): for Rust, TS/JS, Go and Python (ty) files, pinned language
-  servers; the same switch runs the pinned linters ruff, oxlint, sqruff (SQL), mago (PHP), jarl (R), clj-kondo (Clojure), actionlint and
-  zizmor on changed head files, and easement on each project an `easement.yml` roots ([SEMANTIC.md](SEMANTIC.md#pinned-linters)); they produce semantic facts
+  servers; the same switch runs the pinned linters ruff, oxlint, sqruff (SQL), squawk (PostgreSQL migrations), vacuum (OpenAPI/AsyncAPI 3), mago (PHP), jarl (R), clj-kondo (Clojure), actionlint and
+  zizmor on changed head files, oasdiff on `DIFF_BASE`-vs-`HEAD` OpenAPI specifications, and easement on each project an `easement.yml` roots ([SEMANTIC.md](SEMANTIC.md#pinned-linters)); they produce semantic facts
   ([SEMANTIC.md](SEMANTIC.md)), which are stored as derived evidence, and the ContextBroker builds context packets.
   The first run downloads the servers; a repeat on the same snapshot takes facts from the semantic cache.
 - `--schema-lint on|off` overrides `.sych/config.yaml` `schema_lint.enabled` for a local review. `--db-dsn DSN`

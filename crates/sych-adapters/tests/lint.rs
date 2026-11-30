@@ -1,15 +1,30 @@
-//! Pinned linters through a scripted stand-in on a real Git snapshot: the empty environment,
-//! absolute locations mapped to repository paths, exact anchors and a changed linter config.
+//! Pinned linters through scripted stand-ins and real pinned binaries (`squawk`, `vacuum`,
+//! `oasdiff`) on real Git snapshots: empty environment, absolute locations mapped to repository
+//! paths, `HEAD` `CodeRef` anchoring, `changed_config` limitations, `OpenAPI` file renames, and
+//! `LINT_UNAVAILABLE` gaps under fake/no-model review planning.
 
 use std::fs;
 
-use sych_core::{BackendStatus, LintFacts};
+use sych_adapters::git::{LocalSnapshot, SnapshotRequest};
+use sych_adapters::lint;
+use sych_core::broker::{Priority, context_gaps};
+use sych_core::{
+    BackendStatus, Coverage, DEFAULT_ATTENTION_THRESHOLD, ExecutionOutcome, LintFacts, ReduceInput,
+    SourceSide, Timestamp, plan, reduce,
+};
 
 mod common;
+#[path = "lint/contracts.rs"]
+mod contracts;
 
-/// Answers like actionlint when given `-shellcheck=`, else with SARIF citing line 2 of its
-/// last argument (an absolute path) as a file URI; the message reports the environment and arguments
-/// it saw.
+use contracts::{
+    BASE_OPENAPI, HEAD_OPENAPI, assert_changed_configs, assert_real_oasdiff_and_packets,
+    assert_real_squawk_and_vacuum, default_policy, empty_facts, find_facts, make_snapshot,
+    packets_for,
+};
+
+/// Answers like `actionlint` when given `-shellcheck=`, like `squawk` when given `--reporter`,
+/// like `oasdiff` when given `breaking`, else with SARIF citing line 2 of its last argument.
 /// Like Ruff, it writes its report to the file an `--output-file=` argument names.
 const STAND_IN: &str = r#"
 for f in "$@"; do
@@ -19,6 +34,11 @@ done
 case " $* " in
   *" -shellcheck= "*)
     printf '[{"message":"bad","filepath":"%s","line":2,"kind":"expression"}]' "$last" ;;
+  *" --reporter json "*)
+    printf '[{"file":"%s","line":1,"column":0,"level":"Warning","message":"PATH=[%s] HOME=%s","note":null,"help":"use concurrently","rule_name":"require-concurrent-index-creation"}]' "$last" "$PATH" "$HOME"
+    exit 1 ;;
+  *" breaking "*)
+    printf '[{"id":"response-property-type-changed","text":"type changed","level":3,"operation":"GET","path":"/users","section":"paths","revisionSource":{"file":"%s","line":2}}]' "$last" ;;
   *)
     printf '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"stand-in"}},"results":[{"ruleId":"X1","level":"error","message":{"text":"PATH=[%s] HOME=%s ARGS=[%s]"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"file://%s"},"region":{"startLine":2}}}]}]}]}' "$PATH" "$HOME" "$*" "$last" ;;
 esac
@@ -84,7 +104,6 @@ fn linters_run_on_changed_files_in_an_empty_environment() {
         assert!(d.code_ref.is_some(), "{file} anchored on head");
     }
 
-    // clj-kondo reads an empty Sych-owned config dir, never the project's hooks.
     let kondo = &facts[5];
     let args = kondo.diagnostics[0].message.as_str();
     assert!(args.contains("--repro --cache false"), "{args}");
@@ -135,4 +154,215 @@ fn a_file_named_like_an_option_stays_a_file() {
 fn nothing_to_lint_runs_nothing() {
     let facts = collect(&[("docs/a.md", "a\n")], &[("docs/a.md", "b\n")]);
     assert!(facts.is_empty(), "{facts:?}");
+}
+
+#[test]
+fn pinned_squawk_vacuum_and_oasdiff_report_anchored_diagnostics_on_real_binaries() {
+    let base = [
+        (
+            "migrations/001_users.sql",
+            "CREATE TABLE IF NOT EXISTS users (id BIGINT PRIMARY KEY, email TEXT);\n",
+        ),
+        ("api/users.yaml", BASE_OPENAPI),
+        ("package.json", "{\"name\":\"svc\",\"version\":\"1.0.0\"}\n"),
+    ];
+    let head = [
+        (
+            "migrations/002_index.sql",
+            "SET lock_timeout = '2s';\nCREATE INDEX idx_users_email ON users (email);\n",
+        ),
+        (
+            "migrations/sqlite/002_index.sql",
+            "CREATE INDEX idx_users_email ON users (email);\n",
+        ),
+        (
+            "migrations/003_local.sql",
+            "PRAGMA foreign_keys = ON;\nCREATE TABLE cache (id INTEGER PRIMARY KEY AUTOINCREMENT);\n",
+        ),
+        ("api/users.yaml", HEAD_OPENAPI),
+        (
+            "api/added.yaml",
+            "openapi: 3.0.3\ninfo:\n  title: New API\n  version: 1.0.0\npaths:\n  /ping:\n    get:\n      responses:\n        '200':\n          description: ok\n",
+        ),
+        (
+            "events/orders.yaml",
+            "asyncapi: 3.0.0\ninfo:\n  title: Order Events\n  version: 1.0.0\nchannels:\n  orderCreated:\n    address: orders/created\n",
+        ),
+        (
+            "package.json",
+            "{\"name\":\"svc\",\"version\":\"1.1.0\",\"description\":\"openapi\"}\n",
+        ),
+        ("config/settings.yaml", "timeout_seconds: 10\n"),
+    ];
+    let (_repo, snap) = make_snapshot(&base, &head);
+    let facts = common::architecture::with_tools(|options| lint::collect(&snap, options));
+    assert_real_squawk_and_vacuum(&facts);
+    assert_real_oasdiff_and_packets(&snap, &facts);
+}
+
+#[test]
+fn squawk_vacuum_and_oasdiff_track_changed_configs_and_oasdiff_follows_renames() {
+    let repo = tempfile::tempdir().expect("repo");
+    common::repo::git(repo.path(), &["init", "-q", "-b", "main"]);
+    common::repo::commit(
+        repo.path(),
+        &[
+            (".squawk.toml", "excluded_rules = []\n"),
+            ("vacuum.conf.yaml", "ruleset: ./rules/api.yaml\n"),
+            ("rules/api.yaml", "extends: [[spectral:oas, recommended]]\n"),
+            (".oasdiff.yaml", "lang: en\n"),
+            (
+                "migrations/001.sql",
+                "CREATE TABLE IF NOT EXISTS t (id BIGINT PRIMARY KEY);\n",
+            ),
+            ("api/v1/users.yaml", BASE_OPENAPI),
+        ],
+        "base",
+    );
+    fs::create_dir_all(repo.path().join("api/v2")).expect("mkdir api/v2");
+    common::repo::git(
+        repo.path(),
+        &["mv", "api/v1/users.yaml", "api/v2/users.yaml"],
+    );
+    common::repo::commit(
+        repo.path(),
+        &[
+            (
+                ".squawk.toml",
+                "excluded_rules = [\"prefer-robust-stmts\"]\n",
+            ),
+            (
+                "rules/api.yaml",
+                "extends: [[spectral:oas, recommended]]\nrules:\n  info-contact: false\n",
+            ),
+            (".oasdiff.yaml", "lang: en\nflatten-params: true\n"),
+            (
+                "migrations/001.sql",
+                "CREATE TABLE IF NOT EXISTS t (id BIGINT PRIMARY KEY);\nCREATE INDEX idx_t ON t (id);\n",
+            ),
+            ("api/v2/users.yaml", HEAD_OPENAPI),
+        ],
+        "rename and edit configs",
+    );
+
+    let snap = LocalSnapshot::capture(&SnapshotRequest {
+        repo: repo.path(),
+        base: "HEAD~1",
+        head: "HEAD",
+        diff_base: None,
+        max_blob_bytes: 1 << 20,
+    })
+    .expect("snapshot");
+    let facts = common::architecture::with_tools(|options| lint::collect(&snap, options));
+    assert_changed_configs(&facts);
+
+    let oasdiff = find_facts(&facts, "oasdiff");
+    assert_eq!(oasdiff.files, ["api/v2/users.yaml"]);
+    let all_findings: Vec<_> = oasdiff
+        .diagnostics
+        .iter()
+        .chain(&oasdiff.introduced)
+        .collect();
+    assert!(
+        !all_findings.is_empty(),
+        "breaking changes detected across rename"
+    );
+    for d in &all_findings {
+        assert_eq!(d.path, "api/v2/users.yaml");
+        let r = d.code_ref.as_ref().expect("renamed spec anchored on HEAD");
+        assert_eq!(r.side, SourceSide::Head);
+        assert_eq!(r.path.as_str(), "api/v2/users.yaml");
+    }
+
+    let packets = packets_for(&snap, &facts);
+    let renamed_reasons: Vec<&str> = packets
+        .iter()
+        .flat_map(|p| &p.fragments)
+        .filter(|f| {
+            f.code_ref.path.as_str() == "api/v2/users.yaml"
+                && matches!(f.priority, Priority::Required | Priority::Refuting)
+        })
+        .flat_map(|f| f.reason_selected.iter().map(String::as_str))
+        .collect();
+    assert!(
+        renamed_reasons
+            .iter()
+            .any(|r| r.starts_with("lint oasdiff error")),
+        "{renamed_reasons:?}"
+    );
+}
+
+#[test]
+fn tool_and_parse_failures_surface_lint_unavailable_gaps_in_fake_review() {
+    let base = [
+        (
+            "migrations/001.sql",
+            "CREATE TABLE users (id BIGINT PRIMARY KEY);\n",
+        ),
+        ("api/users.yaml", BASE_OPENAPI),
+    ];
+    let head = [
+        (
+            "migrations/001.sql",
+            "CREATE TABLE users (id BIGINT PRIMARY KEY);\nCREATE INDEX idx_users ON users (id);\n",
+        ),
+        ("api/users.yaml", HEAD_OPENAPI),
+    ];
+    let broken_facts = common::repo::collect_with(&base, &head, |tool| match tool {
+        "squawk" | "vacuum" | "oasdiff" => {
+            "printf 'corrupted non-json output'\nprintf 'tool crashed' >&2\nexit 2\n"
+        }
+        _ => STAND_IN,
+    });
+    for name in ["squawk", "vacuum", "oasdiff"] {
+        let f = find_facts(&broken_facts, name);
+        assert_eq!(f.status, BackendStatus::Failed, "{name} must fail: {f:?}");
+    }
+
+    let (_repo, snap) = make_snapshot(&base, &head);
+    let packets = packets_for(&snap, &broken_facts);
+    let gaps = context_gaps(&packets);
+    for expected in [
+        "LINT_UNAVAILABLE: squawk for migrations/001.sql:",
+        "LINT_UNAVAILABLE: vacuum for api/users.yaml:",
+        "LINT_UNAVAILABLE: oasdiff for api/users.yaml:",
+    ] {
+        assert!(
+            gaps.iter().any(|g| g.starts_with(expected)),
+            "missing `{expected}` in {gaps:?}"
+        );
+    }
+
+    let run_facts = empty_facts(broken_facts);
+    let policy = default_policy();
+    let planned = plan(&snap.snapshot.id, &snap.manifest, &policy, &run_facts);
+    let reduced = reduce(&ReduceInput {
+        plan: &planned,
+        assessments: &[],
+        evidence: &[],
+        findings: &[],
+        candidates: &[],
+        task_gaps: &gaps,
+        questions: &[],
+        outcome: ExecutionOutcome::PlanExecuted,
+        attention_threshold: DEFAULT_ATTENTION_THRESHOLD,
+        now: Timestamp::constant(1_700_000_000, 0),
+        block_on: &[],
+    });
+    assert_eq!(
+        reduced.coverage,
+        Coverage::Partial,
+        "LINT_UNAVAILABLE keeps coverage PARTIAL without model calls"
+    );
+
+    let (_corrupt_repo, corrupt_snap) = make_snapshot(
+        &[("api/users.yaml", BASE_OPENAPI)],
+        &[("api/users.yaml", "openapi: [broken: yaml\n")],
+    );
+    let corrupt_facts =
+        common::architecture::with_tools(|options| lint::collect(&corrupt_snap, options));
+    for name in ["vacuum", "oasdiff"] {
+        let f = find_facts(&corrupt_facts, name);
+        assert_eq!(f.status, BackendStatus::Failed, "{name}: {f:?}");
+    }
 }

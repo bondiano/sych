@@ -1,6 +1,6 @@
-//! Pinned language-server binaries: Sych downloads exactly the versions and URLs listed in
-//! `pinned.json` and `indexers.json`, verifies their SHA-256 and caches them; it never uses
-//! whatever is on `PATH`.
+//! Pinned language-server and linter binaries: Sych downloads exactly the versions and URLs listed
+//! in `servers.json`, `pinned.json`, and `indexers.json`, verifies their SHA-256 and caches them;
+//! it never uses whatever is on `PATH`.
 
 use std::collections::BTreeMap;
 use std::io::{self, Read};
@@ -29,6 +29,8 @@ const MAX_BINARY_BYTES: u64 = 256 << 20;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ArchiveKind {
+    /// A single uncompressed binary.
+    Binary,
     /// A single gzip-compressed binary.
     Gzip,
     /// A gzip-compressed tarball unpacked whole; `binary` is a path inside it.
@@ -103,15 +105,19 @@ pub enum ToolError {
 fn manifest() -> &'static [PinnedTool] {
     static MANIFEST: OnceLock<Vec<PinnedTool>> = OnceLock::new();
     MANIFEST.get_or_init(|| {
-        // Language servers and linters, then easement and the indexers it runs.
-        [include_str!("pinned.json"), include_str!("indexers.json")]
-            .into_iter()
-            .flat_map(|text| {
-                serde_json::from_str::<Manifest>(text)
-                    .expect("the pinned tool manifests are valid")
-                    .tools
-            })
-            .collect()
+        // Language servers and installers, pinned linters, then easement and its indexers.
+        [
+            include_str!("servers.json"),
+            include_str!("pinned.json"),
+            include_str!("indexers.json"),
+        ]
+        .into_iter()
+        .flat_map(|text| {
+            serde_json::from_str::<Manifest>(text)
+                .expect("the pinned tool manifests are valid")
+                .tools
+        })
+        .collect()
     })
 }
 
@@ -266,6 +272,15 @@ fn install(
     let staging = tempfile::tempdir_in(parent)?;
     let binary = artifact.binary(tool);
     match tool.archive {
+        ArchiveKind::Binary => {
+            let path = staging.path().join(binary);
+            if let Some(sub) = path.parent() {
+                fs::create_dir_all(sub)?;
+            }
+
+            fs::write(&path, bytes)?;
+            make_executable(&path)?;
+        }
         ArchiveKind::Gzip => {
             let mut contents = Vec::new();
             GzDecoder::new(bytes).read_to_end(&mut contents)?;

@@ -307,8 +307,11 @@ pub fn reduce(input: &ReduceInput<'_>) -> Reduced {
         .map(|o| o.obligation.id)
         .collect();
     unresolved_questions(&obligations, input, &mut unresolved);
-    unresolved.extend(input.task_gaps.iter().cloned());
-    unresolved.extend(input.questions.iter().cloned());
+    for gap in input.task_gaps.iter().chain(input.questions) {
+        if !unresolved.contains(gap) {
+            unresolved.push(gap.clone());
+        }
+    }
 
     let required_unknown = obligations.iter().any(|o| {
         o.obligation.required && matches!(o.obligation.status, ObligationStatus::Unknown { .. })

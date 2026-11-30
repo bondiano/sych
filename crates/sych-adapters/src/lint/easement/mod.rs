@@ -486,7 +486,7 @@ fn changed_paths_on(snapshot: &LocalSnapshot, side: SourceSide) -> impl Iterator
         .map(|s| s.path.as_str().to_owned())
 }
 
-fn on_changed_line(snapshot: &LocalSnapshot, path: &str, line: u32) -> bool {
+pub(super) fn on_changed_line(snapshot: &LocalSnapshot, path: &str, line: u32) -> bool {
     snapshot
         .manifest
         .files
