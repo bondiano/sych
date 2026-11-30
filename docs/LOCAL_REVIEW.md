@@ -45,6 +45,9 @@ a strict Content Security Policy blocks all network requests, light/dark themes 
 `review.language` (`en`/`ru`). `--repo` defaults to the current directory. If source retention
 expired, the blobs are missing or an excerpt is withheld, the finding stays visible with “source
 unavailable”. The existing JSON report keeps its format.
+The opening summary separates the verdict from coverage. Use the priority list to jump to a
+finding, or filter findings by severity, category and path. Filters do not change the verdict
+or hide coverage gaps.
 
 `--fixes-patch PATH` writes the applicable non-conflicting fixes as one patch for the reviewed head.
 Omissions are explained alongside the finding, including identical replacements, unavailable

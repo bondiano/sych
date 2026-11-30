@@ -201,12 +201,20 @@ describe('ReportApp', () => {
     expect(findingsSection).not.toContain('Short parameter name')
   })
 
+  it('keeps the verdict and coverage gap visible when no files match', async () => {
+    const wrapper = mount(ReportApp, { props: { view: sampleView() } })
+    await wrapper.get('input[type="search"]').setValue('missing-file')
+    expect(wrapper.get('[data-section="findings"]').text()).toContain('No findings match')
+    expect(wrapper.get('#coverage-gaps').text()).toContain('EFFECT-01')
+    expect(wrapper.get('main').text()).toContain('1 problem, 1 high or critical')
+  })
+
   it('follows Russian labels when review.language is ru', () => {
     const wrapper = mount(ReportApp, { props: { view: sampleView('ru') } })
-    expect(wrapper.text()).toContain('Ревью Sych')
+    expect(wrapper.text()).toContain('Отчёт о ревью')
     expect(wrapper.text()).toContain('Исправить в первую очередь')
-    expect(wrapper.text()).toContain('Пробелы покрытия и неизвестные')
-    expect(wrapper.text()).toContain('Скопировать патч')
+    expect(wrapper.text()).toContain('Что не проверено')
+    expect(wrapper.text()).toContain('Копировать патч')
   })
 
   it('displays closed and merged pull request states and links excerpts to GitHub blobs', () => {
