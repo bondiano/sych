@@ -70,6 +70,60 @@ pub struct RuleException {
     pub until: Option<String>,
 }
 
+/// Closed set of deterministic AST style checks evaluated over pinned Git blobs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SyntaxCheck {
+    BlankLineAfterIf,
+}
+
+/// Deterministic boundary checks evaluated over [`crate::effects::EffectLedger`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum EffectCheck {
+    RequireTransaction {
+        #[serde(default)]
+        effects: Vec<String>,
+        #[serde(default)]
+        kinds: Vec<EffectKind>,
+    },
+    ForbidDetached {
+        #[serde(default)]
+        effects: Vec<String>,
+        #[serde(default)]
+        kinds: Vec<EffectKind>,
+    },
+    RequireCompanion {
+        trigger_effects: Vec<String>,
+        required_effects: Vec<String>,
+    },
+}
+
+/// Optional deterministic matcher evaluated before model passes at zero model cost.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RuleCheck {
+    ForbidEdge {
+        from: Vec<String>,
+        to: Vec<String>,
+    },
+    ForbidSymbol {
+        languages: Vec<String>,
+        symbols: Vec<String>,
+    },
+    Effect {
+        rule: EffectCheck,
+    },
+    Syntax {
+        rule: SyntaxCheck,
+    },
+}
+
+/// Whether `name` is a supported `forbid_symbol` language selector.
+pub fn is_check_language(name: &str) -> bool {
+    matches!(name, "rust" | "go" | "typescript" | "javascript" | "python")
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
@@ -88,6 +142,8 @@ pub struct Rule {
     #[serde(default)]
     pub contract_refs: Vec<RepoPath>,
     pub acceptance: Option<Acceptance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<RuleCheck>,
     #[serde(default)]
     pub exceptions: Vec<RuleException>,
 }
@@ -230,6 +286,25 @@ impl RulesFile {
             }
 
             check_contract_refs(p, &path, &rule.contract_refs, contracts);
+            if let Some(check) = &rule.check {
+                validate_rule_check(p, &format!("{path}.check"), check);
+                if let Some(acceptance) = &rule.acceptance
+                    && !acceptance.evidence_kinds.is_empty()
+                {
+                    let has_local = acceptance.evidence_kinds.iter().any(|k| {
+                        matches!(
+                            k,
+                            EvidenceKind::Source | EvidenceKind::Semantic | EvidenceKind::Static
+                        )
+                    });
+                    p.check(
+                        has_local,
+                        format!("{path}.acceptance.evidence_kinds"),
+                        "a deterministic check produces static, semantic or source evidence",
+                    );
+                }
+            }
+
             for (j, ex) in rule.exceptions.iter().enumerate() {
                 p.check(
                     ex.expires_at.is_some() || ex.until.is_some(),
@@ -258,5 +333,99 @@ impl EffectsFile {
             );
             check_contract_refs(p, &path, &effect.contract_refs, contracts);
         }
+    }
+}
+
+fn check_non_empty_patterns(p: &mut Problems<'_>, path: &str, items: &[String], empty_msg: &str) {
+    p.check(!items.is_empty(), path, empty_msg);
+    for (i, item) in items.iter().enumerate() {
+        p.check(
+            !item.trim().is_empty(),
+            format!("{path}[{i}]"),
+            "cannot be empty",
+        );
+    }
+}
+
+fn check_patterns_non_blank(p: &mut Problems<'_>, path: &str, items: &[String]) {
+    for (i, item) in items.iter().enumerate() {
+        p.check(
+            !item.trim().is_empty(),
+            format!("{path}[{i}]"),
+            "cannot be empty",
+        );
+    }
+}
+
+fn validate_rule_check(p: &mut Problems<'_>, path: &str, check: &RuleCheck) {
+    match check {
+        RuleCheck::ForbidEdge { from, to } => {
+            check_non_empty_patterns(
+                p,
+                &format!("{path}.from"),
+                from,
+                "at least one source module or path pattern is required",
+            );
+            check_non_empty_patterns(
+                p,
+                &format!("{path}.to"),
+                to,
+                "at least one target module or path pattern is required",
+            );
+        }
+        RuleCheck::ForbidSymbol { languages, symbols } => {
+            p.check(
+                !languages.is_empty(),
+                format!("{path}.languages"),
+                "at least one language is required",
+            );
+            for (i, lang) in languages.iter().enumerate() {
+                p.check(
+                    is_check_language(lang),
+                    format!("{path}.languages[{i}]"),
+                    "must be one of rust, go, typescript, javascript or python",
+                );
+            }
+            check_non_empty_patterns(
+                p,
+                &format!("{path}.symbols"),
+                symbols,
+                "at least one symbol pattern is required",
+            );
+        }
+        RuleCheck::Effect { rule } => {
+            let rule_path = format!("{path}.rule");
+            match rule {
+                EffectCheck::RequireTransaction { effects, kinds }
+                | EffectCheck::ForbidDetached { effects, kinds } => {
+                    p.check(
+                        !effects.is_empty() || !kinds.is_empty(),
+                        &rule_path,
+                        "declare at least one effect pattern or effect kind",
+                    );
+                    check_patterns_non_blank(p, &format!("{rule_path}.effects"), effects);
+                }
+                EffectCheck::RequireCompanion {
+                    trigger_effects,
+                    required_effects,
+                } => {
+                    check_non_empty_patterns(
+                        p,
+                        &format!("{rule_path}.trigger_effects"),
+                        trigger_effects,
+                        "at least one trigger effect pattern is required",
+                    );
+                    check_non_empty_patterns(
+                        p,
+                        &format!("{rule_path}.required_effects"),
+                        required_effects,
+                        "at least one required companion effect pattern is required",
+                    );
+                }
+            }
+        }
+        RuleCheck::Syntax {
+            rule: SyntaxCheck::BlankLineAfterIf,
+        } => {}
     }
 }

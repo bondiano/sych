@@ -11,6 +11,7 @@ pub mod openai_compatible;
 pub mod opencode_go;
 pub mod openrouter;
 pub mod pi;
+pub mod rule_checks;
 pub mod sandbox;
 pub mod semantic;
 pub mod siwc;

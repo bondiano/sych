@@ -73,6 +73,7 @@ fn rule(id: &str, title: &str, severity: RuleSeverity, statement: &str, criteria
             ],
             criteria: criteria.iter().map(|c| (*c).to_owned()).collect(),
         }),
+        check: None,
         exceptions: Vec::new(),
     }
 }

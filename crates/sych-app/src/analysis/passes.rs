@@ -1,23 +1,21 @@
 //! The individual model passes; each records its attempts and leaves a gap when it fails.
 
 use sych_core::analysis::{
-    AssessmentOutput, AssessmentRecord, CANDIDATE_OVERFLOW, Context, ContextAsk, Discovered,
-    DiscoveryOutput, HistoryRole, ReviewOutput, Verified, VerifyOutput, context_asks,
-    drop_fixture_claims, effect_asks, intent, not_assessed, prompts, refuting_asks,
-    unseen_violation, validate_assessment, validate_discovery, validate_verdicts,
+    AssessmentOutput, AssessmentRecord, Context, ContextAsk, Discovered, DiscoveryOutput,
+    HistoryRole, ReviewOutput, Verified, VerifyOutput, context_asks, drop_fixture_claims,
+    effect_asks, intent, not_assessed, prompts, refuting_asks, unseen_violation,
+    validate_assessment, validate_discovery, validate_verdicts,
 };
 use sych_core::broker::{Ops, REQUIRED_OVER_BUDGET, unseen_spans};
 use sych_core::config::Role;
-use sych_core::model::{
-    Ledger, MODEL_QUOTA_EXHAUSTED, ModelProvider, Prompt, RoutedOutcome, TaskFailure,
-};
+use sych_core::model::{Ledger, MODEL_QUOTA_EXHAUSTED, ModelProvider, Prompt, TaskFailure};
 use sych_core::{Candidate, CodeRef, ObligationId, PlannedObligation, VerificationStatus};
 
-use super::parts::BatchRules;
+use super::parts::{BatchRules, note, record};
 use super::redo::{turned_away, turned_away_pass};
 use super::{AskAnswer, Engine, MAX_REFS_PER_ANSWER, Outcome, Pass, PassStatus};
 
-const QUOTA_MESSAGE: &str = "Model usage limit reached. Increase the provider limit or top up your balance, then rerun the review.";
+pub(super) const QUOTA_MESSAGE: &str = "Model usage limit reached. Increase the provider limit or top up your balance, then rerun the review.";
 
 /// The finalization of an obligation whose assessment call failed.
 fn failed(planned: &PlannedObligation, failure: &TaskFailure) -> AssessmentRecord {
@@ -76,6 +74,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                 template: prompts::ASSESSMENT.into(),
                 packets: vec![index],
                 obligation_id: Some(id),
+                rule_ids: vec![planned.obligation.rule_id.clone()],
                 status: PassStatus::Skipped {
                     reason: "a required span is over the context budget".into(),
                 },
@@ -98,7 +97,14 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             .router
             .leaving::<AssessmentOutput>(Role::Reviewer, &prompt, "obligation_assessment", kept)
             .await;
-        record(out, prompts::ASSESSMENT, &[index], Some(id), &outcome);
+        record(
+            out,
+            prompts::ASSESSMENT,
+            &[index],
+            Some(id),
+            vec![planned.obligation.rule_id.clone()],
+            &outcome,
+        );
         let record = match outcome.value {
             Ok(output) => self.checked(validate_assessment(
                 output, planned, "ob-1", &context, self.snap,
@@ -151,7 +157,14 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                 .leaving::<ReviewOutput>(Role::Reviewer, &prompt, "review", kept)
                 .await
         };
-        record(out, prompts::REVIEW, batch, None, &outcome);
+        record(
+            out,
+            prompts::REVIEW,
+            batch,
+            None,
+            rules.all_rule_ids(),
+            &outcome,
+        );
         let (assessments, discovery) = match outcome.value {
             Ok(output) => {
                 let (assessments, discovery) = output.split();
@@ -236,7 +249,14 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                 .leaving::<DiscoveryOutput>(role, prompt, "discovery", kept)
                 .await
         };
-        record(out, &prompt.template, batch, obligation, &outcome);
+        record(
+            out,
+            &prompt.template,
+            batch,
+            obligation,
+            rules.all_rule_ids(),
+            &outcome,
+        );
         let key = format!("{}:{batch:?}", prompt.template);
         let ids = rules.obligation_ids();
         let prefs = rules.preference_ids();
@@ -300,6 +320,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             return;
         }
 
+        let audit = found.audit;
         let anchors: Vec<&CodeRef> = found.candidates.iter().flat_map(|c| &c.anchors).collect();
         // The moves block came with the discovery context this one extends.
         context.add_lost_names(&anchors, &self.snap.manifest, self.snap);
@@ -308,13 +329,20 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         self.answer(batch[0], &moved, &mut context, out);
         let mut first = self.part();
         let round = match self
-            .verify_round(batch, rules, &context, found.candidates.clone(), &mut first)
+            .verify_round(
+                batch,
+                rules,
+                audit,
+                &context,
+                found.candidates.clone(),
+                &mut first,
+            )
             .await
         {
             // Turned away by the provider, it is asked once more after the cooldown.
             Err(failure) if turned_away(&failure) && self.rested().await => {
                 out.absorb_cut(first);
-                self.verify_round(batch, rules, &context, found.candidates.clone(), out)
+                self.verify_round(batch, rules, audit, &context, found.candidates.clone(), out)
                     .await
             }
             round => {
@@ -351,7 +379,10 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         if !asks.is_empty() && !open.is_empty() {
             self.answer(batch[0], &asks, &mut context, out);
             // A failed second round keeps the first verdicts.
-            if let Ok((_, again)) = self.verify_round(batch, rules, &context, open, out).await {
+            if let Ok((_, again)) = self
+                .verify_round(batch, rules, audit, &context, open, out)
+                .await
+            {
                 verified
                     .candidates
                     .retain(|c| !again.candidates.iter().any(|a| a.id == c.id));
@@ -369,6 +400,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         &self,
         batch: &[usize],
         rules: &BatchRules<'_>,
+        audit: Option<ObligationId>,
         context: &Context,
         candidates: Vec<Candidate>,
         out: &mut Outcome,
@@ -383,7 +415,32 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             .router
             .structured::<VerifyOutput>(Role::Verifier, &prompt, "candidate_verdicts")
             .await;
-        record(out, prompts::VERIFY, batch, None, &outcome);
+        let mut rule_ids: Vec<String> = candidates
+            .iter()
+            .flat_map(|c| {
+                let ob_rules = c.obligation_ids.iter().filter_map(|id| {
+                    self.plan
+                        .obligations
+                        .iter()
+                        .find(|o| o.obligation.id == *id)
+                        .map(|o| o.obligation.rule_id.clone())
+                });
+                ob_rules.chain(c.preference_ids.iter().cloned())
+            })
+            .collect();
+        if let Some(audit_id) = audit
+            && let Some(ob) = self
+                .plan
+                .obligations
+                .iter()
+                .find(|o| o.obligation.id == audit_id)
+        {
+            rule_ids.push(ob.obligation.rule_id.clone());
+        }
+
+        rule_ids.sort();
+        rule_ids.dedup();
+        record(out, prompts::VERIFY, batch, audit, rule_ids, &outcome);
         let scope = batch
             .iter()
             .flat_map(|&i| &self.packets[i].request.review_unit_ids)
@@ -419,68 +476,4 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         let (asks, _) = context_asks(output.context_requests);
         Ok((asks, verified))
     }
-}
-
-/// Records validated discovery; open questions and candidates over the cap reach the result.
-fn note(found: &Discovered, out: &mut Outcome) {
-    let overflow = found
-        .rejected
-        .iter()
-        .filter(|r| r.problems.iter().any(|p| p.starts_with(CANDIDATE_OVERFLOW)))
-        .count();
-    if overflow > 0 {
-        out.limit_reached = true;
-        out.gaps.push(format!(
-            "{CANDIDATE_OVERFLOW}: {overflow} candidates over the cap were dropped"
-        ));
-    }
-
-    out.questions.extend(
-        found
-            .unresolved_questions
-            .iter()
-            .map(|q| format!("open question: {q}")),
-    );
-    out.record.discovered.push(found.clone());
-}
-
-/// Records the pass and its attempts.
-pub(super) fn record<T>(
-    out: &mut Outcome,
-    template: &str,
-    packets: &[usize],
-    obligation: Option<ObligationId>,
-    outcome: &RoutedOutcome<T>,
-) {
-    out.record.attempts.extend(outcome.attempts.iter().cloned());
-    out.record.hops.extend(outcome.hops.iter().cloned());
-    let status = match &outcome.value {
-        Ok(_) => PassStatus::Done,
-        Err(failure) => {
-            out.limit_reached |= failure.quota_exhausted()
-                || matches!(failure, TaskFailure::Budget { .. } | TaskFailure::Truncated);
-            // The router already tried every eligible route, so a failed pass is final.
-            let gap = if failure.quota_exhausted() {
-                format!("{MODEL_QUOTA_EXHAUSTED}: {QUOTA_MESSAGE}")
-            } else {
-                format!("{template} pass on packets {packets:?} did not complete: {failure:?}")
-            };
-            if !out.gaps.contains(&gap) {
-                out.gaps.push(gap);
-            }
-
-            PassStatus::Failed {
-                failure: failure.clone(),
-            }
-        }
-    };
-    out.record.passes.push(Pass {
-        template: template.to_owned(),
-        packets: packets.to_vec(),
-        obligation_id: obligation,
-        status,
-        attempt_ids: outcome.attempts.iter().map(|a| a.attempt_id).collect(),
-        reused_from: outcome.reused_from,
-        checkpoint_error: outcome.unkept.clone(),
-    });
 }

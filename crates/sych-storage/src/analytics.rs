@@ -126,6 +126,24 @@ pub(crate) async fn record_reasons(
         .execute(&mut **tx)
         .await?;
     }
+    for r in &result.usage_summary.by_rule {
+        sqlx::query(
+            "INSERT INTO run_rule_usage
+                 (run_id, rule_id, attempts, input_tokens, output_tokens,
+                  cost_known_micro_usd, reference_micro_usd, unknown_cost_attempts)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(result.run_id.to_string())
+        .bind(&r.rule_id)
+        .bind(i64::from(r.attempts))
+        .bind(crate::int(r.input_tokens))
+        .bind(crate::int(r.output_tokens))
+        .bind(crate::int(r.cost.known.0))
+        .bind(crate::int(r.cost.reference_estimate.0))
+        .bind(i64::from(r.cost.unknown_cost_attempts))
+        .execute(&mut **tx)
+        .await?;
+    }
     Ok(())
 }
 

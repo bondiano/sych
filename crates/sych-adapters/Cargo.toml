@@ -32,6 +32,7 @@ sha2.workspace = true
 sqlparser.workspace = true
 sqlx.workspace = true
 sych-core.workspace = true
+sych-style.workspace = true
 syn.workspace = true
 tar.workspace = true
 tempfile.workspace = true

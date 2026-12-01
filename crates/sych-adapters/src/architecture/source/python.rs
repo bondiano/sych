@@ -110,6 +110,13 @@ fn walk(node: Node<'_>, src: &str, facts: &mut SourceFacts, receiver: Option<&st
                 facts.members.push((pos(name), access));
             }
         }
+        "call" => {
+            if let Some(func) = node.child_by_field_name("function")
+                && func.kind() == "identifier"
+            {
+                facts.calls.push(pos(func));
+            }
+        }
         "identifier"
             if matches!(text(node, src), "getattr" | "setattr" | "__dict__")
                 && !facts.unknowns.contains(&DYNAMIC) =>

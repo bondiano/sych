@@ -347,7 +347,16 @@ impl<'ast> Visit<'ast> for Visitor {
                     );
                 }
             }
-            Item::Use(u) => self.push(SyntaxKind::Import, u.span(), text(&u.tree)),
+            Item::Use(u) => {
+                self.attributes(&u.attrs, u.span());
+                self.push(SyntaxKind::Import, u.span(), text(&u.tree));
+            }
+            Item::Const(c) => self.attributes(&c.attrs, c.span()),
+            Item::Static(s) => self.attributes(&s.attrs, s.span()),
+            Item::Type(t) => self.attributes(&t.attrs, t.span()),
+            Item::Macro(m) => self.attributes(&m.attrs, m.span()),
+            Item::ExternCrate(e) => self.attributes(&e.attrs, e.span()),
+            Item::ForeignMod(f) => self.attributes(&f.attrs, f.span()),
             Item::Mod(m) => {
                 self.attributes(&m.attrs, m.span());
                 if m.attrs

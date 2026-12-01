@@ -49,6 +49,7 @@ fn ledger(resolution: Resolution, status: BindingStatus) -> EffectLedger {
         }],
         registry: vec![RegistryBinding {
             registry_id: "order-outbox".into(),
+            language: None,
             symbol: "Store.append_event".into(),
             kind: EffectKind::Event,
             durable_with_transaction: Some(true),

@@ -1012,6 +1012,53 @@
         "quota_attempts"
       ]
     },
+    "RuleUsage": {
+      "description": "Model calls and spend attributed to one prompt-evaluated rule in this run.",
+      "type": "object",
+      "properties": {
+        "attempts": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "cost": {
+          "$ref": "#/$defs/CostSummary"
+        },
+        "input_tokens": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "output_tokens": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "reasoning_tokens": {
+          "description": "Already part of `output_tokens`; never added to it.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "rule_id": {
+          "type": "string"
+        },
+        "unknown_usage_attempts": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "rule_id",
+        "attempts",
+        "input_tokens",
+        "output_tokens",
+        "reasoning_tokens",
+        "unknown_usage_attempts",
+        "cost"
+      ]
+    },
     "SchemaVersion": {
       "type": "integer",
       "const": 1
@@ -1115,6 +1162,13 @@
     "UsageSummary": {
       "type": "object",
       "properties": {
+        "by_rule": {
+          "description": "Per-rule model spend for prompt-evaluated rules; deterministic `check:` rules make zero calls.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuleUsage"
+          }
+        },
         "cost": {
           "$ref": "#/$defs/CostSummary"
         },

@@ -4,8 +4,17 @@ use super::RegistryBinding;
 use crate::config::EffectKind;
 use crate::{Language, SyntaxFact, SyntaxKind};
 
+pub(crate) const fn language_str(language: Language) -> &'static str {
+    match language {
+        Language::Rust => "rust",
+        Language::Go => "go",
+        Language::Typescript => "typescript",
+        Language::Python => "python",
+    }
+}
+
 /// The effect kind and target of a fact, `None` for shapes that are not effects.
-pub(super) fn effect_of(
+pub(crate) fn effect_of(
     fact: &SyntaxFact,
     language: Language,
     registry: &[RegistryBinding],
@@ -14,12 +23,20 @@ pub(super) fn effect_of(
         // Go details read `ExecContext on `tx` (*sql.Tx)` or `os.WriteFile`; Python and TS
         // details are the call text, named by its callee's last segment.
         if language == Language::Go {
-            return fact
-                .detail
-                .split_whitespace()
-                .next()
-                .unwrap_or_default()
-                .to_owned();
+            let tok = fact.detail.split_whitespace().next().unwrap_or_default();
+            if let Some((_, method)) = tok.split_once('.') {
+                match fact.subject.as_deref() {
+                    Some("os") if fact.kind == SyntaxKind::WriteCall => {
+                        return format!("os.{method}");
+                    }
+                    Some("net/http") if fact.kind == SyntaxKind::NetworkCall => {
+                        return format!("http.{method}");
+                    }
+                    _ => {}
+                }
+            }
+
+            return tok.to_owned();
         }
 
         let callee = fact.detail.split('(').next().unwrap_or(&fact.detail);
@@ -37,9 +54,12 @@ pub(super) fn effect_of(
         SyntaxKind::NetworkCall | SyntaxKind::MutationCall => (EffectKind::Network, operation()),
         SyntaxKind::InvalidationCall => (EffectKind::Cache, fact.detail.clone()),
         SyntaxKind::RegisteredEffectCall => {
+            let lang_name = language_str(language);
             let kind = registry
                 .iter()
-                .find(|b| b.symbol == fact.detail)
+                .find(|b| {
+                    b.symbol == fact.detail && b.language.as_deref().is_none_or(|l| l == lang_name)
+                })
                 .map_or(EffectKind::Other, |b| b.kind);
             (kind, fact.detail.clone())
         }
@@ -87,7 +107,7 @@ fn same_symbol<'a>(
         .filter(move |f| f.code_ref.path == fact.code_ref.path && f.symbol == fact.symbol)
 }
 
-pub(super) fn lifetime(fact: &SyntaxFact, facts: &[SyntaxFact]) -> String {
+pub(crate) fn lifetime(fact: &SyntaxFact, facts: &[SyntaxFact]) -> String {
     match fact.kind {
         SyntaxKind::EffectWithCleanup => {
             return "cleaned up on dependency change and unmount".into();
@@ -113,7 +133,7 @@ pub(super) fn lifetime(fact: &SyntaxFact, facts: &[SyntaxFact]) -> String {
     }
 }
 
-pub(super) fn transaction(fact: &SyntaxFact, facts: &[SyntaxFact], language: Language) -> String {
+pub(crate) fn transaction(fact: &SyntaxFact, facts: &[SyntaxFact], language: Language) -> String {
     let relevant = matches!(
         fact.kind,
         SyntaxKind::DbCall | SyntaxKind::RegisteredEffectCall

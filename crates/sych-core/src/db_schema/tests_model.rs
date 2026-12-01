@@ -425,6 +425,7 @@ fn diff_findings_and_review_findings_cover_waivers_localization_and_gaps() {
         rationale: None,
         contract_refs: Vec::new(),
         acceptance: None,
+        check: None,
         exceptions: vec![RuleException {
             paths: vec!["**".into()],
             reason: "accepted".into(),

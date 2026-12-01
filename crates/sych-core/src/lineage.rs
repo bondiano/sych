@@ -5,6 +5,10 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::architecture::Check;
+use crate::db_schema::STALE_EXCLUSION_RULE;
+use crate::db_schema::rules::lookup;
+use crate::scan::{HIDDEN_TEXT, SECRET, SUPPLY_CHAIN};
 use crate::{
     Applicability, BackendStatus, ChangeStatus, Coverage, DiffManifest, FindingCategory,
     Obligation, ObligationStatus, ReviewResult, RunFacts,
@@ -51,6 +55,19 @@ pub fn decide(
         .collect()
 }
 
+fn is_builtin_sec(rule: &str) -> bool {
+    matches!(rule, SECRET | HIDDEN_TEXT | SUPPLY_CHAIN)
+}
+
+fn is_builtin_arch(rule: &str) -> bool {
+    rule.strip_prefix("ARCH-")
+        .is_some_and(|rest| Check::parse(&rest.to_ascii_lowercase()).is_some())
+}
+
+fn is_builtin_db(rule: &str) -> bool {
+    rule == STALE_EXCLUSION_RULE || lookup(rule).is_some()
+}
+
 fn one(p: &Prior, result: &ReviewResult, manifest: &DiffManifest, facts: &RunFacts) -> Decision {
     if result
         .findings
@@ -64,7 +81,7 @@ fn one(p: &Prior, result: &ReviewResult, manifest: &DiffManifest, facts: &RunFac
         reason: reason.into(),
     };
     if p.path.is_none() {
-        if let Some(rule) = p.rule_id.as_deref().filter(|r| r.starts_with("DB-")) {
+        if let Some(rule) = p.rule_id.as_deref().filter(|r| is_builtin_db(r)) {
             if result.coverage != Coverage::CompleteForScope {
                 return open("the new revision was reviewed partially");
             }
@@ -139,11 +156,11 @@ fn one(p: &Prior, result: &ReviewResult, manifest: &DiffManifest, facts: &RunFac
         return obligation_recheck(rule, &checked);
     }
 
-    if rule.starts_with("SEC-") {
+    if is_builtin_sec(rule) {
         sec_recheck(rule, path, result, manifest)
-    } else if rule.starts_with("ARCH-") {
+    } else if is_builtin_arch(rule) {
         arch_recheck(rule, path, result, facts)
-    } else if rule.starts_with("DB-") {
+    } else if is_builtin_db(rule) {
         db_recheck(rule, Some(path), result, facts)
     } else if matches!(
         p.category,
@@ -312,6 +329,21 @@ fn model_recheck(
     let open = |reason: &str| Decision::Open {
         reason: reason.into(),
     };
+    if let Some(rule) = p.rule_id.as_deref() {
+        let prefix = format!("{rule}: ");
+        let partial_prefix = format!("{rule}: partial; ");
+        let incomplete = result.unresolved_questions.iter().any(|q| {
+            if let Some(rest) = q.strip_prefix(&partial_prefix) {
+                rest.contains(path)
+            } else {
+                q.starts_with(&prefix) && !q.contains(": waived by ")
+            }
+        });
+        if incomplete {
+            return open("the preference check could not evaluate the new snapshot");
+        }
+    }
+
     let unchanged = manifest
         .files
         .iter()

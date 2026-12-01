@@ -11,7 +11,7 @@ use std::cmp::Reverse;
 use serde::Serialize;
 use sych_adapters::git::LocalSnapshot;
 use sych_core::analysis::{
-    self, AssessmentRecord, Context, Discovered, HistoryRole, PriorRevisionContext, intent,
+    self, AssessmentRecord, Discovered, HistoryRole, PriorRevisionContext, intent,
     merge_overlapping, prompts,
 };
 use sych_core::broker::{EvidencePacket, OpStatus};
@@ -21,8 +21,7 @@ use sych_core::model::{
 };
 use sych_core::{
     Assessment, Candidate, CodeRef, Evidence, FeeShare, Finding, NOT_ASSESSED, ObligationId,
-    ObligationStatus, PlannedObligation, PlannedPreference, ReviewPlan, ReviewUnitId, RiskLevel,
-    RunFacts, SchemaVersion,
+    ObligationStatus, PlannedObligation, ReviewPlan, RiskLevel, RunFacts, SchemaVersion,
 };
 
 mod expand;
@@ -60,6 +59,9 @@ pub struct Pass {
     /// Packets shown in the call; a discovery batch shows several.
     pub packets: Vec<usize>,
     pub obligation_id: Option<ObligationId>,
+    /// Prompt-evaluated rule IDs (`Rule::id`) this pass spent model calls on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rule_ids: Vec<String>,
     pub status: PassStatus,
     pub attempt_ids: Vec<sych_core::AttemptId>,
     /// The parent run whose checkpoint answered; no call was made.
@@ -125,6 +127,13 @@ pub struct Outcome {
     pub questions: Vec<String>,
 }
 
+/// Whether discovery runs on every review unit or only on batches carrying prompt rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiscoveryScope {
+    AllUnits,
+    PromptRulesOnly,
+}
+
 pub struct Engine<'a, P, L> {
     pub router: Router<'a, P, L>,
     pub snap: &'a LocalSnapshot,
@@ -146,6 +155,8 @@ pub struct Engine<'a, P, L> {
     pub risk_audit: bool,
     /// Verification of candidates; off only for evaluation baseline A (one reviewer).
     pub verify: bool,
+    /// Whether general defect discovery runs on batches that carry no prompt rules.
+    pub discovery_scope: DiscoveryScope,
     /// Further discovery rounds a batch may earn with answered asks (`context.expansion_rounds`).
     pub expansion_rounds: u32,
     /// The author's description of the change, for the discovery, review and expansion prompts
@@ -164,8 +175,9 @@ pub struct Engine<'a, P, L> {
 }
 
 fn needs_assessment(planned: &PlannedObligation) -> bool {
-    matches!(&planned.obligation.status,
-        ObligationStatus::Unknown { reason_code, .. } if reason_code == NOT_ASSESSED)
+    planned.check.is_none()
+        && matches!(&planned.obligation.status,
+            ObligationStatus::Unknown { reason_code, .. } if reason_code == NOT_ASSESSED)
 }
 
 impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
@@ -206,9 +218,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             .collect()
     }
 
-    pub async fn run(&self) -> Outcome {
-        let mut out = self.part();
-        out.record.routes = self.routes();
+    fn planned_obligations(&self) -> Vec<&PlannedObligation> {
         let mut planned: Vec<&PlannedObligation> = self
             .plan
             .obligations
@@ -216,6 +226,13 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             .filter(|o| needs_assessment(o))
             .collect();
         planned.sort_by_key(|o| (!o.obligation.required, Reverse(o.obligation.risk_level)));
+        planned
+    }
+
+    pub async fn run(&self) -> Outcome {
+        let mut out = self.part();
+        out.record.routes = self.routes();
+        let planned = self.planned_obligations();
 
         // Obligations a discovery batch shows whole are assessed in that batch's one call.
         let batches = self.discovery_batches();
@@ -306,14 +323,22 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             }));
         }
         for batch in batches.iter().filter(|b| !done.contains(b)) {
-            searching.push(Box::pin(
-                async move { (self.search(batch).await, Some(batch)) },
-            ));
+            if self.should_search(batch) {
+                searching.push(Box::pin(
+                    async move { (self.search(batch).await, Some(batch)) },
+                ));
+            }
         }
         self.searches(searching, &mut out).await;
         out.findings = merge_overlapping(out.findings);
         out.record.candidates.clone_from(&out.candidates);
         out
+    }
+
+    fn should_search(&self, batch: &[usize]) -> bool {
+        batch
+            .iter()
+            .any(|&i| self.packet_searchable(&self.packets[i]))
     }
 
     /// The batches that show some of `planned` whole and assess them in their one call.
@@ -417,99 +442,5 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         self.expand_and_verify(batch, &rules, context, found, &mut part)
             .await;
         part
-    }
-
-    /// Consecutive discovery packets whose shown tokens and number fit one request: one call
-    /// for a small PR instead of one per review unit.
-    fn discovery_batches(&self) -> Vec<Vec<usize>> {
-        let mut batches: Vec<(Vec<usize>, u32)> = Vec::new();
-        for (i, packet) in self.packets.iter().enumerate() {
-            if packet.request.obligation_id.is_some() {
-                continue;
-            }
-
-            let tokens = packet.usage.tokens;
-            match batches.last_mut() {
-                Some((batch, used))
-                    if batch.len() < self.batch_units && *used + tokens <= self.batch_tokens =>
-                {
-                    batch.push(i);
-                    *used += tokens;
-                }
-                _ => batches.push((vec![i], tokens)),
-            }
-        }
-        batches.into_iter().map(|(batch, _)| batch).collect()
-    }
-
-    /// The packet of an obligation, or its chunks when its required spans did not fit one.
-    fn verification_packets(&self, obligation: ObligationId) -> impl Iterator<Item = usize> {
-        (0..self.packets.len())
-            .filter(move |&i| self.packets[i].request.obligation_id == Some(obligation))
-    }
-
-    fn context(&self, index: usize) -> Context {
-        let mut context = Context::new(self.language);
-        context.add_packet(
-            &self.packets[index],
-            &self.packet_evidence[index],
-            self.snap,
-        );
-        context.add_changes(&self.snap.manifest);
-        context.add_moves(&self.snap.manifest, self.snap);
-        let obligation = self.packets[index].request.obligation_id;
-        if self
-            .plan
-            .obligations
-            .iter()
-            .any(|o| Some(o.obligation.id) == obligation && o.about_tests)
-        {
-            context.add_test_removals(&self.snap.manifest, self.snap);
-        }
-
-        context
-    }
-
-    /// The spans of a discovery batch and the obligations and preferences linked to its units.
-    fn batch_view(&self, batch: &[usize]) -> (Context, BatchRules<'_>) {
-        let mut context = Context::new(self.language);
-        for &i in batch {
-            context.add_packet(&self.packets[i], &self.packet_evidence[i], self.snap);
-        }
-        context.add_changes(&self.snap.manifest);
-        context.add_moves(&self.snap.manifest, self.snap);
-
-        let units: Vec<ReviewUnitId> = batch
-            .iter()
-            .flat_map(|&i| self.packets[i].request.review_unit_ids.iter().copied())
-            .collect();
-        let obligations = self
-            .plan
-            .obligations
-            .iter()
-            .filter(|o| {
-                o.obligation
-                    .review_unit_ids
-                    .iter()
-                    .any(|u| units.contains(u))
-            })
-            .collect::<Vec<&PlannedObligation>>();
-        let preferences = self
-            .plan
-            .preferences
-            .iter()
-            .filter(|p| p.review_unit_ids.iter().any(|u| units.contains(u)))
-            .collect::<Vec<&PlannedPreference>>();
-        if obligations.iter().any(|o| o.about_tests) {
-            context.add_test_removals(&self.snap.manifest, self.snap);
-        }
-
-        (
-            context,
-            BatchRules {
-                obligations,
-                preferences,
-            },
-        )
     }
 }

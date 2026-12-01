@@ -115,6 +115,9 @@ pub struct CostBreakdown {
     /// By the model that answered, else the one requested.
     pub by_model: Vec<CostRow>,
     pub by_purpose: Vec<CostRow>,
+    /// Per-rule model spend across completed review runs, highest known cost first.
+    #[serde(default)]
+    pub by_rule: Vec<CostRow>,
     /// The ten pull requests with the highest known cost.
     pub top_changes: Vec<ChangeCost>,
     /// Known cost of runs a newer revision superseded.

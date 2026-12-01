@@ -5,12 +5,19 @@
 
 use futures_util::future::LocalBoxFuture;
 use futures_util::stream::{self, StreamExt};
-use sych_core::analysis::{Context, Discovered, HistoryRole, with_prior_revision};
+use sych_core::analysis::{
+    CANDIDATE_OVERFLOW, Context, Discovered, HistoryRole, with_prior_revision,
+};
 use sych_core::broker::{EvidencePacket, REQUIRED_OVER_BUDGET};
-use sych_core::model::{Ledger, ModelProvider, Prompt};
-use sych_core::{CodeRef, ObligationId, PlannedObligation, PlannedPreference, SchemaVersion};
+use sych_core::model::{
+    Ledger, MODEL_QUOTA_EXHAUSTED, ModelProvider, Prompt, RoutedOutcome, TaskFailure,
+};
+use sych_core::{
+    CodeRef, ObligationId, PlannedObligation, PlannedPreference, ReviewUnitId, SchemaVersion,
+};
 
-use super::{AnalysisRecord, Engine, Outcome, PassStatus};
+use super::passes::QUOTA_MESSAGE;
+use super::{AnalysisRecord, DiscoveryScope, Engine, Outcome, Pass, PassStatus};
 
 /// A pass and its part of the outcome.
 pub(super) type Task<'a, T> = LocalBoxFuture<'a, (Outcome, T)>;
@@ -39,6 +46,18 @@ impl<'a> BatchRules<'a> {
             .iter()
             .map(|p| p.rule_id.as_str())
             .collect()
+    }
+
+    pub fn all_rule_ids(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .obligations
+            .iter()
+            .map(|o| o.obligation.rule_id.clone())
+            .chain(self.preferences.iter().map(|p| p.rule_id.clone()))
+            .collect();
+        out.sort();
+        out.dedup();
+        out
     }
 }
 
@@ -163,6 +182,189 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                     && packet.fragments.iter().all(|f| inside(&f.code_ref))
             })
     }
+
+    /// Whether `packet` carries at least one prompt-evaluated rule when discovery is restricted
+    /// to prompt rules (`profiles: [project_rules]`).
+    pub(super) fn packet_searchable(&self, packet: &EvidencePacket) -> bool {
+        match self.discovery_scope {
+            DiscoveryScope::AllUnits => true,
+            DiscoveryScope::PromptRulesOnly => packet.request.review_unit_ids.iter().any(|u| {
+                self.plan
+                    .obligations
+                    .iter()
+                    .any(|o| o.check.is_none() && o.obligation.review_unit_ids.contains(u))
+                    || self
+                        .plan
+                        .preferences
+                        .iter()
+                        .any(|p| p.check.is_none() && p.review_unit_ids.contains(u))
+            }),
+        }
+    }
+
+    /// Consecutive discovery packets whose shown tokens and number fit one request: one call
+    /// for a small PR instead of one per review unit.
+    pub(super) fn discovery_batches(&self) -> Vec<Vec<usize>> {
+        let mut batches: Vec<(Vec<usize>, u32)> = Vec::new();
+        for (i, packet) in self.packets.iter().enumerate() {
+            if packet.request.obligation_id.is_some() || !self.packet_searchable(packet) {
+                continue;
+            }
+
+            let tokens = packet.usage.tokens;
+            match batches.last_mut() {
+                Some((batch, used))
+                    if batch.len() < self.batch_units && *used + tokens <= self.batch_tokens =>
+                {
+                    batch.push(i);
+                    *used += tokens;
+                }
+                _ => batches.push((vec![i], tokens)),
+            }
+        }
+        batches.into_iter().map(|(batch, _)| batch).collect()
+    }
+
+    /// The packet of an obligation, or its chunks when its required spans did not fit one.
+    pub(super) fn verification_packets(
+        &self,
+        obligation: ObligationId,
+    ) -> impl Iterator<Item = usize> {
+        (0..self.packets.len())
+            .filter(move |&i| self.packets[i].request.obligation_id == Some(obligation))
+    }
+
+    pub(super) fn context(&self, index: usize) -> Context {
+        let mut context = Context::new(self.language);
+        context.add_packet(
+            &self.packets[index],
+            &self.packet_evidence[index],
+            self.snap,
+        );
+        context.add_changes(&self.snap.manifest);
+        context.add_moves(&self.snap.manifest, self.snap);
+        let obligation = self.packets[index].request.obligation_id;
+        if self
+            .plan
+            .obligations
+            .iter()
+            .any(|o| Some(o.obligation.id) == obligation && o.about_tests)
+        {
+            context.add_test_removals(&self.snap.manifest, self.snap);
+        }
+
+        context
+    }
+
+    /// The spans of a discovery batch and the obligations and preferences linked to its units.
+    pub(super) fn batch_view(&self, batch: &[usize]) -> (Context, BatchRules<'_>) {
+        let mut context = Context::new(self.language);
+        for &i in batch {
+            context.add_packet(&self.packets[i], &self.packet_evidence[i], self.snap);
+        }
+        context.add_changes(&self.snap.manifest);
+        context.add_moves(&self.snap.manifest, self.snap);
+
+        let units: Vec<ReviewUnitId> = batch
+            .iter()
+            .flat_map(|&i| self.packets[i].request.review_unit_ids.iter().copied())
+            .collect();
+        let obligations = self
+            .plan
+            .obligations
+            .iter()
+            .filter(|o| {
+                o.check.is_none()
+                    && o.obligation
+                        .review_unit_ids
+                        .iter()
+                        .any(|u| units.contains(u))
+            })
+            .collect::<Vec<&PlannedObligation>>();
+        let preferences = self
+            .plan
+            .preferences
+            .iter()
+            .filter(|p| p.check.is_none() && p.review_unit_ids.iter().any(|u| units.contains(u)))
+            .collect::<Vec<&PlannedPreference>>();
+        if obligations.iter().any(|o| o.about_tests) {
+            context.add_test_removals(&self.snap.manifest, self.snap);
+        }
+
+        (
+            context,
+            BatchRules {
+                obligations,
+                preferences,
+            },
+        )
+    }
+}
+
+/// Records validated discovery; open questions and candidates over the cap reach the result.
+pub(super) fn note(found: &Discovered, out: &mut Outcome) {
+    let overflow = found
+        .rejected
+        .iter()
+        .filter(|r| r.problems.iter().any(|p| p.starts_with(CANDIDATE_OVERFLOW)))
+        .count();
+    if overflow > 0 {
+        out.limit_reached = true;
+        out.gaps.push(format!(
+            "{CANDIDATE_OVERFLOW}: {overflow} candidates over the cap were dropped"
+        ));
+    }
+
+    out.questions.extend(
+        found
+            .unresolved_questions
+            .iter()
+            .map(|q| format!("open question: {q}")),
+    );
+    out.record.discovered.push(found.clone());
+}
+
+/// Records the pass and its attempts.
+pub(super) fn record<T>(
+    out: &mut Outcome,
+    template: &str,
+    packets: &[usize],
+    obligation: Option<ObligationId>,
+    rule_ids: Vec<String>,
+    outcome: &RoutedOutcome<T>,
+) {
+    out.record.attempts.extend(outcome.attempts.iter().cloned());
+    out.record.hops.extend(outcome.hops.iter().cloned());
+    let status = match &outcome.value {
+        Ok(_) => PassStatus::Done,
+        Err(failure) => {
+            out.limit_reached |= failure.quota_exhausted()
+                || matches!(failure, TaskFailure::Budget { .. } | TaskFailure::Truncated);
+            // The router already tried every eligible route, so a failed pass is final.
+            let gap = if failure.quota_exhausted() {
+                format!("{MODEL_QUOTA_EXHAUSTED}: {QUOTA_MESSAGE}")
+            } else {
+                format!("{template} pass on packets {packets:?} did not complete: {failure:?}")
+            };
+            if !out.gaps.contains(&gap) {
+                out.gaps.push(gap);
+            }
+
+            PassStatus::Failed {
+                failure: failure.clone(),
+            }
+        }
+    };
+    out.record.passes.push(Pass {
+        template: template.to_owned(),
+        packets: packets.to_vec(),
+        obligation_id: obligation,
+        rule_ids,
+        status,
+        attempt_ids: outcome.attempts.iter().map(|a| a.attempt_id).collect(),
+        reused_from: outcome.reused_from,
+        checkpoint_error: outcome.unkept.clone(),
+    });
 }
 
 /// A task that finishes frees its slot at once, not when every earlier one has: a slow first

@@ -1066,6 +1066,14 @@
             },
             "type": "array"
           },
+          "by_rule": {
+            "default": [],
+            "description": "Per-rule model spend across completed review runs, highest known cost first.",
+            "items": {
+              "$ref": "#/components/schemas/CostRow"
+            },
+            "type": "array"
+          },
           "since": {
             "format": "int64",
             "type": "integer"
@@ -5537,6 +5545,53 @@
         ],
         "type": "string"
       },
+      "RuleUsage": {
+        "description": "Model calls and spend attributed to one prompt-evaluated rule in this run.",
+        "properties": {
+          "attempts": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/CostSummary"
+          },
+          "input_tokens": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "output_tokens": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reasoning_tokens": {
+            "description": "Already part of `output_tokens`; never added to it.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "unknown_usage_attempts": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rule_id",
+          "attempts",
+          "input_tokens",
+          "output_tokens",
+          "reasoning_tokens",
+          "unknown_usage_attempts",
+          "cost"
+        ],
+        "type": "object"
+      },
       "RunSnapshots": {
         "description": "`GET /v1/runs/:id/snapshots`: the source and policy snapshots a completed result is bound\nto, so a gate checks what was reviewed (repository, head, base, policy source) and not only\nthe ids.",
         "properties": {
@@ -6554,6 +6609,13 @@
       },
       "UsageSummary": {
         "properties": {
+          "by_rule": {
+            "description": "Per-rule model spend for prompt-evaluated rules; deterministic `check:` rules make zero calls.",
+            "items": {
+              "$ref": "#/components/schemas/RuleUsage"
+            },
+            "type": "array"
+          },
           "cost": {
             "$ref": "#/components/schemas/CostSummary"
           },

@@ -269,6 +269,7 @@ mod tests {
                 by_repository: Vec::new(),
                 by_model: Vec::new(),
                 by_purpose: Vec::new(),
+                by_rule: Vec::new(),
                 top_changes: Vec::new(),
                 superseded_micro_usd: 1_500_000,
                 useful_findings: 0,

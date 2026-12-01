@@ -9,8 +9,8 @@ mod index;
 mod scip;
 mod source;
 
-pub use build::Built;
-pub use facts::facts;
+pub use build::{Built, ScipOccurrence, UnresolvedScipUse, scip_symbol_candidates};
+pub use facts::{facts, facts_with_scip};
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;

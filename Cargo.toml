@@ -45,6 +45,7 @@ sqlx = { version = "0.9.1", default-features = false, features = ["any", "macros
 sych-adapters = { path = "crates/sych-adapters" }
 sych-core = { path = "crates/sych-core" }
 sych-storage = { path = "crates/sych-storage" }
+sych-style = { path = "crates/sych-style" }
 syn = { version = "3.0.10", features = ["full", "visit"] }
 tar = "0.4.46"
 tempfile = "3.27.0"

@@ -10,6 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub use build::{bindings, ledger};
+pub(crate) use scope::{effect_of, language_str, lifetime, transaction};
 
 use crate::config::EffectKind;
 use crate::semantic::facts_evidence_id;
@@ -115,6 +116,8 @@ pub struct ImplementationRef {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RegistryBinding {
     pub registry_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     pub symbol: String,
     pub kind: EffectKind,
     pub durable_with_transaction: Option<bool>,

@@ -37,7 +37,7 @@ pub(crate) fn text<'s>(node: Node<'_>, src: &'s str) -> &'s str {
 }
 
 /// 1-based inclusive lines of `node`.
-pub(super) fn lines(node: Node<'_>) -> (u32, u32) {
+pub(crate) fn lines(node: Node<'_>) -> (u32, u32) {
     let line = |row: usize| u32::try_from(row + 1).unwrap_or(u32::MAX);
     (
         line(node.start_position().row),

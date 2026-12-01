@@ -58,6 +58,19 @@ pub struct CostSummary {
     pub unknown_cost_attempts: u32,
 }
 
+/// Model calls and spend attributed to one prompt-evaluated rule in this run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RuleUsage {
+    pub rule_id: String,
+    pub attempts: u32,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    /// Already part of `output_tokens`; never added to it.
+    pub reasoning_tokens: u64,
+    pub unknown_usage_attempts: u32,
+    pub cost: CostSummary,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct UsageSummary {
     pub model_attempts: u32,
@@ -69,6 +82,9 @@ pub struct UsageSummary {
     pub unknown_usage_attempts: u32,
     pub cost: CostSummary,
     pub routes: Vec<RouteUsage>,
+    /// Per-rule model spend for prompt-evaluated rules; deterministic `check:` rules make zero calls.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub by_rule: Vec<RuleUsage>,
 }
 
 /// One model route of the run: how it bills and which caps are hard.
