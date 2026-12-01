@@ -11,8 +11,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
     AlsoFinding, Coverage, EvidenceId, Finding, FindingCategory, FindingId, GitObjectId, Lifecycle,
-    ObligationStatus, PolicySnapshotId, ReportAnchor, ReportFinding, ReportView, ResultId,
-    ReviewResult, RunId, Severity, SnapshotHeadKind, SourceSnapshotId, Support,
+    ObligationStatus, PolicySnapshotId, ReportAnchor, ReportCodeLinks, ReportFinding, ReportView,
+    ResultId, ReviewResult, ReviewTarget, RunId, Severity, SnapshotHeadKind, SourceSnapshotId,
+    Support,
 };
 
 mod caps;
@@ -173,6 +174,10 @@ pub struct Handoff {
     pub head_branch: Option<String>,
     #[serde(default, skip_serializing_if = "SnapshotHeadKind::is_committed")]
     pub head_kind: SnapshotHeadKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<ReviewTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_links: Option<ReportCodeLinks>,
     pub finding_ids: Vec<FindingId>,
     pub findings: Vec<HandoffFinding>,
     pub coverage: Coverage,
@@ -230,6 +235,8 @@ fn build_package(
         head: snap.map(|s| s.head.clone()),
         head_branch: snap.and_then(|s| s.head_ref.clone()),
         head_kind: snap.map_or(SnapshotHeadKind::Committed, |s| s.head_kind),
+        target: view.header.target.clone(),
+        code_links: view.header.code_links.clone(),
         finding_ids: findings.iter().map(|f| f.id).collect(),
         findings,
         coverage: result.coverage,

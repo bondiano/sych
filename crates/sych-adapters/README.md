@@ -16,7 +16,7 @@ with privileges.
 | `sandbox` | running installers in bwrap (read-only root, `$HOME`/`/tmp`/secrets hidden) or docker (pinned digest) |
 | `ci` | normalization of CI reports into `CiFacts` bound to the tested commit: cargo JSON, JUnit, SARIF, GitLab Code Quality, LCOV, Cobertura, Go test/cover/vet, Terraform plans, rendered Kubernetes manifests and the `sych_manifest` outcomes; in-memory artifact zip reading |
 | `execution` | targeted checks: allowed profiles run on the pinned head in docker without network or secrets; stdout is imported as a CI report |
-| `github` | GitHub App: webhook admission checks, App JWT and installation tokens, normalized reads, comments, reviews, check runs and Actions artifacts |
+| `github` | GitHub App (webhook admission checks, App JWT and installation tokens, normalized reads, comments, reviews, check runs and Actions artifacts) plus read-only direct GitHub CLI/URL target resolution without an App |
 | `chat` | OpenAI-compatible SSE chat completions shared by OpenRouter and OpenCode Go |
 | `openrouter` | OpenRouter transport for ModelGateway: pinned model and upstreams, no hidden fallback |
 | `opencode_go` | OpenCode Go subscription transport; local schema validation, one session per task |

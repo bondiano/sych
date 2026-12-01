@@ -11,7 +11,7 @@ use sych_core::config::{Budgets, Rule, RuleException};
 use sych_core::db_schema::DbSchemaConfig;
 use sych_core::{
     Candidate, Evidence, EvidenceManifest, ExternalInputManifest, PolicySnapshot, ReviewPlan,
-    ReviewResult, RunFacts, SchemaVersion, Sha256Digest, Timestamp,
+    ReviewResult, ReviewTarget, RunFacts, SchemaVersion, Sha256Digest, Timestamp,
 };
 use sych_storage::{
     ArtifactKind, LocalHeadPin, Partition, RunHandle, Storage, StorageError, StoreConfig,
@@ -64,6 +64,8 @@ pub(super) struct Session<'a> {
     /// `--intent-file`, else the change's commit messages: for the discovery, review and
     /// expansion prompts.
     pub(super) intent: Option<String>,
+    /// Remote provider target metadata recorded on the result.
+    pub(super) target: Option<ReviewTarget>,
     /// `eval measure --replay`: these discoveries are verified again instead of a new search.
     pub(super) replay: Option<&'a [Discovered]>,
     /// Expected CI reports that are not evidence; each is a task gap.

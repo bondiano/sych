@@ -8,6 +8,7 @@ use anyhow::Context;
 
 use sych_adapters::git::{LocalHead, LocalSnapshot};
 use sych_adapters::{execution, syntax};
+use sych_core::analysis::intent::clean_intent;
 use sych_core::broker::Limits;
 use sych_core::config::{
     EffectiveConfig, PolicyFiles, PolicyInput, ReviewProfile, RuleException, ServerConfig,
@@ -65,7 +66,10 @@ fn trusted_config(
             (rev.clone(), commit, files)
         }
         None => (
-            args.comparison.base.clone(),
+            snap.snapshot
+                .target_ref
+                .clone()
+                .unwrap_or_else(|| args.comparison.base.clone()),
             snap.snapshot.target_tip.clone(),
             snap.policy_files(SourceSide::TargetTip)?,
         ),
@@ -246,8 +250,12 @@ enum LocalRun {
 
 impl Target {
     fn local(args: &Request, kind: LocalRun, local_head: Option<LocalHead>) -> Self {
+        let change_key = args.target.as_ref().map_or_else(
+            || format!("{}...{}", args.comparison.base, args.comparison.head),
+            |t| t.url.clone(),
+        );
         Self::Local {
-            change_key: format!("{}...{}", args.comparison.base, args.comparison.head),
+            change_key,
             kind,
             local_head,
         }
@@ -291,10 +299,14 @@ const MAX_INTENT_COMMITS: usize = 20;
 /// Bytes of an `--intent-file` read at most; a prompt shows its first 8000 characters.
 const MAX_INTENT_FILE_BYTES: u64 = 1 << 20;
 
-/// `--intent-file`, else the commit messages of the change. History that cannot be read leaves
-/// no intent rather than failing the review: intent is optional context.
+/// `--intent-file`, else explicit remote intent, else the commit messages of the change.
+/// History that cannot be read leaves no intent rather than failing the review: intent is optional context.
 fn intent(args: &Request, snap: &LocalSnapshot) -> anyhow::Result<Option<String>> {
     let Some(path) = &args.intent_file else {
+        if let Some(remote_intent) = &args.intent {
+            return Ok(Some(remote_intent.clone()));
+        }
+
         let messages = snap.commit_messages(MAX_INTENT_COMMITS).ok();
         if args.head_kind == SnapshotHeadKind::Committed {
             return Ok(messages.map(|m| m.join("\n\n")));
@@ -321,8 +333,18 @@ fn intent(args: &Request, snap: &LocalSnapshot) -> anyhow::Result<Option<String>
 
 /// Pins the comparison and reads the trusted policy at its target tip.
 pub fn pin(args: &Request) -> anyhow::Result<Pinned> {
-    let snap = snapshot::capture_with_kind(&args.comparison, args.head_kind)
+    let mut snap = snapshot::capture_with_kind(&args.comparison, args.head_kind)
         .context("cannot pin the comparison")?;
+    if let Some(repository) = &args.remote_repository {
+        snap = snap
+            .with_remote(
+                repository.clone(),
+                args.target_ref.clone(),
+                args.head_ref.clone(),
+            )
+            .context("cannot bind remote snapshot")?;
+    }
+
     let (effective, trusted, head, source) = trusted_config(args, &snap)?;
     Ok(Pinned {
         snap,
@@ -451,6 +473,20 @@ fn execute(
         unreviewed = plan.unreviewed.len(),
         "plan fixed"
     );
+    let redactor = effective
+        .server
+        .redaction
+        .redactor()
+        .map_err(Failure::invalid)?;
+    let resolved_intent = intent(args, &snap)?;
+    let target_meta = args.target.as_ref().map(|t| {
+        let mut clean = t.clone();
+        clean.intent = resolved_intent
+            .as_deref()
+            .and_then(clean_intent)
+            .map(|s| sych_core::neutralize_prose(&redactor.redact(&s)));
+        clean
+    });
     let policy_review = PolicyReview {
         schema_version: SchemaVersion,
         provenance: effective.provenance,
@@ -471,7 +507,8 @@ fn execute(
         risk_audit: args.risk_audit,
         verify: args.verify,
         expansion_rounds: effective.repository.config.context.expansion_rounds,
-        intent: intent(args, &snap)?,
+        intent: resolved_intent,
+        target: target_meta,
         replay: args.replay.as_deref(),
         ci_gaps: &ci_gaps,
         parent: args.parent,

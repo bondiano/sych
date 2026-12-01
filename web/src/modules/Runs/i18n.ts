@@ -11,6 +11,10 @@ export interface ReportStrings {
   branch: string
   stagedHead: string
   worktreeHead: string
+  openPullRequest: string
+  closedPullRequest: string
+  mergedPullRequest: string
+  forkHead: string
   snapshotExpired: string
   costKnown: string
   unknownCostCalls: string
@@ -84,6 +88,10 @@ const EN: ReportStrings = {
   branch: 'Branch',
   stagedHead: 'staged index (uncommitted)',
   worktreeHead: 'working tree (uncommitted)',
+  openPullRequest: 'open pull request',
+  closedPullRequest: 'closed pull request',
+  mergedPullRequest: 'merged pull request',
+  forkHead: 'fork head',
   snapshotExpired: 'Source snapshot expired; findings remain from the saved result.',
   costKnown: 'known',
   unknownCostCalls: 'of unknown cost',
@@ -157,6 +165,10 @@ const RU: ReportStrings = {
   branch: 'Ветка',
   stagedHead: 'индекс Git (не закоммичено)',
   worktreeHead: 'рабочее дерево (не закоммичено)',
+  openPullRequest: 'открытый пул-реквест',
+  closedPullRequest: 'закрытый пул-реквест',
+  mergedPullRequest: 'слитый пул-реквест',
+  forkHead: 'голова из форка',
   snapshotExpired: 'Снэпшот исходников удалён по сроку хранения; замечания показаны из результата.',
   costKnown: 'учтено',
   unknownCostCalls: 'с неизвестной стоимостью',

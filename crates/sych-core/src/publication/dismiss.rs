@@ -325,6 +325,7 @@ mod tests {
                 model_adapters: Vec::new(),
             },
             language: ReviewLanguage::Ru,
+            target: None,
         }
     }
 

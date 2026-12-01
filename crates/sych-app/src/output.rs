@@ -84,14 +84,15 @@ pub fn validate_report_output(out: &ReportOutput, mode: EmitMode) -> anyhow::Res
 fn build_material(
     report: &Report,
     out: &ReportOutput,
-    repo: &Path,
+    source_repo: &Path,
     config: Option<&Path>,
 ) -> anyhow::Result<(ReportView, String)> {
     let redactor = config::server(config)?
         .redaction
         .redactor()
         .map_err(Failure::invalid)?;
-    let (view, unified_diff) = report_view::build(report, repo, &redactor);
+    let (view, unified_diff) =
+        report_view::build_with_config(report, source_repo, config, &redactor);
     if let Some(path) = out.fixes_patch.as_deref() {
         if unified_diff.is_empty() {
             eprintln!("No applicable suggested fixes in this run.");
@@ -119,6 +120,19 @@ pub fn emit_report(
     config: Option<&Path>,
     mode: EmitMode,
 ) -> anyhow::Result<()> {
+    emit_report_with_source_repo(report, out, repo, repo, config, mode)
+}
+
+/// Like [`emit_report`], separating `out_dir_repo` (where default `.sych-output/` goes on a
+/// terminal) from `source_repo` (where pinned Git blobs live, such as a cache mirror).
+pub fn emit_report_with_source_repo(
+    report: &Report,
+    out: &ReportOutput,
+    out_dir_repo: &Path,
+    source_repo: &Path,
+    config: Option<&Path>,
+    mode: EmitMode,
+) -> anyhow::Result<()> {
     validate_report_output(out, mode)?;
 
     let terminal = matches!(mode, EmitMode::Review { terminal: true });
@@ -129,13 +143,13 @@ pub fn emit_report(
         && out.output.is_none()
         && (terminal || out.open)
     {
-        Some((bundle::default_out_dir(repo), true))
+        Some((bundle::default_out_dir(out_dir_repo), true))
     } else {
         None
     };
 
     if let Some((base_dir, write_gitignore)) = bundle_target {
-        let (view, unified_diff) = build_material(report, out, repo, config)?;
+        let (view, unified_diff) = build_material(report, out, source_repo, config)?;
         let written =
             bundle::write_bundle(report, &view, &unified_diff, &base_dir, write_gitignore)?;
         if terminal {
@@ -155,29 +169,29 @@ pub fn emit_report(
     let format = out.format.unwrap_or(ReportFormat::Json);
     match format {
         ReportFormat::Markdown => {
-            let (view, _) = build_material(report, out, repo, config)?;
+            let (view, _) = build_material(report, out, source_repo, config)?;
             emit(&render::markdown(report, &view), report_path)
         }
         ReportFormat::Html => {
-            let (view, _) = build_material(report, out, repo, config)?;
+            let (view, _) = build_material(report, out, source_repo, config)?;
             let html = report_view::html::render(&view)
                 .map_err(|e| Failure::no_result(format!("cannot render HTML report: {e}")))?;
             emit(&html, report_path)
         }
         ReportFormat::ReportView => {
-            let (view, _) = build_material(report, out, repo, config)?;
+            let (view, _) = build_material(report, out, source_repo, config)?;
             emit_json(&view, report_path)
         }
         ReportFormat::Json => {
             if out.fixes_patch.is_some() {
-                build_material(report, out, repo, config)?;
+                build_material(report, out, source_repo, config)?;
             }
 
             emit_json(report, report_path)
         }
         ReportFormat::Sarif => {
             if out.fixes_patch.is_some() {
-                build_material(report, out, repo, config)?;
+                build_material(report, out, source_repo, config)?;
             }
 
             emit_json(&render_sarif::sarif(&report.review_result), report_path)

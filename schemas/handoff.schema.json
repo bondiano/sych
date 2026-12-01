@@ -3,6 +3,16 @@
   "title": "Handoff",
   "type": "object",
   "properties": {
+    "code_links": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReportCodeLinks"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "coverage": {
       "$ref": "#/$defs/Coverage"
     },
@@ -82,6 +92,16 @@
     },
     "source_snapshot_id": {
       "$ref": "#/$defs/SourceSnapshotId"
+    },
+    "target": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReviewTarget"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [
@@ -360,6 +380,14 @@
       "description": "Content-derived identity of a [`crate::PolicySnapshot`].",
       "$ref": "#/$defs/Sha256Digest"
     },
+    "PullRequestStatus": {
+      "type": "string",
+      "enum": [
+        "OPEN",
+        "CLOSED",
+        "MERGED"
+      ]
+    },
     "RepoPath": {
       "type": "string",
       "minLength": 1
@@ -391,6 +419,43 @@
       },
       "required": [
         "reference"
+      ]
+    },
+    "ReportCodeLinks": {
+      "description": "Provider blob link coordinates when the run is bound to a remote repository.",
+      "type": "object",
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "base_url": {
+          "description": "Origin and optional base path without trailing slash, e.g. `https://github.com`.",
+          "type": "string"
+        },
+        "head": {
+          "type": "string"
+        },
+        "provider": {
+          "$ref": "#/$defs/ReportCodeProvider"
+        },
+        "repo": {
+          "description": "`owner/repo` or `group/subgroup/project`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "base_url",
+        "repo",
+        "head",
+        "base"
+      ]
+    },
+    "ReportCodeProvider": {
+      "type": "string",
+      "enum": [
+        "github",
+        "gitlab"
       ]
     },
     "ReportExcerpt": {
@@ -498,6 +563,61 @@
         "rule_version",
         "question",
         "acceptance_criterion"
+      ]
+    },
+    "ReviewTarget": {
+      "description": "Remote provider target reviewed by a run, recorded so reports link blobs and state PR status.",
+      "type": "object",
+      "properties": {
+        "base_url": {
+          "description": "Origin and optional base path without trailing slash, e.g. `https://github.com`.",
+          "type": "string"
+        },
+        "fork": {
+          "type": "boolean"
+        },
+        "intent": {
+          "description": "Redacted low-trust change description (such as pull request title and body).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "$ref": "#/$defs/ReportCodeProvider"
+        },
+        "pull_request": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "pull_request_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PullRequestStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repository": {
+          "description": "Canonical `owner/repo` on the provider.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Canonical web URL of the reviewed pull request, branch or comparison.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "base_url",
+        "repository",
+        "url"
       ]
     },
     "Severity": {

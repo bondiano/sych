@@ -2987,6 +2987,16 @@
       },
       "Handoff": {
         "properties": {
+          "code_links": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportCodeLinks"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "coverage": {
             "$ref": "#/components/schemas/Coverage"
           },
@@ -3066,6 +3076,16 @@
           },
           "source_snapshot_id": {
             "$ref": "#/components/schemas/SourceSnapshotId"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4228,6 +4248,14 @@
         ],
         "type": "object"
       },
+      "PullRequestStatus": {
+        "enum": [
+          "OPEN",
+          "CLOSED",
+          "MERGED"
+        ],
+        "type": "string"
+      },
       "Quality": {
         "description": "`GET /v1/analytics/quality`: since `since`, by the time of the judgement or of the finding's\nlast update.",
         "properties": {
@@ -4764,6 +4792,16 @@
             ],
             "description": "Absent after the source snapshot is pruned."
           },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "usage": {
             "$ref": "#/components/schemas/UsageSummary"
           }
@@ -5275,6 +5313,17 @@
           "source_snapshot_id": {
             "$ref": "#/components/schemas/SourceSnapshotId"
           },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewTarget"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Remote provider target reviewed by this run, when bound to a provider URL."
+          },
           "unresolved_candidates": {
             "description": "Candidates the verifier left open (each also an `unverified candidate` question), with\ntheir anchors: the next revision tells a question it already asked by them.",
             "items": {
@@ -5311,6 +5360,61 @@
           "usage_summary",
           "created_at",
           "provenance"
+        ],
+        "type": "object"
+      },
+      "ReviewTarget": {
+        "description": "Remote provider target reviewed by a run, recorded so reports link blobs and state PR status.",
+        "properties": {
+          "base_url": {
+            "description": "Origin and optional base path without trailing slash, e.g. `https://github.com`.",
+            "type": "string"
+          },
+          "fork": {
+            "type": "boolean"
+          },
+          "intent": {
+            "description": "Redacted low-trust change description (such as pull request title and body).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ReportCodeProvider"
+          },
+          "pull_request": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "pull_request_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PullRequestStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repository": {
+            "description": "Canonical `owner/repo` on the provider.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Canonical web URL of the reviewed pull request, branch or comparison.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "base_url",
+          "repository",
+          "url"
         ],
         "type": "object"
       },

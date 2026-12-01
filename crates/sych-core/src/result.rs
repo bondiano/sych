@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use crate::config::{BillingKind, Enforcement};
 use crate::{
     Candidate, Coverage, EvidenceManifestId, ExecutionOutcome, Finding, FindingId, MicroUsd,
-    Obligation, ObligationId, PolicySnapshotId, Recommendation, RepoPath, ResultId, ReviewUnitId,
-    RiskLevel, RunId, SchemaVersion, SourceSnapshotId, Timestamp,
+    Obligation, ObligationId, PolicySnapshotId, Recommendation, RepoPath, ResultId, ReviewTarget,
+    ReviewUnitId, RiskLevel, RunId, SchemaVersion, SourceSnapshotId, Timestamp,
 };
 
 /// Related changes reviewed together around one contract or behavior.
@@ -165,4 +165,7 @@ pub struct ReviewResult {
     /// The language of the result's prose and of its publication.
     #[serde(default)]
     pub language: ReviewLanguage,
+    /// Remote provider target reviewed by this run, when bound to a provider URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<ReviewTarget>,
 }

@@ -94,6 +94,17 @@
     "source_snapshot_id": {
       "$ref": "#/$defs/SourceSnapshotId"
     },
+    "target": {
+      "description": "Remote provider target reviewed by this run, when bound to a provider URL.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReviewTarget"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "unresolved_candidates": {
       "description": "Candidates the verifier left open (each also an `unverified candidate` question), with\ntheir anchors: the next revision tells a question it already asked by them.",
       "type": "array",
@@ -802,6 +813,14 @@
         "model_adapters"
       ]
     },
+    "PullRequestStatus": {
+      "type": "string",
+      "enum": [
+        "OPEN",
+        "CLOSED",
+        "MERGED"
+      ]
+    },
     "Recommendation": {
       "description": "Computed by the reducer; never a model verdict or SCM approval.",
       "type": "string",
@@ -815,12 +834,74 @@
       "type": "string",
       "minLength": 1
     },
+    "ReportCodeProvider": {
+      "type": "string",
+      "enum": [
+        "github",
+        "gitlab"
+      ]
+    },
     "ReviewLanguage": {
       "description": "The language of every human-readable text a review writes (`review.language`): model\nprose and the static text of published comments. Code, paths, ids and enum values stay as\nthey are.",
       "type": "string",
       "enum": [
         "en",
         "ru"
+      ]
+    },
+    "ReviewTarget": {
+      "description": "Remote provider target reviewed by a run, recorded so reports link blobs and state PR status.",
+      "type": "object",
+      "properties": {
+        "base_url": {
+          "description": "Origin and optional base path without trailing slash, e.g. `https://github.com`.",
+          "type": "string"
+        },
+        "fork": {
+          "type": "boolean"
+        },
+        "intent": {
+          "description": "Redacted low-trust change description (such as pull request title and body).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "$ref": "#/$defs/ReportCodeProvider"
+        },
+        "pull_request": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "pull_request_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PullRequestStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repository": {
+          "description": "Canonical `owner/repo` on the provider.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Canonical web URL of the reviewed pull request, branch or comparison.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "base_url",
+        "repository",
+        "url"
       ]
     },
     "ReviewUnit": {

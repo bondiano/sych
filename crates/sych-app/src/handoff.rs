@@ -7,7 +7,10 @@ use std::process::ExitCode;
 
 use sych_core::handoff::{self, Handoff, HandoffFinding, HandoffSelection};
 use sych_core::publication::fence;
-use sych_core::{FindingId, ObligationStatus, ReportAnchor, SourceSnapshotId};
+use sych_core::{
+    FindingId, ObligationStatus, PullRequestStatus, ReportAnchor, ReportCodeLinks,
+    SourceSnapshotId, code_link, safe_http_url,
+};
 
 use crate::args::HandoffArguments;
 use crate::config;
@@ -73,7 +76,12 @@ fn inline_code(text: &str) -> String {
     }
 }
 
-fn write_anchor(out: &mut String, index: usize, anchor: &ReportAnchor) {
+fn write_anchor(
+    out: &mut String,
+    index: usize,
+    anchor: &ReportAnchor,
+    links: Option<&ReportCodeLinks>,
+) {
     let r = &anchor.reference;
     let _ = writeln!(
         out,
@@ -85,6 +93,10 @@ fn write_anchor(out: &mut String, index: usize, anchor: &ReportAnchor) {
         tag(&r.side),
         r.blob_oid
     );
+    if let Some(url) = links.and_then(|l| code_link(r, l)) {
+        let _ = writeln!(out, "Source link: <{url}>\n");
+    }
+
     if let Some(excerpt) = &anchor.excerpt {
         let mut numbered = String::new();
         for (offset, line_text) in excerpt.text.lines().enumerate() {
@@ -109,7 +121,12 @@ fn write_anchor(out: &mut String, index: usize, anchor: &ReportAnchor) {
     }
 }
 
-fn write_finding(out: &mut String, number: usize, f: &HandoffFinding) {
+fn write_finding(
+    out: &mut String,
+    number: usize,
+    f: &HandoffFinding,
+    links: Option<&ReportCodeLinks>,
+) {
     let _ = writeln!(
         out,
         "\n## {}. [{} · {} · {}] Finding `{}`\n",
@@ -210,7 +227,7 @@ fn write_finding(out: &mut String, number: usize, f: &HandoffFinding) {
     }
 
     for (idx, anchor) in f.anchors.iter().enumerate() {
-        write_anchor(out, idx, anchor);
+        write_anchor(out, idx, anchor, links);
     }
 
     if let Some(patch) = &f.suggested_patch {
@@ -236,6 +253,22 @@ pub fn markdown(h: &Handoff) -> String {
         h.source_snapshot_id.0,
         tag(&h.coverage),
     );
+    if let Some(target) = &h.target {
+        let state_note = match target.pull_request_status {
+            Some(PullRequestStatus::Closed) => " (closed pull request)",
+            Some(PullRequestStatus::Merged) => " (merged pull request)",
+            _ => "",
+        };
+        match safe_http_url(&target.url) {
+            Some(url) => {
+                let _ = writeln!(text, "- Target: <{url}>{state_note}");
+            }
+            None => {
+                let _ = writeln!(text, "- Target: {}{state_note}", inline_code(&target.url));
+            }
+        }
+    }
+
     if let Some(head) = &h.head {
         let _ = write!(text, "- Head commit: `{head}`");
         if let Some(label) = uncommitted_label(h.head_kind) {
@@ -257,7 +290,7 @@ pub fn markdown(h: &Handoff) -> String {
         text.push_str("\nNo open findings in this run.\n");
     } else {
         for (i, f) in h.findings.iter().enumerate() {
-            write_finding(&mut text, i + 1, f);
+            write_finding(&mut text, i + 1, f, h.code_links.as_ref());
         }
     }
 
@@ -318,7 +351,8 @@ pub fn run(args: &HandoffArguments) -> anyhow::Result<ExitCode> {
         .redactor()
         .map_err(Failure::invalid)?;
     let report = saved_report(args.config.as_deref(), &args.run)?;
-    let (view, _) = report_view::build(&report, &args.repo, &redactor);
+    let (view, _) =
+        report_view::build_with_config(&report, &args.repo, args.config.as_deref(), &redactor);
     let package = handoff::package(&report.review_result, &view, &selection, expected.as_ref())
         .map_err(Failure::invalid)?;
     emit_as(&package, || markdown(&package), &args.out)?;

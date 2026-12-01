@@ -14,7 +14,7 @@ mod workspace;
 use thiserror::Error;
 
 pub use command::Git;
-pub use fetch::fetch_commits;
+pub use fetch::{fetch_commits, fetch_pull_head_commit, prepare_mirror_commits};
 pub use local_head::{LocalHead, capture_local_head, delete_local_ref};
 pub use policy::{MAX_POLICY_FILE_BYTES, read_policy_files};
 pub use snapshot::{LocalSnapshot, SnapshotRequest};

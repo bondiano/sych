@@ -208,4 +208,35 @@ describe('ReportApp', () => {
     expect(wrapper.text()).toContain('Пробелы покрытия и неизвестные')
     expect(wrapper.text()).toContain('Скопировать патч')
   })
+
+  it('displays closed and merged pull request states and links excerpts to GitHub blobs', () => {
+    const view = sampleView('en')
+    view.header.target = {
+      provider: 'github',
+      base_url: 'https://ghe.corp.example',
+      repository: 'acme/shop',
+      url: 'https://ghe.corp.example/acme/shop/pull/42',
+      pull_request: 42,
+      pull_request_status: 'CLOSED',
+      fork: true,
+    }
+    view.header.code_links = {
+      provider: 'github',
+      base_url: 'https://ghe.corp.example',
+      repo: 'acme/shop',
+      head: '1'.repeat(40),
+      base: '1'.repeat(40),
+    }
+
+    const closedWrapper = mount(ReportApp, { props: { view } })
+    expect(closedWrapper.text()).toContain('closed pull request')
+    expect(closedWrapper.text()).toContain('fork head')
+    expect(closedWrapper.text()).toContain('acme/shop#42')
+    const blobHref = `https://ghe.corp.example/acme/shop/blob/${'1'.repeat(40)}/src/orders.rs#L2`
+    expect(closedWrapper.find(`a[href="${blobHref}"]`).exists()).toBe(true)
+
+    view.header.target.pull_request_status = 'MERGED'
+    const mergedWrapper = mount(ReportApp, { props: { view } })
+    expect(mergedWrapper.text()).toContain('merged pull request')
+  })
 })

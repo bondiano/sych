@@ -1021,6 +1021,14 @@
         "model_adapters"
       ]
     },
+    "PullRequestStatus": {
+      "type": "string",
+      "enum": [
+        "OPEN",
+        "CLOSED",
+        "MERGED"
+      ]
+    },
     "Recommendation": {
       "description": "Computed by the reducer; never a model verdict or SCM approval.",
       "type": "string",
@@ -1354,6 +1362,16 @@
             }
           ]
         },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "usage": {
           "$ref": "#/$defs/UsageSummary"
         }
@@ -1494,6 +1512,61 @@
       "enum": [
         "en",
         "ru"
+      ]
+    },
+    "ReviewTarget": {
+      "description": "Remote provider target reviewed by a run, recorded so reports link blobs and state PR status.",
+      "type": "object",
+      "properties": {
+        "base_url": {
+          "description": "Origin and optional base path without trailing slash, e.g. `https://github.com`.",
+          "type": "string"
+        },
+        "fork": {
+          "type": "boolean"
+        },
+        "intent": {
+          "description": "Redacted low-trust change description (such as pull request title and body).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "$ref": "#/$defs/ReportCodeProvider"
+        },
+        "pull_request": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "pull_request_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PullRequestStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repository": {
+          "description": "Canonical `owner/repo` on the provider.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Canonical web URL of the reviewed pull request, branch or comparison.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "base_url",
+        "repository",
+        "url"
       ]
     },
     "ReviewUnit": {

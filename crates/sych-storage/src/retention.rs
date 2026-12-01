@@ -123,6 +123,25 @@ impl Storage {
         )
         .fetch_all(self.pool())
         .await?;
-        Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
+        let mut active: Vec<(String, String)> = rows.iter().map(|r| (r.get(0), r.get(1))).collect();
+        let local_rows = sqlx::query(
+            "SELECT DISTINCT access_scope FROM runs
+             WHERE change_id IS NULL AND state IN ('QUEUED', 'WAITING_EVIDENCE', 'RUNNING')",
+        )
+        .fetch_all(self.pool())
+        .await?;
+        for row in &local_rows {
+            let scope: String = row.get(0);
+            if let Some(rest) = scope.strip_prefix("github:")
+                && let Some((connection, full_name)) = rest.split_once(':')
+                && full_name.contains('/')
+            {
+                let pair = (connection.to_owned(), full_name.to_owned());
+                if !active.contains(&pair) {
+                    active.push(pair);
+                }
+            }
+        }
+        Ok(active)
     }
 }
