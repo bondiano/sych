@@ -243,6 +243,9 @@ pub fn run_sych(
         .env("TEST_OR_KEY", "test-openrouter-key")
         .env_remove("GH_TOKEN")
         .env_remove("GITHUB_TOKEN")
+        .env_remove("GH_ENTERPRISE_TOKEN")
+        .env_remove("GITHUB_ENTERPRISE_TOKEN")
+        .env_remove("GH_HOST")
         .args(args);
     for (k, v) in extra_env {
         match v {

@@ -65,20 +65,16 @@ fn populate_multi_target_state(state: &SharedState, fixture: &RepoFixture) {
     s.branches.insert("main".into(), fixture.base_sha.clone());
     s.branches
         .insert("feat/nested/branch".into(), fixture.head_sha.clone());
-    for spec in [
-        "release...feat/nested/branch",
-        "release..feat/nested/branch",
-    ] {
-        s.compares.insert(
-            spec.into(),
-            json!({
-                "status": "diverged",
-                "base_commit": { "sha": fixture.release_sha },
-                "merge_base_commit": { "sha": fixture.base_sha },
-                "commits": [{ "sha": fixture.head_sha }]
-            }),
-        );
-    }
+    // Real GitHub REST `/compare/` only serves three-dot `{base}...{head}` (404 on `{base}..{head}`).
+    s.compares.insert(
+        "release...feat/nested/branch".into(),
+        json!({
+            "status": "diverged",
+            "base_commit": { "sha": fixture.release_sha },
+            "merge_base_commit": { "sha": fixture.base_sha },
+            "commits": [{ "sha": fixture.head_sha }]
+        }),
+    );
 }
 
 struct MultiEnv<'a> {

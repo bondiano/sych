@@ -25,6 +25,8 @@ use server::{
 
 #[path = "github_review/fixture.rs"]
 mod fixture;
+#[path = "github_review/regressions.rs"]
+mod regressions;
 #[path = "github_review/server.rs"]
 mod server;
 #[path = "github_review/targets.rs"]

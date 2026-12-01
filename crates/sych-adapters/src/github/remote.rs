@@ -12,6 +12,7 @@ use reqwest::{Client, Method, Response};
 use serde_json::Value;
 use sych_core::PullRequestStatus;
 use sych_core::scm::{ScmCall, ScmError, ScmErrorKind, map_status};
+use url::Url;
 
 use super::Secret;
 use target::{encode_compare_side, encode_segment};
@@ -40,11 +41,80 @@ pub struct ResolvedGithubTarget {
     pub intent: Option<String>,
 }
 
+fn canonical_host(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        return None;
+    }
+
+    let host_part = if trimmed.contains("://") {
+        Url::parse(trimmed).ok()?.host_str()?.to_owned()
+    } else {
+        trimmed.trim_end_matches('/').to_owned()
+    };
+    let unbracketed = host_part
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(&host_part);
+    if unbracketed.is_empty() || unbracketed.contains('/') {
+        return None;
+    }
+
+    Some(unbracketed.to_ascii_lowercase())
+}
+
+fn is_default_github_host(norm_host: &str) -> bool {
+    norm_host == "github.com"
+        || norm_host == "github.localhost"
+        || (norm_host.ends_with(".ghe.com") && norm_host.len() > ".ghe.com".len())
+        || matches!(norm_host, "127.0.0.1" | "::1" | "localhost")
+}
+
+fn resolve_env_token_with(
+    host: &str,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Option<(&'static str, Secret)> {
+    let norm_host = canonical_host(host)?;
+    let gh_host = lookup("GH_HOST").and_then(|v| canonical_host(&v));
+    let gh_host_matches = gh_host.as_deref() == Some(norm_host.as_str());
+    let default_host = is_default_github_host(&norm_host);
+
+    let candidates: &[&'static str] = match (default_host, gh_host_matches) {
+        (true, false) => &["GH_TOKEN", "GITHUB_TOKEN"],
+        (true, true) => &[
+            "GH_TOKEN",
+            "GITHUB_TOKEN",
+            "GH_ENTERPRISE_TOKEN",
+            "GITHUB_ENTERPRISE_TOKEN",
+        ],
+        (false, true) => &[
+            "GH_TOKEN",
+            "GH_ENTERPRISE_TOKEN",
+            "GITHUB_ENTERPRISE_TOKEN",
+            "GITHUB_TOKEN",
+        ],
+        (false, false) => &[],
+    };
+
+    for &var in candidates {
+        if let Some(val) = lookup(var) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() && !trimmed.chars().any(char::is_control) {
+                return Some((var, Secret::new(trimmed.to_owned())));
+            }
+        }
+    }
+    None
+}
+
 fn gh_cli_token(host: &str) -> Option<Secret> {
     let mut cmd = Command::new("gh");
     cmd.args(["auth", "token", "--hostname", host])
         .env_remove("GH_TOKEN")
         .env_remove("GITHUB_TOKEN")
+        .env_remove("GH_ENTERPRISE_TOKEN")
+        .env_remove("GITHUB_ENTERPRISE_TOKEN")
+        .env_remove("GH_HOST")
         .env("GH_PROMPT_DISABLED", "1")
         .env("NO_COLOR", "1")
         .stdin(Stdio::null())
@@ -94,17 +164,14 @@ fn gh_cli_token(host: &str) -> Option<Secret> {
     }
 }
 
-/// Resolves a GitHub credential in precedence order: `GH_TOKEN`, `GITHUB_TOKEN`,
-/// `gh auth token --hostname <host>`, or `None` for anonymous public access.
+/// Resolves a host-scoped GitHub credential: `GH_TOKEN` / `GITHUB_TOKEN` (for `github.com`,
+/// `*.ghe.com`, `github.localhost`, loopback, or matching `GH_HOST`), `GH_ENTERPRISE_TOKEN` /
+/// `GITHUB_ENTERPRISE_TOKEN` (only when `GH_HOST` matches `host`), `gh auth token --hostname
+/// <host>`, or `None` for anonymous public access.
 pub fn resolve_github_token(host: &str) -> Option<Secret> {
-    for var in ["GH_TOKEN", "GITHUB_TOKEN"] {
-        if let Ok(val) = env::var(var) {
-            let trimmed = val.trim();
-            if !trimmed.is_empty() && !trimmed.chars().any(char::is_control) {
-                tracing::debug!(host, source = var, "resolved GitHub credential");
-                return Some(Secret::new(trimmed.to_owned()));
-            }
-        }
+    if let Some((source, token)) = resolve_env_token_with(host, |var| env::var(var).ok()) {
+        tracing::debug!(host, source, "resolved GitHub credential");
+        return Some(token);
     }
 
     if let Some(token) = gh_cli_token(host) {
@@ -368,9 +435,10 @@ impl GithubReader {
         head: &str,
         two_dot: bool,
     ) -> Result<ResolvedGithubTarget, ScmError> {
-        let dots = if two_dot { ".." } else { "..." };
+        // GitHub's REST `/compare/{basehead}` endpoint only accepts three-dot `{base}...{head}`;
+        // two-dot `/compare/A..B` URLs use `base_commit.sha` as the explicit `diff_base_sha`.
         let spec = format!(
-            "{}{dots}{}",
+            "{}...{}",
             encode_compare_side(base),
             encode_compare_side(head)
         );
@@ -440,5 +508,67 @@ impl GithubReader {
                     .await
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn env_tokens_are_scoped_by_host_and_never_leak_cross_origin() {
+        let env_map = |pairs: &[(&str, &str)]| {
+            let map: Vec<(String, String)> = pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect();
+            move |key: &str| map.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+        };
+
+        let ambient = env_map(&[
+            ("GH_TOKEN", "ghp_ambient_github_com"),
+            ("GITHUB_TOKEN", "ghp_fallback"),
+            ("GH_ENTERPRISE_TOKEN", "ghe_unscoped"),
+            ("GITHUB_ENTERPRISE_TOKEN", "ghe_unscoped_2"),
+        ]);
+        // Allowed default hosts receive GH_TOKEN.
+        for host in [
+            "github.com",
+            "GitHub.COM",
+            "acme.ghe.com",
+            "github.localhost",
+            "127.0.0.1",
+            "[::1]",
+            "localhost",
+        ] {
+            let (src, tok) = resolve_env_token_with(host, &ambient).expect(host);
+            assert_eq!((src, tok.expose()), ("GH_TOKEN", "ghp_ambient_github_com"));
+        }
+
+        // Arbitrary or unconfigured GHE hosts receive NO ambient env token.
+        for host in ["attacker.example", "ghe.corp.example", "ghe.com"] {
+            assert!(
+                resolve_env_token_with(host, &ambient).is_none(),
+                "host {host} must not receive ambient tokens"
+            );
+        }
+
+        // Setting GH_HOST scopes GH_ENTERPRISE_TOKEN / GH_TOKEN to that exact GHE host only.
+        let ghe_scoped = env_map(&[
+            ("GH_HOST", "ghe.corp.example"),
+            ("GITHUB_TOKEN", "ghp_actions_github_com"),
+            ("GH_ENTERPRISE_TOKEN", "ghe_corp_secret"),
+        ]);
+        let (src, tok) = resolve_env_token_with("GHE.Corp.Example", &ghe_scoped).expect("ghe");
+        assert_eq!(
+            (src, tok.expose()),
+            ("GH_ENTERPRISE_TOKEN", "ghe_corp_secret")
+        );
+        let (gh_src, gh_tok) = resolve_env_token_with("github.com", &ghe_scoped).expect("gh.com");
+        assert_eq!(
+            (gh_src, gh_tok.expose()),
+            ("GITHUB_TOKEN", "ghp_actions_github_com")
+        );
+        assert!(resolve_env_token_with("other-ghe.corp.example", &ghe_scoped).is_none());
     }
 }

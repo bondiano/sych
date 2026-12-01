@@ -365,6 +365,28 @@ fn mock_assessment(body: &Value) -> Value {
     })
 }
 
+fn mock_tour(user: &str) -> Value {
+    let steps: Vec<Value> = user
+        .lines()
+        .filter_map(|line| line.strip_prefix("- stop-"))
+        .filter_map(|rest| rest.split_once(':'))
+        .map(|(num, _)| {
+            json!({
+                "stop_id": format!("stop-{num}"),
+                "title": "Detached goroutine in Save",
+                "purpose": "Inspect the transaction boundary",
+                "explanation": "Save launches publish asynchronously instead of returning tx(o).",
+                "question": null,
+                "example_snippets": []
+            })
+        })
+        .collect();
+    json!({
+        "intent": "Review order publishing",
+        "steps": steps,
+    })
+}
+
 async fn mock_completions(
     State(state): State<SharedState>,
     Json(body): Json<Value>,
@@ -404,6 +426,13 @@ async fn mock_completions(
     let content = match schema.as_str() {
         "candidate_verdicts" => mock_verdict(&body),
         "obligation_assessment" => mock_assessment(&body),
+        "tour" => mock_tour(&user),
+        "followup" => json!({
+            "answer": "Save launches publish(o) in a detached goroutine outside tx(o).",
+            "anchors": [],
+            "hypotheses": [],
+            "context_requests": []
+        }),
         _ => {
             let candidates = if call_index == Some(0) {
                 let (ref_id, start, end) = head_span_from_prompt(&body);
