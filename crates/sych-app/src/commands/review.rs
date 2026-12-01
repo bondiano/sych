@@ -9,9 +9,11 @@ use sych_core::SnapshotHeadKind;
 use sych_storage::Storage;
 use tokio::time;
 
-use crate::args::{Comparison, ModelSelection, ReportOutput, ReviewArguments};
+use crate::args::{ModelSelection, ReportOutput, ReviewArguments};
 use crate::errors::Failure;
-use crate::output::{EmitMode, emit, emit_json, emit_report, validate_report_output};
+use crate::output::{
+    EmitMode, emit, emit_json, emit_report_with_source_repo, validate_report_output,
+};
 use crate::render::ReportFormat;
 use crate::server::App;
 use crate::server::build::{EngineConfig, connections, engine};
@@ -31,8 +33,10 @@ pub fn run_with_tty(args: &ReviewArguments, stdout_is_tty: bool) -> anyhow::Resu
         return change_review(args, change, stdout_is_tty);
     }
 
-    let comparison = target::resolve(&args.comparison, args.target.as_deref())?;
-    let mut request = request(args, comparison);
+    let resolved = target::resolve(args)?;
+    let source_repo = resolved.comparison.repo.clone();
+    let is_remote = resolved.remote.is_some();
+    let mut request = request(args, resolved);
     request.head_kind = match (args.staged, args.worktree) {
         (true, _) => SnapshotHeadKind::Staged,
         (_, true) => SnapshotHeadKind::Worktree,
@@ -53,16 +57,20 @@ pub fn run_with_tty(args: &ReviewArguments, stdout_is_tty: bool) -> anyhow::Resu
 
         Some(head)
     } else {
-        target::warn_dirty(&request.comparison.repo);
+        if !is_remote {
+            target::warn_dirty(&request.comparison.repo);
+        }
+
         None
     };
     let report = review::run_local_cli(request, local_head)?;
     let r = &report.review_result;
     // The result is saved before it is written; `sych show` can still print it.
-    emit_report(
+    emit_report_with_source_repo(
         &report,
         &args.out,
         &args.comparison.repo,
+        &source_repo,
         args.config.as_deref(),
         EmitMode::Review { terminal },
     )?;
@@ -75,7 +83,17 @@ fn terminal_summary(out: &ReportOutput, stdout_is_tty: bool) -> bool {
 }
 
 /// What a local `sych review` asks of the pipeline: its flags, the rest at their defaults.
-fn request(args: &ReviewArguments, comparison: Comparison) -> review::Request {
+fn request(args: &ReviewArguments, resolved: target::ResolvedTarget) -> review::Request {
+    let (intent, target_meta, remote_repository, target_ref, head_ref) = match resolved.remote {
+        Some(remote) => (
+            remote.intent,
+            Some(remote.target),
+            Some(remote.repository),
+            remote.target_ref,
+            remote.head_ref,
+        ),
+        None => (None, None, None, None, None),
+    };
     review::Request {
         config: args.config.clone(),
         fake_responses: args.fake_responses.clone(),
@@ -85,10 +103,15 @@ fn request(args: &ReviewArguments, comparison: Comparison) -> review::Request {
         ci_manifest: args.ci_manifest.clone(),
         checks: args.checks.clone(),
         intent_file: args.intent_file.clone(),
+        intent,
+        target: target_meta,
+        remote_repository,
+        target_ref,
+        head_ref,
         schema_lint: args.schema_lint,
         db_dsn: args.db_dsn.clone(),
         db_model_manifest: args.db_model_manifest.clone(),
-        ..review::Request::new(comparison, args.models.clone())
+        ..review::Request::new(resolved.comparison, args.models.clone())
     }
 }
 

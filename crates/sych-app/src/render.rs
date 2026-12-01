@@ -13,9 +13,9 @@ use sych_core::db_schema::DbSchemaFacts;
 use sych_core::effects::EffectLedger;
 use sych_core::{
     CiFacts, CodeRef, DiffManifest, Evidence, EvidenceManifest, ExternalInputManifest, LintFacts,
-    Obligation, ObligationStatus, PolicySnapshot, PolicySource, ReportFinding, ReportView,
-    ReviewResult, SchemaVersion, SemanticFacts, Severity, SnapshotHeadKind, SourceSnapshot,
-    SyntaxFacts, UsageSummary,
+    Obligation, ObligationStatus, PolicySnapshot, PolicySource, PullRequestStatus, ReportCodeLinks,
+    ReportFinding, ReportView, ReviewResult, ReviewTarget, SchemaVersion, SemanticFacts, Severity,
+    SnapshotHeadKind, SourceSnapshot, SyntaxFacts, UsageSummary, code_link, safe_http_url,
 };
 
 use crate::report_view::markdown as report_markdown;
@@ -103,6 +103,16 @@ fn terminal_line(text: &str) -> String {
 
 pub fn summary(result: &ReviewResult, head_kind: SnapshotHeadKind) -> String {
     let mut out = String::new();
+    if let Some(target) = &result.target {
+        let _ = write!(out, "Target: {}", terminal_line(&target.url));
+        match target.pull_request_status {
+            Some(PullRequestStatus::Closed) => out.push_str(" (closed pull request)"),
+            Some(PullRequestStatus::Merged) => out.push_str(" (merged pull request)"),
+            _ => {}
+        }
+        out.push('\n');
+    }
+
     if let Some(label) = uncommitted_label(head_kind) {
         let _ = writeln!(out, "Head: {label}");
     }
@@ -229,15 +239,12 @@ fn status(status: &ObligationStatus) -> String {
     }
 }
 
-fn code_ref(r: &CodeRef) -> String {
-    format!(
-        "{}:{}-{} ({}, blob {})",
-        md(r.path.as_str()),
-        r.start_line,
-        r.end_line,
-        tag(&r.side),
-        r.blob_oid
-    )
+fn code_ref(r: &CodeRef, links: Option<&ReportCodeLinks>) -> String {
+    let place = format!("{}:{}-{}", md(r.path.as_str()), r.start_line, r.end_line);
+    match links.and_then(|l| code_link(r, l)) {
+        Some(url) => format!("[{place}]({url}) ({}, blob {})", tag(&r.side), r.blob_oid),
+        None => format!("{place} ({}, blob {})", tag(&r.side), r.blob_oid),
+    }
 }
 
 fn list(out: &mut String, items: impl IntoIterator<Item = String>) {
@@ -254,7 +261,7 @@ fn list(out: &mut String, items: impl IntoIterator<Item = String>) {
 }
 
 /// One finding with its location, action and the findings kept in its `also`.
-fn finding(out: &mut String, f: &ReportFinding) {
+fn finding(out: &mut String, f: &ReportFinding, links: Option<&ReportCodeLinks>) {
     let _ = writeln!(
         out,
         "- **{}** {} {}: {}",
@@ -273,7 +280,7 @@ fn finding(out: &mut String, f: &ReportFinding) {
     }
     let _ = writeln!(out, "  - consequence: {}", md(&f.consequence));
     for a in &f.anchors {
-        let _ = writeln!(out, "  - at {}", code_ref(&a.reference));
+        let _ = writeln!(out, "  - at {}", code_ref(&a.reference, links));
         report_markdown::anchor(out, a);
     }
     let _ = writeln!(out, "  - action: {}", md(&f.suggested_action));
@@ -299,7 +306,7 @@ fn finding(out: &mut String, f: &ReportFinding) {
             md(&a.title),
             a.anchors
                 .first()
-                .map(|r| format!(" at {}", code_ref(r)))
+                .map(|r| format!(" at {}", code_ref(r, links)))
                 .unwrap_or_default()
         );
         let _ = writeln!(out, "    - {}", md(&a.explanation));
@@ -332,7 +339,7 @@ fn obligation(out: &mut String, ob: &Obligation) {
     }
 }
 
-fn evidence(out: &mut String, ev: &Evidence) {
+fn evidence(out: &mut String, ev: &Evidence, links: Option<&ReportCodeLinks>) {
     let _ = writeln!(
         out,
         "- {} {} {} {} {} by {} {}",
@@ -345,7 +352,7 @@ fn evidence(out: &mut String, ev: &Evidence) {
         md(&ev.producer.version)
     );
     for r in &ev.code_refs {
-        let _ = writeln!(out, "  - {}", code_ref(r));
+        let _ = writeln!(out, "  - {}", code_ref(r, links));
     }
     for l in &ev.limitations {
         let _ = writeln!(out, "  - limitation: {}", md(l));
@@ -401,10 +408,40 @@ pub(crate) fn uncommitted_label(kind: SnapshotHeadKind) -> Option<&'static str> 
     }
 }
 
+fn write_markdown_target(out: &mut String, target: Option<&ReviewTarget>) {
+    let Some(target) = target else {
+        return;
+    };
+    match safe_http_url(&target.url) {
+        Some(url) => {
+            let _ = writeln!(out, "- target: [{}]({url})", md(&target.url));
+        }
+        None => {
+            let _ = writeln!(out, "- target: {}", md(&target.url));
+        }
+    }
+    if let Some(pr) = target.pull_request {
+        let status_label = match target.pull_request_status {
+            Some(PullRequestStatus::Open) => "open",
+            Some(PullRequestStatus::Closed) => "closed",
+            Some(PullRequestStatus::Merged) => "merged",
+            None => "unknown",
+        };
+        let fork_note = if target.fork { ", fork head" } else { "" };
+        let _ = writeln!(
+            out,
+            "- pull request: \\#{pr} (**{status_label}**{fork_note})"
+        );
+    }
+}
+
 pub fn markdown(report: &Report, view: &ReportView) -> String {
     let r = &report.review_result;
+    let links = view.header.code_links.as_ref();
     let mut out = String::new();
     let _ = writeln!(out, "# Sych review\n");
+    write_markdown_target(&mut out, view.header.target.as_ref());
+
     let _ = writeln!(out, "- recommendation: **{}**", tag(&r.recommendation));
     let _ = writeln!(out, "- coverage: **{}**", tag(&r.coverage));
     let _ = writeln!(out, "- execution outcome: {}", tag(&r.execution_outcome));
@@ -468,7 +505,7 @@ pub fn markdown(report: &Report, view: &ReportView) -> String {
     }
 
     for f in &view.findings {
-        finding(&mut out, f);
+        finding(&mut out, f, links);
     }
     if view.findings.is_empty() {
         out.push_str("- none\n");
@@ -486,7 +523,7 @@ pub fn markdown(report: &Report, view: &ReportView) -> String {
     );
     out.push_str("## Evidence\n\n");
     for ev in &report.evidence {
-        evidence(&mut out, ev);
+        evidence(&mut out, ev, links);
     }
     if report.evidence.is_empty() {
         out.push_str("- none\n");
@@ -588,7 +625,7 @@ impl<'a> Explanation<'a> {
         obligation(&mut out, self.obligation);
         out.push_str("\n## Evidence\n\n");
         for ev in &self.evidence {
-            evidence(&mut out, ev);
+            evidence(&mut out, ev, None);
         }
         if self.evidence.is_empty() {
             out.push_str("- none cited\n");

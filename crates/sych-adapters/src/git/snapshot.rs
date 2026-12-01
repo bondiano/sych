@@ -144,6 +144,30 @@ impl LocalSnapshot {
         })
     }
 
+    /// Rebinds a captured snapshot to a remote repository identity and optional ref names,
+    /// recomputing its content-addressed [`SourceSnapshotId`].
+    pub fn with_remote(
+        mut self,
+        repository: String,
+        target_ref: Option<String>,
+        head_ref: Option<String>,
+    ) -> Result<Self, SnapshotError> {
+        self.snapshot.repository = repository;
+        if target_ref.is_some() {
+            self.snapshot.target_ref = target_ref;
+        }
+
+        if head_ref.is_some() {
+            self.snapshot.head_ref = head_ref;
+        }
+
+        self.snapshot.id = self
+            .snapshot
+            .identity()
+            .map_err(|e| SnapshotError::Git(format!("hashing: {e}")))?;
+        Ok(self)
+    }
+
     /// The `.sych/` tree at `side`; only the target tip is trusted policy.
     pub fn policy_files(&self, side: SourceSide) -> Result<PolicyFiles, SnapshotError> {
         read_policy_files(&self.git, self.commit(side).hex())

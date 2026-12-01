@@ -59,6 +59,10 @@ sych review
 sych review feature/example
 sych review main..HEAD --format json --output .sych-output/review.json
 sych review main...HEAD --format markdown --output .sych-output/review.md
+sych review bondiano/sych#214
+sych review https://github.com/bondiano/sych/pull/214 --out-dir .sych-output --open
+sych review https://github.com/bondiano/sych/tree/feat/example
+sych review https://github.com/bondiano/sych/compare/main...feat/example
 sych show --run RUN_ID --format markdown
 sych explain --run RUN_ID --obligation EFFECT-01 --format markdown
 ```
@@ -68,6 +72,25 @@ sych explain --run RUN_ID --obligation EFFECT-01 --format markdown
 - A positional `REF` reviews that ref against the default branch. `A..B` is equivalent to
   `--diff-base A --head B`, and `A...B` to `--base A --head B`. Combining a positional target with
   `--base`, `--head` or `--diff-base` exits 2.
+- A positional GitHub target reviews a remote pull request, branch or comparison directly through the local
+  pipeline without a GitHub App or `--config`:
+  - `https://github.com/OWNER/REPO/pull/N` and shorthand `OWNER/REPO#N` resolve head/base commits, base ref,
+    title, body, open/closed/merged state and fork provenance via `GET /repos/{owner}/{repo}/pulls/{n}`.
+    Closed and merged pull requests can be reviewed, and the report states their status.
+  - `https://github.com/OWNER/REPO/tree/BRANCH` compares `BRANCH` against the repository's default branch.
+  - `https://github.com/OWNER/REPO/compare/A...B` (merge-base) and `.../compare/A..B` (two-dot) resolve the
+    comparison commits on the provider.
+  - GitHub Enterprise hosts come from the URL (`https://TENANT.ghe.com/...` uses `https://api.TENANT.ghe.com`; self-hosted `https://HOST/...` uses `https://HOST/api/v3`).
+    `--change` stays the form for server connections. Combining a remote target with `--staged`, `--worktree`
+    or `--repo` exits 2.
+  - Credentials resolve in order: `GH_TOKEN` and `GITHUB_TOKEN` (for `github.com`, `*.ghe.com`, or when `GH_HOST` matches `HOST`; `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` when `GH_HOST` matches `HOST`), `gh auth token --hostname HOST`, then anonymous access for public repositories. The token is used read-only and never lands in a run, artifact or log.
+  - Exact commit IDs are fetched into `<data>/mirrors/<host>/<owner>__<repo>.git` (`sych cache prune` manages
+    retention). When the current directory is a local clone of the same repository, its objects are reused
+    through `objects/info/alternates`; the clone's refs, index and work tree are never written.
+  - Unless `--intent-file` overrides it, a pull request's title and body become the low-trust change
+    description (first 8000 characters, redacted, never shown to the verifier or risk audit). A fork head
+    sets `Comparison.fork`, refusing targeted execution profiles just like a server fork run. The run records
+    the provider URL so HTML, Markdown and `handoff@2` reports link excerpts to GitHub blobs.
 - `--base` names the target tip for policy and computes the diff from the merge base. `--diff-base` uses
   an exact two-dot comparison.
 - A committed review warns when the working tree is dirty. Every run reads the pinned snapshot.

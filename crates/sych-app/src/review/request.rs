@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use sych_core::analysis::{Discovered, PriorRevisionContext};
 use sych_core::config::{CheckRequest, Execution, RuleException, RunMode};
-use sych_core::{RunId, SnapshotHeadKind};
+use sych_core::{ReviewTarget, RunId, SnapshotHeadKind};
 
 use crate::args::{Comparison, ModelSelection, Switch};
 
@@ -50,6 +50,16 @@ pub struct Request {
     pub replay: Option<Vec<Discovered>>,
     /// The author's description of the change, instead of its commit messages.
     pub intent_file: Option<PathBuf>,
+    /// Direct low-trust description of the change (such as PR title and body) when `--intent-file` is unset.
+    pub intent: Option<String>,
+    /// Remote provider target metadata recorded on the run and rendered reports.
+    pub target: Option<ReviewTarget>,
+    /// Remote repository identity (`github:<connection>:<owner>/<repo>`) for snapshot pinning.
+    pub remote_repository: Option<String>,
+    /// Symbolic target ref name (e.g. `main`) when `comparison.base` is a raw commit SHA.
+    pub target_ref: Option<String>,
+    /// Symbolic head ref name (e.g. `feat/x`) when `comparison.head` is a raw commit SHA.
+    pub head_ref: Option<String>,
     /// Local CLI override for `.sych/config.yaml` `schema_lint.enabled`.
     pub schema_lint: Option<Switch>,
     /// Local CLI live read-only database DSN for schema linting.
@@ -88,6 +98,11 @@ impl Request {
             parent: None,
             replay: None,
             intent_file: None,
+            intent: None,
+            target: None,
+            remote_repository: None,
+            target_ref: None,
+            head_ref: None,
             schema_lint: None,
             db_dsn: None,
             db_model_manifest: None,

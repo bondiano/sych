@@ -101,9 +101,19 @@ fn clean_architecture(facts: &[ArchitectureFacts], redactor: &Redactor) -> Vec<A
 /// Builds the renderable view and the raw combined patch. A missing snapshot leaves the
 /// original result and every finding available, with source fields unset.
 pub fn build(report: &Report, repo: &Path, redactor: &Redactor) -> (ReportView, String) {
+    build_with_config(report, repo, None, redactor)
+}
+
+/// Like [`build`], using `config` to locate the mirror cache when reopening a remote run.
+pub fn build_with_config(
+    report: &Report,
+    repo: &Path,
+    config: Option<&Path>,
+    redactor: &Redactor,
+) -> (ReportView, String) {
     let result = &report.review_result;
     let saved = report.snapshot.as_ref();
-    let snap = saved.and_then(|saved| snapshot::reopen(saved, repo).ok());
+    let snap = saved.and_then(|saved| snapshot::reopen_with_config(saved, repo, config).ok());
     let ordered = ordered_findings(&result.findings);
     let (combined, mut previews) = patch::fixes(snap.as_ref(), &ordered, redactor);
     let remediations: BTreeMap<_, _> = architecture::findings(

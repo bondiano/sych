@@ -1,7 +1,8 @@
 # Install
 
-Sych is one binary, `sych`. Locally it reviews the commits between a base branch and `HEAD` and never
-publishes anything. As a server it is a GitHub App that comments on pull requests. The fastest way to
+Sych is one binary, `sych`. Locally it reviews the commits between a base branch and `HEAD` — or a GitHub pull
+request, branch or comparison (`sych review OWNER/REPO#N` or `sych review https://github.com/...`) without a
+GitHub App — and never publishes anything. As a server it is a GitHub App that comments on pull requests. The fastest way to
 set it up is to paste one of the prompts below into your coding agent (Claude Code, Codex, Cursor…)
 in the repository you want reviewed. Each prompt holds every step it needs. If you would rather run
 the commands yourself, see [Manual install](#manual-install).

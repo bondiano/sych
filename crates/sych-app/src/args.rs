@@ -186,7 +186,7 @@ pub struct ReportOutput {
 
 #[derive(clap::Args)]
 pub struct ReviewArguments {
-    /// Ref, A..B (two-dot), or A...B (merge-base); defaults to HEAD against the default branch
+    /// Ref, A..B, A...B, OWNER/REPO#N, or a GitHub pull/tree/compare URL; defaults to HEAD against the default branch
     #[arg(value_name = "REF", conflicts_with_all = ["base", "head", "diff_base", "change"])]
     pub target: Option<String>,
     #[command(flatten)]

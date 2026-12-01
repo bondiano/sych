@@ -117,7 +117,15 @@ pub(crate) fn pinned(
     report_snapshot: Option<&SourceSnapshot>,
     repo: &Path,
 ) -> Option<LocalSnapshot> {
-    snapshot::reopen(report_snapshot?, repo).ok()
+    pinned_with_config(report_snapshot, repo, None)
+}
+
+pub(crate) fn pinned_with_config(
+    report_snapshot: Option<&SourceSnapshot>,
+    repo: &Path,
+    config: Option<&Path>,
+) -> Option<LocalSnapshot> {
+    snapshot::reopen_with_config(report_snapshot?, repo, config).ok()
 }
 
 fn show(r: &TourRef, repo: &Path, brief: bool) -> anyhow::Result<ExitCode> {
@@ -132,7 +140,7 @@ fn show(r: &TourRef, repo: &Path, brief: bool) -> anyhow::Result<ExitCode> {
                 .await?,
         )
     })??;
-    let snap = pinned(report.snapshot.as_ref(), repo);
+    let snap = pinned_with_config(report.snapshot.as_ref(), repo, r.config.as_deref());
     let head = Git::open(repo)
         .and_then(|g| g.stdout(["rev-parse", "HEAD"]))
         .map(|o| String::from_utf8_lossy(&o).trim().to_owned());

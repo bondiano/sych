@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use reqwest::header::{AUTHORIZATION, HeaderValue};
 use reqwest::redirect::Policy;
 use reqwest::{Client, Method, RequestBuilder, Response};
 use serde::Deserialize;
@@ -86,11 +87,17 @@ impl Github {
     }
 
     fn request(&self, method: Method, path: &str, token: &Secret) -> RequestBuilder {
-        self.http
+        let mut builder = self
+            .http
             .request(method, format!("{}{path}", self.base))
-            .bearer_auth(token.expose())
             .header("accept", "application/vnd.github+json")
-            .header("x-github-api-version", API_VERSION)
+            .header("x-github-api-version", API_VERSION);
+        if let Ok(mut auth) = HeaderValue::from_str(&format!("Bearer {}", token.expose())) {
+            auth.set_sensitive(true);
+            builder = builder.header(AUTHORIZATION, auth);
+        }
+
+        builder
     }
 
     pub(crate) async fn send<T: DeserializeOwned>(

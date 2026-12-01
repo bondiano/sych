@@ -11,6 +11,7 @@ import {
   place,
   ProseText,
   RunVerdict,
+  safeHttpUrl,
   safeText,
   strings,
 } from '@/modules/Runs'
@@ -33,7 +34,28 @@ const fileQuery = ref('')
 const lang = computed(() => props.view?.header.language ?? 'en')
 const t = computed(() => strings(lang.value))
 const snapshot = computed(() => props.view?.header.snapshot ?? null)
+const remoteTarget = computed(() => props.view?.header.target ?? null)
+const targetHref = computed(() =>
+  remoteTarget.value ? safeHttpUrl(remoteTarget.value.url) : undefined,
+)
 const links = computed(() => props.view?.header.code_links ?? undefined)
+
+const pullStatusLabel = computed(() => {
+  const status = remoteTarget.value?.pull_request_status
+  if (status === 'CLOSED') {
+    return t.value.closedPullRequest
+  }
+
+  if (status === 'MERGED') {
+    return t.value.mergedPullRequest
+  }
+
+  if (status === 'OPEN') {
+    return t.value.openPullRequest
+  }
+
+  return undefined
+})
 
 const headKindLabel = computed(() => {
   const kind = snapshot.value?.head_kind
@@ -145,6 +167,31 @@ function resetFilters() {
           >
             {{ headKindLabel }}
           </span>
+          <span
+            v-if="pullStatusLabel"
+            class="rounded-md border border-amber-300/80 bg-amber-50 px-2 py-0.5 font-medium text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/70 dark:text-amber-100"
+          >
+            {{ pullStatusLabel }}
+          </span>
+          <span
+            v-if="remoteTarget?.fork"
+            class="rounded-md border bg-muted/60 px-2 py-0.5 font-medium text-muted-foreground"
+          >
+            {{ t.forkHead }}
+          </span>
+          <a
+            v-if="remoteTarget && targetHref"
+            :href="targetHref"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="font-mono underline decoration-muted-foreground/40 underline-offset-2 hover:decoration-current"
+          >
+            {{
+              remoteTarget.pull_request
+                ? `${safeText(remoteTarget.repository)}#${remoteTarget.pull_request}`
+                : safeText(remoteTarget.url)
+            }}
+          </a>
         </div>
 
         <dl

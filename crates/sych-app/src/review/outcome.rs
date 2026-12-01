@@ -271,6 +271,7 @@ impl Session<'_> {
             },
             created_at: now,
             language: self.language,
+            target: self.target.clone(),
         };
         let result = finalize(info, plan, policy, &evidence, outcome, reduced);
         Ok((external, evidence, result, all))

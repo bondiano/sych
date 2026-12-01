@@ -17,6 +17,10 @@ use crate::{
     UsageSummary, VerificationStatus, redact,
 };
 
+mod links;
+
+pub use links::{code_link, safe_http_url};
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReportView {
     pub schema_version: SchemaVersion,
@@ -43,6 +47,35 @@ pub enum ReportCodeProvider {
     Gitlab,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PullRequestStatus {
+    Open,
+    Closed,
+    Merged,
+}
+
+/// Remote provider target reviewed by a run, recorded so reports link blobs and state PR status.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ReviewTarget {
+    pub provider: ReportCodeProvider,
+    /// Origin and optional base path without trailing slash, e.g. `https://github.com`.
+    pub base_url: String,
+    /// Canonical `owner/repo` on the provider.
+    pub repository: String,
+    /// Canonical web URL of the reviewed pull request, branch or comparison.
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request_status: Option<PullRequestStatus>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fork: bool,
+    /// Redacted low-trust change description (such as pull request title and body).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<String>,
+}
+
 /// Provider blob link coordinates when the run is bound to a remote repository.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReportCodeLinks {
@@ -62,6 +95,8 @@ pub struct ReportHeader {
     pub review_revision: u64,
     /// Absent after the source snapshot is pruned.
     pub snapshot: Option<SourceSnapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<ReviewTarget>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code_links: Option<ReportCodeLinks>,
     pub recommendation: Recommendation,
@@ -301,23 +336,17 @@ fn counts(findings: &[Finding]) -> Vec<ReportCount> {
     counts.into_values().collect()
 }
 
-fn default_code_links(snapshot: &SourceSnapshot) -> Option<ReportCodeLinks> {
-    let rest = snapshot.repository.strip_prefix("github:")?;
-    let repo = match rest.rsplit_once(':') {
-        Some((_, full_name)) => full_name,
-        None => rest,
-    };
-    if !repo.contains('/') {
-        return None;
+fn clean_target(target: &ReviewTarget) -> ReviewTarget {
+    ReviewTarget {
+        provider: target.provider,
+        base_url: prose(&target.base_url),
+        repository: prose(&target.repository),
+        url: prose(&target.url),
+        pull_request: target.pull_request,
+        pull_request_status: target.pull_request_status,
+        fork: target.fork,
+        intent: target.intent.as_deref().map(prose),
     }
-
-    Some(ReportCodeLinks {
-        provider: ReportCodeProvider::Github,
-        base_url: "https://github.com".into(),
-        repo: prose(repo),
-        head: snapshot.head.hex().to_owned(),
-        base: snapshot.diff_base.hex().to_owned(),
-    })
 }
 
 fn clean_obligation(ob: &Obligation) -> Obligation {
@@ -407,7 +436,8 @@ impl ReportView {
                 result_id: result.result_id,
                 review_revision: result.review_revision,
                 snapshot: snapshot.cloned(),
-                code_links: snapshot.and_then(default_code_links),
+                target: result.target.as_ref().map(clean_target),
+                code_links: links::code_links_for(result.target.as_ref(), snapshot),
                 recommendation: result.recommendation,
                 coverage: result.coverage,
                 execution_outcome: result.execution_outcome,

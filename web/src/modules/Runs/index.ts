@@ -21,6 +21,7 @@ export {
   place,
   problems,
   proseParts,
+  safeHttpUrl,
   safeText,
   verdict,
   verdictFromFindings,

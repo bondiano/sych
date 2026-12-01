@@ -152,18 +152,26 @@ function encodeRepoPath(repoPath: string): string {
     .join('/')
 }
 
-function safeHttpOrigin(raw: string): string | undefined {
+export function safeHttpUrl(raw: string): string | undefined {
   try {
     const parsed = new URL(raw)
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    if (
+      (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') ||
+      parsed.username.length > 0 ||
+      parsed.password.length > 0
+    ) {
       return undefined
     }
 
     return parsed.toString().replace(/\/+$/, '')
   } catch {
-    // Hostile or malformed base URLs never become clickable links.
+    // Hostile or malformed URLs never become clickable links.
     return undefined
   }
+}
+
+function safeHttpOrigin(raw: string): string | undefined {
+  return safeHttpUrl(raw)
 }
 
 /** The code on GitHub or GitLab at the commit reviewed; refuses non-HTTP schemes and target-tip refs. */

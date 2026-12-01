@@ -260,12 +260,13 @@ pub fn run(args: &AskArguments) -> anyhow::Result<ExitCode> {
                 Failure::invalid("a question needs --config with the model profiles")
             })?;
             let reader =
-                tour_reader::pinned(report.snapshot.as_ref(), &args.repo).ok_or_else(|| {
-                    Failure::no_result(
-                        "the run's source is unavailable (pruned, or --repo is not the \
+                tour_reader::pinned_with_config(report.snapshot.as_ref(), &args.repo, Some(config))
+                    .ok_or_else(|| {
+                        Failure::no_result(
+                            "the run's source is unavailable (pruned, or --repo is not the \
                          reviewed repository)",
-                    )
-                })?;
+                        )
+                    })?;
             let asker = Asker {
                 config,
                 models: &args.models,

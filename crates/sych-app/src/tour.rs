@@ -141,7 +141,7 @@ pub fn run(args: &TourArguments) -> anyhow::Result<ExitCode> {
     let saved = report
         .snapshot
         .ok_or_else(|| Failure::invalid("the run's source snapshot was pruned; review again"))?;
-    let snap = snapshot::reopen(&saved, &args.repo)?;
+    let snap = snapshot::reopen_with_config(&saved, &args.repo, Some(config))?;
     if snap.snapshot.id != result.source_snapshot_id {
         return Err(Failure::invalid("--repo is not the repository this run reviewed").into());
     }

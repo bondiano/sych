@@ -6,6 +6,7 @@ mod app;
 mod client;
 mod comments;
 mod oauth;
+pub mod remote;
 mod reviews;
 pub mod webhook;
 
@@ -16,6 +17,10 @@ pub use actions::{Artifact, Job, WorkflowRun, host_allowed};
 pub use app::{AppKey, InstallationToken, Secret, TokenCache, TokenScope};
 pub use client::{Github, Installation};
 pub use comments::{Comment, MAX_COMMENTS, own_comment};
+pub use remote::{
+    GithubReader, GithubTarget, GithubTargetKind, ResolvedGithubTarget, parse_github_target,
+    resolve_github_token,
+};
 pub use reviews::{CheckOutput, CheckRun};
 
 /// GitHub lists at most this many files of a pull request.
