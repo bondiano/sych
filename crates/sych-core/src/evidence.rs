@@ -91,5 +91,6 @@ pub struct Evidence {
     pub code_refs: Vec<CodeRef>,
     #[serde(default)]
     pub limitations: Vec<String>,
+    #[schemars(with = "crate::primitives::TimestampSchema")]
     pub observed_at: Timestamp,
 }

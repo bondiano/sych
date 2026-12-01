@@ -26,5 +26,6 @@ pub struct PolicySnapshot {
     pub rules_hash: Sha256Digest,
     pub config_hash: Sha256Digest,
     pub authorization_policy_version: u32,
+    #[schemars(with = "crate::primitives::TimestampSchema")]
     pub created_at: Timestamp,
 }

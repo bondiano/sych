@@ -107,6 +107,7 @@ pub struct ReportHeader {
     pub usage: UsageSummary,
     #[serde(default)]
     pub language: ReviewLanguage,
+    #[schemars(with = "crate::primitives::TimestampSchema")]
     pub created_at: Timestamp,
     pub provenance: Provenance,
     pub scope: ScopeManifest,

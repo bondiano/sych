@@ -85,6 +85,7 @@ pub struct Waiver {
     pub reason: String,
     pub owner: String,
     pub author: String,
+    #[schemars(with = "Option<crate::primitives::TimestampSchema>")]
     pub expires_at: Option<Timestamp>,
     /// Completion condition when there is no fixed expiry.
     pub until: Option<String>,

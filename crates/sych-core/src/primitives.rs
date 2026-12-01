@@ -10,6 +10,30 @@ use thiserror::Error;
 
 pub use jiff::Timestamp;
 
+/// `schemars` proxy for [`Timestamp`] while `schemars` only ships `jiff02`.
+pub(crate) enum TimestampSchema {}
+
+impl JsonSchema for TimestampSchema {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "Timestamp".into()
+    }
+
+    fn schema_id() -> Cow<'static, str> {
+        "jiff::Timestamp".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "type": "string",
+            "format": "date-time"
+        })
+    }
+}
+
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum FormatError {
     #[error("invalid git object id `{0}`: expected `sha1:<40 hex>` or `sha256:<64 hex>`")]
