@@ -1,0 +1,168 @@
+amends "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Config.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Builtins.pkl"
+
+local fast = new Mapping<String, Step> {
+  ["sych-style"] {
+    glob = "crates/**/*.rs"
+    check = new CommandSpec {
+      command = new Command {
+        argv = List("cargo", "run", "--locked", "-q", "-p", "sych-style", "--", "{{files}}")
+      }
+      effect = "read"
+    }
+    fix = new CommandSpec {
+      command = new Command {
+        argv = List("cargo", "run", "--locked", "-q", "-p", "sych-style", "--", "--fix", "{{files}}")
+      }
+      effect = "write"
+    }
+  }
+  ["rustfmt"] {
+    glob = "crates/**/*.rs"
+    depends = "sych-style"
+    check_diff = new CommandSpec {
+      command = new Command {
+        argv = List(
+          "hk",
+          "util",
+          "format-diff",
+          "{{files}}",
+          "--",
+          "rustfmt",
+          "--edition",
+          "2024",
+          "--config-path",
+          "rustfmt.toml",
+        )
+      }
+      effect = "read"
+    }
+    fix = new CommandSpec {
+      command = new Command {
+        argv = List("rustfmt", "--edition", "2024", "--config-path", "rustfmt.toml", "{{files}}")
+      }
+      effect = "write"
+    }
+  }
+  ["typos"] = Builtins.typos
+  ["jactionlint"] = Builtins.jactionlint
+  ["shellcheck"] = (Builtins.shellcheck) {
+    exclude = List("eval/**", "fixtures/**")
+  }
+  ["hadolint"] = (Builtins.hadolint) {
+    exclude = List("eval/**", "fixtures/**")
+    check = new CommandSpec {
+      command = new Command {
+        argv = List("hadolint", "--failure-threshold", "warning", "{{files}}")
+      }
+      effect = "read"
+    }
+  }
+  ["agnix"] {
+    allow_symlinks = true
+    exclude = List("eval/**", "fixtures/**")
+    glob = List(
+      "AGENTS.md",
+      "**/AGENTS.md",
+      "AGENTS.override.md",
+      "**/AGENTS.override.md",
+      "CLAUDE.md",
+      "**/CLAUDE.md",
+      "GEMINI.md",
+      "**/GEMINI.md",
+      "**/SKILL.md",
+      ".agnix.toml",
+      ".claude-plugin/**",
+      "plugins/**",
+      ".claude/**",
+      ".cursor/**",
+      ".cursorrules",
+      ".codex/**",
+      ".agents/**",
+      ".gemini/**",
+      ".windsurfrules",
+      ".clinerules/**",
+      ".cline/**",
+      ".github/copilot-instructions.md",
+      ".github/instructions/**",
+      ".github/agents/**",
+      ".github/prompts/**",
+      ".mcp.json",
+      "**/.mcp.json",
+    )
+    check = new CommandSpec {
+      command = new Command {
+        argv = List("agnix", "--strict", "{{files}}")
+      }
+      effect = "read"
+    }
+    fix = new CommandSpec {
+      command = new Command {
+        argv = List("agnix", "--strict", "--fix-safe", "{{files}}")
+      }
+      effect = "write"
+    }
+  }
+  ["oxlint"] {
+    dir = "web"
+    glob = List(
+      "**/*.js",
+      "**/*.mjs",
+      "**/*.cjs",
+      "**/*.ts",
+      "**/*.mts",
+      "**/*.cts",
+      "**/*.jsx",
+      "**/*.tsx",
+      "**/*.vue",
+    )
+    exclude = List(
+      "node_modules/**",
+      "dist/**",
+      "dist-report/**",
+      "coverage/**",
+      "src/modules/Api/schema.gen.d.ts",
+    )
+    check = new CommandSpec {
+      command = new Command {
+        argv = List("pnpm", "exec", "oxlint", "--deny-warnings", "{{files}}")
+      }
+      effect = "read"
+    }
+    fix = new CommandSpec {
+      command = new Command {
+        argv = List("pnpm", "exec", "oxlint", "--deny-warnings", "--fix", "{{files}}")
+      }
+      effect = "write"
+    }
+  }
+}
+
+steps = fast
+
+hooks {
+  ["pre-commit"] {
+    fix = false
+    stash = "git"
+    steps = fast
+  }
+  ["pre-push"] {
+    steps {
+      ["just-check"] {
+        check = new CommandSpec {
+          command = new Command {
+            argv = List("just", "check")
+          }
+          effect = "read"
+        }
+      }
+    }
+  }
+  ["check"] {
+    steps = fast
+  }
+  ["fix"] {
+    fix = true
+    steps = fast
+  }
+}

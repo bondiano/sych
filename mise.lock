@@ -2,6 +2,23 @@
 
 lockfile_version = 4
 
+[[tools."aqua:jdx/hk"]]
+version = "2.14.0"
+backend = "aqua:jdx/hk"
+specifiers = ["2.14.0"]
+
+[tools."aqua:jdx/hk"."platforms.linux-x64"]
+checksum = "sha256:230e89eaa3bf78aea23ac1584c8de9dd49141487f6067083003d8bdb38fa6c34"
+checksum_source = "mise-versions"
+url = "https://github.com/jdx/hk/releases/download/v2.14.0/hk-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/jdx/hk/releases/assets/784834077"
+
+[tools."aqua:jdx/hk"."platforms.macos-arm64"]
+checksum = "sha256:82a6ceb4a69bcf9667502f5bdf487a7d1a3aa5078197e981cf0538086d90b778"
+checksum_source = "mise-versions"
+url = "https://github.com/jdx/hk/releases/download/v2.14.0/hk-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/jdx/hk/releases/assets/784834058"
+
 [[tools.cargo-deny]]
 version = "0.20.2"
 backend = "aqua:EmbarkStudios/cargo-deny"

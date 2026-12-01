@@ -110,23 +110,29 @@ The same pages live in [docs/](docs/README.md). Each crate has its own README wi
 
 ## Development
 
-You need [rustup](https://rustup.rs/), [just](https://just.systems/) and
-[cargo-machete](https://github.com/bnjbvr/cargo-machete) 0.9.2. The toolchain (Rust 1.100.0, rustfmt, Clippy) is
-pinned in `rust-toolchain.toml`, dependencies in `Cargo.lock`, and every Cargo command runs with `--locked`.
+You need [rustup](https://rustup.rs/), [mise](https://mise.jdx.dev/) (which installs `just`, `hk` and the CLI
+linters pinned in `mise.toml`), Node 24 and pnpm. The Rust toolchain (1.100.0, rustfmt, Clippy) is pinned in
+`rust-toolchain.toml`, dependencies in `Cargo.lock`, and every Cargo command runs with `--locked`.
 
 ```sh
-cargo install cargo-machete --version 0.9.2 --locked
-just check      # what CI runs: lint + test
+mise install
+just setup      # install pre-commit and pre-push git hooks (hk)
+just check      # what CI runs: lint + test + web-check
 ```
 
 | Recipe | Does |
 |---|---|
+| `just setup` | install `hk` Git hooks (`pre-commit` staged checks and `pre-push` `just check`) |
 | `just fmt` | format Rust code |
-| `just lint` | rustfmt check, Clippy (warnings are errors), `sych-style`, `cargo machete` |
+| `just lint` | rustfmt check, Clippy (warnings are errors), `sych-style`, `cargo machete`, schema/workflow/script/doc gates |
 | `just test` | workspace tests; fails on stale `schemas/` |
+| `just web-check` | generate API types, lint, format check, type-check, test and build `web/` |
 | `just schemas` | regenerate JSON Schemas from the Rust DTOs |
 | `just style-fix` | apply the house style (blank line after an `if` block) |
 | `just run …` | run the CLI |
+
+Heavy local recipes (`lint`, `test`, `test-postgres`, `web-check`, `check`) coordinate through `scripts/with-slot`
+(`SYCH_MAX_SLOTS=2` by default across worktrees on one machine; bypassed when `CI=true` or `SYCH_NO_LOCK=1`).
 
 The documentation site is in `site/` (Astro Starlight): `cd site && npm ci && npm run dev`.
 

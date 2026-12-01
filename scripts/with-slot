@@ -1,0 +1,432 @@
+#!/usr/bin/env bash
+# Machine-wide concurrency-slot wrapper for heavy repository checks (`just lint`,
+# `just test`, `just test-postgres`, `just web-check`, `just check`).
+#
+# Environment variables:
+#   SYCH_MAX_SLOTS         Maximum concurrent slot holders on this machine (default: 2).
+#   SYCH_NO_LOCK           Set to 1 or true to bypass locking.
+#   CI                     When true or 1, locking is bypassed automatically.
+#   SYCH_SLOT_HELD         Exported as 1 once a slot is held so nested recipes reuse it
+#                          instead of acquiring a second slot or deadlocking.
+#   SYCH_SLOT_DIR          Optional override for the machine-wide lock directory.
+#   SYCH_SLOT_BACKEND      Lock primitive: `auto` (default: `flock` when available,
+#                          otherwise atomic `mkdir`), `flock`, or `mkdir`.
+#   SYCH_SLOT_POLL_SECONDS Poll interval in seconds while waiting for a free slot (default: 0.1).
+set -euo pipefail
+
+if (($# == 0)); then
+    echo "usage: scripts/with-slot <command> [args...]" >&2
+    exit 2
+fi
+
+is_truthy() {
+    case "${1:-}" in
+        1 | true | TRUE | True) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+max_slots="${SYCH_MAX_SLOTS:-2}"
+if [[ ! "$max_slots" =~ ^[1-9][0-9]*$ ]]; then
+    echo "with-slot: SYCH_MAX_SLOTS must be a positive integer, got '$max_slots'" >&2
+    exit 2
+fi
+
+if is_truthy "${CI:-}" || is_truthy "${SYCH_NO_LOCK:-}" || is_truthy "${SYCH_SLOT_HELD:-}"; then
+    exec "$@"
+fi
+
+backend="${SYCH_SLOT_BACKEND:-auto}"
+case "$backend" in
+    auto)
+        if command -v flock >/dev/null 2>&1; then
+            backend="flock"
+        else
+            backend="mkdir"
+        fi
+        ;;
+    flock)
+        if ! command -v flock >/dev/null 2>&1; then
+            echo "with-slot: SYCH_SLOT_BACKEND=flock requested, but 'flock' is not installed" >&2
+            exit 2
+        fi
+        ;;
+    mkdir) ;;
+    *)
+        echo "with-slot: SYCH_SLOT_BACKEND must be auto, flock, or mkdir, got '$backend'" >&2
+        exit 2
+        ;;
+esac
+
+poll_seconds="${SYCH_SLOT_POLL_SECONDS:-0.1}"
+if [[ ! "$poll_seconds" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    echo "with-slot: SYCH_SLOT_POLL_SECONDS must be a non-negative number, got '$poll_seconds'" >&2
+    exit 2
+fi
+
+os_name="$(uname -s)"
+is_bsd_stat=0
+case "$os_name" in
+    Darwin | FreeBSD | OpenBSD | NetBSD) is_bsd_stat=1 ;;
+esac
+
+stat_field() {
+    local kind="$1"
+    local path="$2"
+    if ((is_bsd_stat == 1)); then
+        case "$kind" in
+            mtime) stat -f %m "$path" 2>/dev/null ;;
+            uid) stat -f %u "$path" 2>/dev/null ;;
+            mode) stat -f %Lp "$path" 2>/dev/null ;;
+            ino) stat -f %i "$path" 2>/dev/null ;;
+        esac
+    else
+        case "$kind" in
+            mtime) stat -c %Y "$path" 2>/dev/null ;;
+            uid) stat -c %u "$path" 2>/dev/null ;;
+            mode) stat -c %a "$path" 2>/dev/null ;;
+            ino) stat -c %i "$path" 2>/dev/null ;;
+        esac
+    fi
+}
+
+pid_start_token() {
+    local pid="$1"
+    if command -v ps >/dev/null 2>&1; then
+        ps -o lstart= -p "$pid" 2>/dev/null | tr -s '[:space:]' '_' | sed 's/^_//;s/_$//' || true
+    fi
+}
+
+is_owner_alive() {
+    local pid="$1"
+    local expected_start="${2:-}"
+    kill -0 "$pid" 2>/dev/null || return 1
+
+    if command -v ps >/dev/null 2>&1; then
+        local proc_stat=""
+        if proc_stat="$(ps -o stat= -p "$pid" 2>/dev/null)"; then
+            proc_stat="$(printf '%s' "$proc_stat" | tr -d '[:space:]')"
+            if [[ -n "$proc_stat" && "${proc_stat#Z}" != "$proc_stat" ]]; then
+                return 1
+            fi
+        fi
+
+        if [[ -n "$expected_start" ]]; then
+            local actual_start=""
+            actual_start="$(pid_start_token "$pid")"
+            if [[ -n "$actual_start" && "$actual_start" != "$expected_start" ]]; then
+                return 1
+            fi
+        fi
+    fi
+
+    return 0
+}
+
+resolve_slot_root() {
+    if [[ -n "${SYCH_SLOT_DIR:-}" ]]; then
+        printf '%s\n' "${SYCH_SLOT_DIR%/}"
+        return
+    fi
+
+    local uid
+    uid="$(id -u)"
+    if [[ "$os_name" == "Darwin" ]]; then
+        local darwin_tmp=""
+        darwin_tmp="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || true)"
+        if [[ -n "$darwin_tmp" ]]; then
+            printf '%s/sych-slots-%s\n' "${darwin_tmp%/}" "$uid"
+            return
+        fi
+    fi
+
+    printf '/tmp/sych-slots-%s\n' "$uid"
+}
+
+orig_umask="$(umask)"
+umask 077
+
+slot_root="$(resolve_slot_root)"
+if [[ -z "$slot_root" || -L "$slot_root" ]]; then
+    echo "with-slot: refusing empty or symlinked slot directory '$slot_root'" >&2
+    exit 2
+fi
+
+mkdir -p "$slot_root"
+
+if [[ ! -d "$slot_root" || -L "$slot_root" ]]; then
+    echo "with-slot: slot directory '$slot_root' is not a real directory" >&2
+    exit 2
+fi
+
+current_uid="$(id -u)"
+slot_owner="$(stat_field uid "$slot_root" || true)"
+if [[ "$slot_owner" != "$current_uid" ]]; then
+    echo "with-slot: slot directory '$slot_root' is owned by UID '$slot_owner', expected '$current_uid'" >&2
+    exit 2
+fi
+
+chmod 700 "$slot_root"
+slot_mode="$(stat_field mode "$slot_root" || true)"
+if [[ "$slot_mode" != "700" ]]; then
+    echo "with-slot: slot directory '$slot_root' mode is '$slot_mode', expected 700" >&2
+    exit 2
+fi
+
+self_start="$(pid_start_token "$$")"
+self_owner_record="$$"
+if [[ -n "$self_start" ]]; then
+    self_owner_record="$$ $self_start"
+fi
+
+held_lock_dir=""
+held_flock=0
+child_pid=""
+
+discard_lock_dir() {
+    local target_dir="$1"
+    local suffix="$2"
+    local trash_dir="${target_dir}.${suffix}.$$"
+    if mv "$target_dir" "$trash_dir" 2>/dev/null; then
+        rm -f "$trash_dir/owner" "$trash_dir"/owner.tmp.* 2>/dev/null || true
+        rmdir "$trash_dir" 2>/dev/null || true
+        return 0
+    fi
+    return 1
+}
+
+cleanup_slot() {
+    if [[ -n "$held_lock_dir" ]]; then
+        local dir="$held_lock_dir"
+        held_lock_dir=""
+        if [[ -d "$dir" && ! -L "$dir" ]]; then
+            local can_release=0
+            if [[ -f "$dir/owner" && ! -L "$dir/owner" ]]; then
+                local recorded_line=""
+                IFS= read -r recorded_line <"$dir/owner" || true
+                local recorded_pid="${recorded_line%% *}"
+                if [[ "$recorded_pid" == "$$" ]]; then
+                    can_release=1
+                fi
+            else
+                can_release=1
+            fi
+            if ((can_release == 1)); then
+                discard_lock_dir "$dir" "release" || true
+            fi
+        fi
+    fi
+    if ((held_flock == 1)); then
+        held_flock=0
+        exec 9>&- || true
+    fi
+}
+
+await_pgrp_quiescence() {
+    local pgid="$1"
+    local ticks=0
+    while kill -0 -- "-$pgid" 2>/dev/null; do
+        if ((ticks >= 250)); then
+            kill -s KILL -- "-$pgid" 2>/dev/null || true
+            break
+        fi
+        sleep 0.02
+        ticks=$((ticks + 1))
+    done
+}
+
+finish_child() {
+    local sig="${1:-}"
+    local forced_rc="${2:-0}"
+    local rc=0
+    if [[ -n "$sig" ]]; then
+        trap '' INT TERM HUP
+        if [[ -n "$child_pid" ]]; then
+            kill -s "$sig" -- "-$child_pid" 2>/dev/null || kill -s "$sig" "$child_pid" 2>/dev/null || true
+            wait "$child_pid" 2>/dev/null || true
+        fi
+        rc="$forced_rc"
+    elif [[ -n "$child_pid" ]]; then
+        set +e
+        wait "$child_pid"
+        rc=$?
+        set -e
+        trap '' INT TERM HUP
+    fi
+    if [[ -n "$child_pid" ]]; then
+        await_pgrp_quiescence "$child_pid"
+        child_pid=""
+    fi
+    cleanup_slot
+    exit "$rc"
+}
+
+trap 'finish_child INT 130' INT
+trap 'finish_child TERM 143' TERM
+trap 'finish_child HUP 129' HUP
+trap 'cleanup_slot' EXIT
+
+try_acquire_mkdir_slot() {
+    local lock_dir="$1"
+    if [[ -L "$lock_dir" ]]; then
+        echo "with-slot: refusing symlinked lock directory '$lock_dir'" >&2
+        exit 2
+    fi
+    if mkdir "$lock_dir" 2>/dev/null; then
+        held_lock_dir="$lock_dir"
+        local tmp_owner="$lock_dir/owner.tmp.$$"
+        rm -f "$tmp_owner" 2>/dev/null || true
+        (
+            set -C
+            printf '%s\n' "$self_owner_record" >"$tmp_owner"
+        )
+        mv "$tmp_owner" "$lock_dir/owner"
+        return 0
+    fi
+    return 1
+}
+
+reclaim_stale_mkdir_lock() {
+    local lock_dir="$1"
+    [[ ! -L "$lock_dir" ]] || return 1
+    [[ -d "$lock_dir" ]] || return 0
+
+    local reclaim_dir="${lock_dir}.reclaim"
+    if [[ -d "$reclaim_dir" && ! -L "$reclaim_dir" ]]; then
+        local reclaim_mtime=""
+        reclaim_mtime="$(stat_field mtime "$reclaim_dir" || true)"
+        if [[ "$reclaim_mtime" =~ ^[0-9]+$ ]]; then
+            local now_reclaim
+            now_reclaim="$(date +%s)"
+            if ((now_reclaim - reclaim_mtime >= 15)); then
+                rmdir "$reclaim_dir" 2>/dev/null || true
+            fi
+        fi
+    fi
+
+    local owner_file="$lock_dir/owner"
+    if [[ -f "$owner_file" && ! -L "$owner_file" ]]; then
+        local owner_line=""
+        IFS= read -r owner_line <"$owner_file" || true
+        local owner_pid="${owner_line%% *}"
+        local owner_start=""
+        if [[ "$owner_line" == *" "* ]]; then
+            owner_start="${owner_line#* }"
+        fi
+        if [[ "$owner_pid" =~ ^[0-9]+$ ]] && is_owner_alive "$owner_pid" "$owner_start"; then
+            return 1
+        fi
+
+        mkdir "$reclaim_dir" 2>/dev/null || return 1
+        local recheck_line=""
+        if [[ -f "$owner_file" && ! -L "$owner_file" ]]; then
+            IFS= read -r recheck_line <"$owner_file" || true
+        fi
+        local reclaimed=1
+        if [[ -n "$recheck_line" && "$recheck_line" == "$owner_line" ]]; then
+            local recheck_pid="${recheck_line%% *}"
+            local recheck_start=""
+            if [[ "$recheck_line" == *" "* ]]; then
+                recheck_start="${recheck_line#* }"
+            fi
+            if [[ ! "$recheck_pid" =~ ^[0-9]+$ ]] || ! is_owner_alive "$recheck_pid" "$recheck_start"; then
+                if discard_lock_dir "$lock_dir" "stale"; then
+                    reclaimed=0
+                fi
+            fi
+        fi
+        rmdir "$reclaim_dir" 2>/dev/null || true
+        return "$reclaimed"
+    fi
+
+    local dir_mtime=""
+    local dir_ino=""
+    dir_mtime="$(stat_field mtime "$lock_dir" || true)"
+    dir_ino="$(stat_field ino "$lock_dir" || true)"
+    [[ "$dir_mtime" =~ ^[0-9]+$ && -n "$dir_ino" ]] || return 1
+    local now_epoch
+    now_epoch="$(date +%s)"
+    ((now_epoch - dir_mtime >= 60)) || return 1
+
+    mkdir "$reclaim_dir" 2>/dev/null || return 1
+    local orphan_reclaimed=1
+    if [[ ! -f "$owner_file" ]]; then
+        local recheck_mtime=""
+        local recheck_ino=""
+        recheck_mtime="$(stat_field mtime "$lock_dir" || true)"
+        recheck_ino="$(stat_field ino "$lock_dir" || true)"
+        if [[ "$recheck_ino" == "$dir_ino" && "$recheck_mtime" =~ ^[0-9]+$ ]] && ((now_epoch - recheck_mtime >= 60)); then
+            if discard_lock_dir "$lock_dir" "orphan"; then
+                orphan_reclaimed=0
+            fi
+        fi
+    fi
+    rmdir "$reclaim_dir" 2>/dev/null || true
+    return "$orphan_reclaimed"
+}
+
+acquired_slot=""
+
+while [[ -z "$acquired_slot" ]]; do
+    slot=0
+    while ((slot < max_slots)); do
+        if [[ "$backend" == "flock" ]]; then
+            lock_file="$slot_root/slot-${slot}.flock"
+            if [[ -L "$lock_file" ]]; then
+                echo "with-slot: refusing symlinked lock file '$lock_file'" >&2
+                exit 2
+            fi
+            exec 9>"$lock_file"
+            if [[ -L "$lock_file" ]]; then
+                exec 9>&-
+                echo "with-slot: refusing symlinked lock file '$lock_file'" >&2
+                exit 2
+            fi
+            if flock -n 9; then
+                held_flock=1
+                acquired_slot="$slot"
+                break
+            fi
+            exec 9>&-
+        else
+            lock_dir="$slot_root/slot-${slot}.lock.d"
+            if try_acquire_mkdir_slot "$lock_dir"; then
+                acquired_slot="$slot"
+                break
+            fi
+            if reclaim_stale_mkdir_lock "$lock_dir" && try_acquire_mkdir_slot "$lock_dir"; then
+                acquired_slot="$slot"
+                break
+            fi
+        fi
+        slot=$((slot + 1))
+    done
+
+    if [[ -z "$acquired_slot" ]]; then
+        sleep "$poll_seconds"
+    fi
+done
+
+export SYCH_SLOT_HELD=1
+export SYCH_SLOT_INDEX="$acquired_slot"
+
+umask "$orig_umask"
+set -m
+if [[ -t 0 ]]; then
+    if ((held_flock == 1)); then
+        "$@" </dev/null 9>&- &
+    else
+        "$@" </dev/null &
+    fi
+else
+    if ((held_flock == 1)); then
+        "$@" <&0 9>&- &
+    else
+        "$@" <&0 &
+    fi
+fi
+child_pid="$!"
+set +m
+umask 077
+
+finish_child
