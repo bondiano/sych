@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::scope::{effect_of, failure, lifetime, transaction};
+use super::scope::{effect_of, failure, language_str, lifetime, transaction};
 use super::{
     BindingStatus, EffectLedger, EffectMatch, ImplementationRef, LedgerDependency, LedgerEntry,
     Occurrence, RegistryBinding, Resolution,
@@ -50,6 +50,7 @@ pub fn bindings(effects: &[Effect], manifest: &DiffManifest) -> Vec<RegistryBind
             };
             RegistryBinding {
                 registry_id: e.id.clone(),
+                language: Some(e.matcher.language.clone()),
                 symbol: e.matcher.symbol.clone(),
                 kind: e.effect_kind,
                 durable_with_transaction: e.guarantees.durable_with_transaction,
@@ -371,8 +372,13 @@ fn entry(
     registry: &[RegistryBinding],
 ) -> LedgerEntry {
     let (path, symbol, kind, target) = key;
+    let lang_name = language_str(slot.language);
     let binding = (slot.shape == SyntaxKind::RegisteredEffectCall)
-        .then(|| registry.iter().find(|b| b.symbol == target))
+        .then(|| {
+            registry.iter().find(|b| {
+                b.symbol == target && b.language.as_deref().is_none_or(|l| l == lang_name)
+            })
+        })
         .flatten();
     let mut matched = matched;
     let mut resolution = resolution;

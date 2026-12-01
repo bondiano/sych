@@ -14,7 +14,7 @@ pub enum NodeKind {
     Module,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Node {
     pub name: String,
     pub kind: NodeKind,
@@ -24,7 +24,7 @@ pub struct Node {
     pub test: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Tree {
     nodes: Vec<Node>,
     children: HashMap<(NodeId, NodeKind, String), NodeId>,
@@ -74,6 +74,11 @@ impl Tree {
         });
         self.children.insert(key, id);
         id
+    }
+
+    /// Existing child of `parent` with this kind and name, without inserting a new node.
+    pub fn find_child(&self, parent: NodeId, kind: NodeKind, name: &str) -> Option<NodeId> {
+        self.children.get(&(parent, kind, name.to_owned())).copied()
     }
 
     pub fn node(&self, id: NodeId) -> &Node {

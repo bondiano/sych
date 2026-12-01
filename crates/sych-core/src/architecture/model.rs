@@ -17,6 +17,30 @@ pub struct Model {
     pub references: Vec<Reference>,
     /// What each wrapper hands on. No chain of forwarders loops.
     pub wrappers: HashMap<ItemId, Wrapper>,
+    /// Re-exported item aliases (`reexport_item -> target_item`) from `pub use` / `export ... from`.
+    pub reexport_targets: HashMap<ItemId, ItemId>,
+    /// Resolved import and barrel re-export occurrences inside indexed files.
+    pub module_reexports: Vec<ImportEdge>,
+    /// Modules imported or referenced by each file (`file -> Vec<NodeId>`).
+    pub file_imported_modules: HashMap<FileId, Vec<NodeId>>,
+}
+
+/// Target of an import or barrel re-export occurrence inside [`Model`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ImportTarget {
+    Item(ItemId),
+    Module(NodeId),
+}
+
+/// One resolved import or barrel re-export occurrence (`use`, `pub use`, `import`, `export ... from`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ImportEdge {
+    pub file: FileId,
+    /// 1-based line on `HEAD`.
+    pub line: u32,
+    pub from: NodeId,
+    pub target: ImportTarget,
+    pub test: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

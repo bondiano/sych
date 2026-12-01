@@ -384,3 +384,68 @@ async fn preference_findings_carry_rule_id_into_quality_analytics() {
         "{quality}"
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn cost_by_rule_persists_in_storage_and_respects_repository_scope() {
+    let w = world(None).await;
+    let head = w.branch("src/b.rs");
+    w.open_pull(&head, &w.base, false);
+    w.pr_event("d-rule-cost", "opened", &head).await;
+    w.schedule(6).await;
+    world::commit_claimed_with(&w, &head, 1, b"policy", |r| {
+        r.usage_summary.by_rule = vec![
+            sych_core::RuleUsage {
+                rule_id: "PROMPT-EXPENSIVE".into(),
+                attempts: 3,
+                input_tokens: 4_000,
+                output_tokens: 800,
+                reasoning_tokens: 0,
+                unknown_usage_attempts: 0,
+                cost: sych_core::CostSummary {
+                    known: sych_core::MicroUsd(1_500),
+                    reference_estimate: sych_core::MicroUsd(1_500),
+                    unknown_cost_attempts: 1,
+                },
+            },
+            sych_core::RuleUsage {
+                rule_id: "PROMPT-CHEAP".into(),
+                attempts: 1,
+                input_tokens: 500,
+                output_tokens: 100,
+                reasoning_tokens: 0,
+                unknown_usage_attempts: 0,
+                cost: sych_core::CostSummary {
+                    known: sych_core::MicroUsd(200),
+                    reference_estimate: sych_core::MicroUsd(200),
+                    unknown_cost_attempts: 0,
+                },
+            },
+        ];
+    })
+    .await;
+
+    let url = listen(&w).await;
+    let (status, cost) = get(&url, "reader", "/v1/analytics/cost?since=0").await;
+    assert_eq!(status, StatusCode::OK, "{cost}");
+    assert_eq!(
+        cost["by_rule"],
+        json!([
+            {
+                "key": "PROMPT-EXPENSIVE",
+                "attempts": 3,
+                "cost_known_micro_usd": 1500,
+                "unknown_cost_attempts": 1
+            },
+            {
+                "key": "PROMPT-CHEAP",
+                "attempts": 1,
+                "cost_known_micro_usd": 200,
+                "unknown_cost_attempts": 0
+            }
+        ]),
+        "{cost}"
+    );
+
+    let (_, hidden) = get(&url, "outsider", "/v1/analytics/cost?since=0").await;
+    assert_eq!(hidden["by_rule"], json!([]), "{hidden}");
+}

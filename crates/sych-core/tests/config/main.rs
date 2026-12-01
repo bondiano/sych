@@ -11,6 +11,7 @@ use sych_core::{GitHashAlgorithm, GitObjectId, PolicySource, RepoPath, ReviewLan
 
 mod models;
 mod preferences;
+mod rule_checks;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const SECRET: &str = "sk-or-v1-0123456789abcdef0123456789abcdef";

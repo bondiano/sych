@@ -3,9 +3,12 @@
 //! functions only wrap others and which code is built only for tests.
 
 mod modules;
+mod symbols;
 mod wrappers;
 
-use std::collections::{HashMap, HashSet};
+pub use symbols::scip_symbol_candidates;
+
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use sych_core::architecture::{
     File, FileId, Item, ItemId, ItemKind, Model, NodeId, NodeKind, Reference, Tree,
@@ -14,6 +17,31 @@ use sych_core::{Language, PathClass, classify};
 
 use super::scip::{Document, Index, Kind, Position, Symbol};
 use super::source::{self, Access, Definition, Plain, Pos, SourceFacts, Span};
+
+/// One resolved non-local SCIP symbol occurrence on `HEAD` with its enclosing definition span.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScipOccurrence {
+    pub path: String,
+    /// 1-based line.
+    pub line: u32,
+    /// 0-based byte column on `line`.
+    pub col: u32,
+    /// 1-based inclusive `(start_line, end_line)` of the innermost enclosing definition, if any.
+    pub enclosing_lines: Option<(u32, u32)>,
+    pub in_import: bool,
+    pub candidates: Vec<String>,
+}
+
+/// One member or bare-call identifier in an indexed file that SCIP failed to resolve.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnresolvedScipUse {
+    pub path: String,
+    /// 1-based line.
+    pub line: u32,
+    /// 1-based inclusive `(start_line, end_line)` of the innermost enclosing definition, if any.
+    pub enclosing_lines: Option<(u32, u32)>,
+    pub name: String,
+}
 
 /// The model, and what the index and the syntax left unknown.
 pub struct Built {
@@ -28,6 +56,14 @@ pub struct Built {
     pub unparsed: Vec<String>,
     /// What the index cannot see, once per kind.
     pub unknowns: Vec<&'static str>,
+    /// Repository-relative paths of documents present in the SCIP index.
+    pub indexed_paths: BTreeSet<String>,
+    /// Non-definition symbol occurrences (project and external) resolved by SCIP.
+    pub symbol_occurrences: Vec<ScipOccurrence>,
+    /// `(path, 1-based line, 0-based byte col)` of occurrences SCIP resolved as `local `.
+    pub local_positions: Vec<(String, u32, u32)>,
+    /// Member accesses and bare calls SCIP left unresolved (including external/star-imported symbols).
+    pub unresolved_uses: Vec<UnresolvedScipUse>,
 }
 
 /// One indexed file: its document, text and syntax.
@@ -42,6 +78,8 @@ struct Unit<'i> {
     at: HashMap<Pos, usize>,
     /// The items it defines whose code can hold references, by extent.
     holders: Vec<(Span, ItemId)>,
+    /// Inline module definitions with enclosing extents (`mod sub { ... }`).
+    mod_spans: Vec<(Span, NodeId)>,
 }
 
 /// `text` gives a file's text by its path relative to the project; `dir` is the project's
@@ -109,6 +147,7 @@ pub fn build(
     }
 
     let indexed: HashSet<&str> = units.iter().map(|u| u.document.path.as_str()).collect();
+    let indexed_paths: BTreeSet<String> = files.iter().map(|f| f.path.clone()).collect();
     let unindexed = sources.iter().filter(|s| !indexed.contains(s.as_str()));
     files.extend(layout_only(dir, unindexed, text, builder.tree.root()));
 
@@ -117,29 +156,47 @@ pub fn build(
         builder.define(unit, &information);
     }
     builder.parent_impls();
-    let mut references = Vec::new();
-    let mut accesses = Vec::new();
-    for unit in &units {
-        builder.refer(unit, &files, &mut references, &mut accesses);
-    }
     let members = units.iter().map(|u| u.facts.members.len()).sum();
-    // Rust's and Go's indexes are the compiler's: what they leave unresolved is outside the
-    // project, or under a macro, which `unknowns` says.
     let unresolved = if matches!(language, Language::Rust | Language::Go) {
         0
     } else {
         unresolved(&units, &builder.items)
     };
-    builder.mark_tests(&units, &mut files);
-    for reference in &mut references {
-        let holder_test = reference
-            .holder
-            .is_some_and(|h| builder.tree.is_test(builder.items[h.index()].owner));
-        reference.test |= files[reference.file.index()].test
-            || builder.tree.is_test(reference.from)
-            || holder_test;
+    let scip_extras = finish_model(language, builder, &units, files);
+    Built {
+        model: scip_extras.model,
+        unresolved,
+        members,
+        unparsed,
+        unknowns,
+        indexed_paths,
+        symbol_occurrences: scip_extras.symbol_occurrences,
+        local_positions: scip_extras.local_positions,
+        unresolved_uses: scip_extras.unresolved_uses,
     }
-    let wrappers = wrappers::wrappers(&builder, &units);
+}
+
+struct FinishedModel {
+    model: Model,
+    symbol_occurrences: Vec<ScipOccurrence>,
+    local_positions: Vec<(String, u32, u32)>,
+    unresolved_uses: Vec<UnresolvedScipUse>,
+}
+
+fn finish_model(
+    language: Language,
+    mut builder: Builder<'_>,
+    units: &[Unit<'_>],
+    mut files: Vec<File>,
+) -> FinishedModel {
+    let mut references = Vec::new();
+    let mut accesses = Vec::new();
+    for unit in units {
+        builder.refer(unit, &files, &mut references, &mut accesses);
+    }
+    builder.mark_tests(units, &mut files);
+    mark_test_references(&builder, &files, &mut references);
+    let wrappers = wrappers::wrappers(&builder, units);
     let plain = builder.plain();
     wrappers::mark_copies(
         &builder.items,
@@ -148,18 +205,32 @@ pub fn build(
         &wrappers,
         &plain,
     );
-    Built {
-        model: Model {
-            tree: builder.tree,
-            files,
-            items: builder.items,
-            references,
-            wrappers,
-        },
-        unresolved,
-        members,
-        unparsed,
-        unknowns,
+    let mut model = Model {
+        tree: builder.tree,
+        files,
+        items: builder.items,
+        references,
+        wrappers,
+        ..Model::default()
+    };
+    let populated =
+        symbols::populate_occurrences_and_reexports(language, &builder.symbols, units, &mut model);
+    FinishedModel {
+        model,
+        symbol_occurrences: populated.symbol_occurrences,
+        local_positions: populated.local_positions,
+        unresolved_uses: populated.unresolved_uses,
+    }
+}
+
+fn mark_test_references(builder: &Builder<'_>, files: &[File], references: &mut [Reference]) {
+    for reference in references {
+        let holder_test = reference
+            .holder
+            .is_some_and(|h| builder.tree.is_test(builder.items[h.index()].owner));
+        reference.test |= files[reference.file.index()].test
+            || builder.tree.is_test(reference.from)
+            || holder_test;
     }
 }
 
@@ -216,6 +287,7 @@ impl<'i> Builder<'i> {
     fn define(&mut self, unit: &mut Unit<'i>, information: &HashMap<&str, u64>) {
         let by_name: HashMap<Pos, &Definition> =
             unit.facts.definitions.iter().map(|d| (d.name, d)).collect();
+        let by_mod: HashMap<Pos, Span> = unit.facts.inline_modules.iter().copied().collect();
         let lines: Vec<&str> = unit.text.lines().collect();
         for (index, occurrence) in unit.document.occurrences.iter().enumerate() {
             if !occurrence.definition || self.symbols.contains_key(occurrence.symbol) {
@@ -225,6 +297,24 @@ impl<'i> Builder<'i> {
             let Ok(Some(symbol)) = Symbol::parse(occurrence.symbol) else {
                 continue;
             };
+            if symbol.inner().is_empty() {
+                let utf16 = unit.document.utf16;
+                let mod_extent = occurrence
+                    .enclosing
+                    .map(|r| Span {
+                        start: byte_pos(&lines, r.start, utf16),
+                        end: byte_pos(&lines, r.end, utf16),
+                    })
+                    .or_else(|| by_mod.get(&unit.positions[index]).copied());
+                if let Some(extent) = mod_extent
+                    && let Some(mod_id) = self.module(&symbol)
+                {
+                    unit.mod_spans.push((extent, mod_id));
+                }
+
+                continue;
+            }
+
             let container = symbol
                 .container()
                 .and_then(|c| self.symbols.get(c).copied());
@@ -283,6 +373,8 @@ impl<'i> Builder<'i> {
         // Innermost last among those that start before a position: sorted by start, the
         // longest first.
         unit.holders
+            .sort_by(|(a, _), (b, _)| a.start.cmp(&b.start).then(b.end.cmp(&a.end)));
+        unit.mod_spans
             .sort_by(|(a, _), (b, _)| a.start.cmp(&b.start).then(b.end.cmp(&a.end)));
     }
 
@@ -354,7 +446,10 @@ impl<'i> Builder<'i> {
             }
 
             let holder = innermost(&unit.holders, *pos);
-            let from = holder.map_or(module, |h| self.items[h.index()].owner);
+            let from = holder
+                .map(|h| self.items[h.index()].owner)
+                .or_else(|| innermost(&unit.mod_spans, *pos))
+                .unwrap_or(module);
             out.push(Reference {
                 file: unit.file,
                 line: pos.line + 1,
@@ -460,6 +555,7 @@ impl<'i> Unit<'i> {
             positions,
             at,
             holders: Vec::new(),
+            mod_spans: Vec::new(),
         };
         (unit, parsed)
     }
@@ -510,8 +606,8 @@ fn layout_only<'s>(
         .collect()
 }
 
-/// The item whose extent holds `pos` and starts last: the innermost, as extents nest.
-fn innermost(holders: &[(Span, ItemId)], pos: Pos) -> Option<ItemId> {
+/// The span-paired entry whose extent holds `pos` and starts last: the innermost, as extents nest.
+pub(super) fn innermost<T: Copy>(holders: &[(Span, T)], pos: Pos) -> Option<T> {
     let before = holders.partition_point(|(span, _)| span.start <= pos);
     holders[..before]
         .iter()
@@ -521,7 +617,7 @@ fn innermost(holders: &[(Span, ItemId)], pos: Pos) -> Option<ItemId> {
 }
 
 /// The identifier that starts at `pos` in `text`.
-fn identifier(text: &str, pos: Pos) -> &str {
+pub(super) fn identifier(text: &str, pos: Pos) -> &str {
     let line = text.lines().nth(pos.line as usize).unwrap_or_default();
     let rest = line.get(pos.column as usize..).unwrap_or_default();
     let end = rest

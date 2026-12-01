@@ -10,22 +10,23 @@ use sych_core::broker::{
     BrokerInput, EvidencePacket, PacketResolution, build_packets, context_gaps, context_limited,
     unshown_changes,
 };
-use sych_core::config::{BillingKind, Role};
+use sych_core::config::Role;
 use sych_core::db_schema;
-use sych_core::model::{ChargeState, Limits as ModelLimits, Purpose};
+use sych_core::model::{Limits as ModelLimits, Purpose};
 use sych_core::scan::scan;
 use sych_core::{
-    DEFAULT_ATTENTION_THRESHOLD, Evidence, EvidenceManifest, ExecutionOutcome,
-    ExternalInputManifest, MicroUsd, Provenance, ReduceInput, ResultId, ReviewResult, RouteUsage,
-    RunInfo, Timestamp, UsageSummary, finalize, reduce,
+    DEFAULT_ATTENTION_THRESHOLD, DiffManifest, Evidence, EvidenceManifest, ExecutionOutcome,
+    ExternalInputManifest, Provenance, ReduceInput, ResultId, ReviewResult, ReviewUnitId, RunInfo,
+    Timestamp, UsageSummary, finalize, reduce,
 };
 use sych_storage::{RunHandle, RunLedger, Storage};
 
-use crate::analysis::{AnalysisRecord, Engine, Outcome, PassStatus};
+use crate::analysis::{DiscoveryScope, Engine, Outcome, PassStatus};
 use crate::backend::Routing;
 
 use super::checkpoints;
 use super::session::Session;
+use super::usage::usage;
 
 impl Session<'_> {
     pub(super) fn packets(&self, run: &RunHandle) -> Vec<EvidencePacket> {
@@ -58,7 +59,14 @@ impl Session<'_> {
         };
         let mut packets = build(self.limits);
         let cap = self.budgets.analysis.max_input_tokens;
-        if let Some(fitted) = cap.and_then(|cap| self.limits.fit_run(&packets, cap)) {
+        if let Some(fitted) = cap.and_then(|cap| {
+            let model_packets: Vec<EvidencePacket> = packets
+                .iter()
+                .filter(|p| self.packet_uses_model(p))
+                .cloned()
+                .collect();
+            self.limits.fit_run(&model_packets, cap)
+        }) {
             tracing::info!(
                 request_tokens = fitted.request_tokens,
                 unit_tokens = fitted.unit_tokens,
@@ -126,6 +134,7 @@ impl Session<'_> {
             batch_units: units.map_or(usize::MAX, |u| usize::try_from(u).unwrap_or(usize::MAX)),
             risk_audit: self.risk_audit,
             verify: self.verify,
+            discovery_scope: self.discovery_scope,
             expansion_rounds: self.expansion_rounds,
             intent: self.intent.as_deref(),
             parallel: self
@@ -234,17 +243,27 @@ impl Session<'_> {
                 vec!["fake".into()],
             ),
         };
-        let assessments = context_limited(plan, packets, assessments);
+        let mut all_assessments = self.deterministic.assessments.clone();
+        all_assessments.extend(assessments);
+        let assessments = context_limited(plan, packets, all_assessments);
         let mut task_gaps = analysis.map_or_else(Vec::new, |a| a.outcome.gaps.clone());
-        task_gaps.extend(context_gaps(packets));
-        // Only a run whose models searched the packets can have missed a changed line.
+        task_gaps.extend(self.packet_context_gaps(packets));
+        // Only a run whose models searched packets can have missed a changed line in a searched unit.
         if analysis.is_some() {
-            task_gaps.extend(unshown_changes(&self.snap.manifest, plan, packets));
+            let model_manifest = self.model_searched_manifest();
+            if !model_manifest.files.is_empty() {
+                task_gaps.extend(unshown_changes(&model_manifest, plan, packets));
+            }
         }
 
         task_gaps.extend(self.ci_gaps.iter().cloned());
         task_gaps.extend(architecture::gaps(&self.facts.architecture));
         task_gaps.extend(db_schema::gaps(&self.facts.db_schema));
+        let mut questions = self.deterministic.questions.clone();
+        if let Some(a) = analysis {
+            questions.extend(a.outcome.questions.iter().cloned());
+        }
+
         let findings = self.with_static(findings, now);
         let reduced = reduce(&ReduceInput {
             plan,
@@ -253,7 +272,7 @@ impl Session<'_> {
             findings: &findings,
             candidates,
             task_gaps: &task_gaps,
-            questions: analysis.map_or(&[][..], |a| &a.outcome.questions),
+            questions: &questions,
             outcome,
             attention_threshold: DEFAULT_ATTENTION_THRESHOLD,
             now,
@@ -283,59 +302,81 @@ pub(super) struct ModelAnalysis {
     pub(super) packet_evidence: Vec<Evidence>,
 }
 
-/// Known tokens and money; a charge that is not settled counts as unknown, never zero.
-fn usage(record: &AnalysisRecord) -> UsageSummary {
-    let attempts = &record.attempts;
-    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-    let mut usage = UsageSummary {
-        model_attempts: count(attempts.len()),
-        ..UsageSummary::default()
-    };
-    let mut quota = Vec::new();
-    for a in attempts {
-        if a.charge_state != ChargeState::Released && !a.usage.complete() {
-            usage.unknown_usage_attempts += 1;
-        }
-
-        usage.input_tokens += a.usage.input_tokens.unwrap_or(0);
-        usage.output_tokens += a.usage.output_tokens.unwrap_or(0);
-        usage.reasoning_tokens += a.usage.reasoning_tokens.unwrap_or(0);
-        let reference = a.reference.map_or(0, |r| r.0);
-        usage.cost.reference_estimate =
-            MicroUsd(usage.cost.reference_estimate.0.saturating_add(reference));
-        match (a.charge_state, a.charge, a.billing) {
-            (ChargeState::Settled, Some(charge), _) => {
-                usage.cost.known = MicroUsd(usage.cost.known.0.saturating_add(charge.0));
+impl Session<'_> {
+    fn unit_uses_model_packets(&self, unit_id: ReviewUnitId) -> bool {
+        match self.discovery_scope {
+            DiscoveryScope::AllUnits => true,
+            DiscoveryScope::PromptRulesOnly => {
+                self.plan
+                    .obligations
+                    .iter()
+                    .any(|o| o.check.is_none() && o.obligation.review_unit_ids.contains(&unit_id))
+                    || self
+                        .plan
+                        .preferences
+                        .iter()
+                        .any(|p| p.check.is_none() && p.review_unit_ids.contains(&unit_id))
             }
-            (ChargeState::Settled, None, BillingKind::SubscriptionQuota) => {
-                quota.push(a.profile.as_str());
-            }
-            (ChargeState::Released, ..) => {}
-            _ => usage.cost.unknown_cost_attempts += 1,
         }
     }
-    // Routes the run dispatched to; the reviewer's primary is listed even when unused.
-    usage.routes = record
-        .routes
-        .iter()
-        .enumerate()
-        .filter_map(|(i, r)| {
-            let used = attempts.iter().filter(|a| a.profile == r.profile).count();
-            (used > 0 || i == 0).then(|| RouteUsage {
-                profile: r.profile.clone(),
-                model: r.model.clone(),
-                billing: r.billing,
-                enforcement: r.enforcement,
-                attempts: count(used),
-                quota_attempts: count(quota.iter().filter(|p| **p == r.profile).count()),
-                fixed_fee: r.fixed_fee.clone(),
-            })
-        })
-        .collect();
-    usage
-}
 
-impl Session<'_> {
+    fn packet_uses_model(&self, packet: &EvidencePacket) -> bool {
+        packet.request.obligation_id.is_some()
+            || packet
+                .request
+                .review_unit_ids
+                .iter()
+                .any(|&u| self.unit_uses_model_packets(u))
+    }
+
+    fn packet_context_gaps(&self, packets: &[EvidencePacket]) -> Vec<String> {
+        let model_packets: Vec<EvidencePacket> = packets
+            .iter()
+            .filter(|p| self.packet_uses_model(p))
+            .cloned()
+            .collect();
+        let mut gaps = context_gaps(&model_packets);
+        for lint_gap in packets
+            .iter()
+            .filter(|p| p.request.obligation_id.is_none())
+            .flat_map(|p| &p.gaps)
+            .filter(|g| g.starts_with("LINT_UNAVAILABLE:"))
+        {
+            if !gaps.contains(lint_gap) {
+                gaps.push(lint_gap.clone());
+            }
+        }
+        gaps
+    }
+
+    fn model_searched_manifest(&self) -> DiffManifest {
+        if self.discovery_scope == DiscoveryScope::AllUnits {
+            return self.snap.manifest.clone();
+        }
+
+        let files = self
+            .snap
+            .manifest
+            .files
+            .iter()
+            .filter(|f| {
+                let path = f.new.as_ref().or(f.old.as_ref()).map(|s| &s.path);
+                path.is_some_and(|p| {
+                    self.plan
+                        .scope
+                        .units
+                        .iter()
+                        .any(|u| u.paths.contains(p) && self.unit_uses_model_packets(u.id))
+                })
+            })
+            .cloned()
+            .collect();
+        DiffManifest {
+            files,
+            ..self.snap.manifest.clone()
+        }
+    }
+
     /// The model's `findings` and the deterministic ones, which stand beside them without a
     /// model: the security scan's and architecture review's. Computed, never written by a model.
     fn with_static(
@@ -344,6 +385,7 @@ impl Session<'_> {
         now: Timestamp,
     ) -> Vec<sych_core::Finding> {
         let mut out: Vec<_> = findings.to_vec();
+        out.extend(self.deterministic.findings.iter().cloned());
         if self.security {
             out.extend(scan(
                 &self.snap.manifest,
@@ -376,109 +418,5 @@ impl Session<'_> {
             now,
         ));
         out
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-    use sych_core::config::Enforcement;
-
-    use sych_core::model::{AttemptKind, AttemptRecord, ObservedUsage, RoutePlan};
-    use sych_core::{AttemptId, FeeShare, SchemaVersion};
-
-    use super::*;
-    use crate::analysis::PlannedRoute;
-
-    fn attempt(state: ChargeState, charge: Option<u64>, tokens: Option<u64>) -> AttemptRecord {
-        AttemptRecord {
-            attempt_id: AttemptId::new_v7(),
-            kind: AttemptKind::Initial,
-            template: "discovery@1".into(),
-            schema_name: "discovery".into(),
-            profile: "sub".into(),
-            requested_model: "m".into(),
-            resolved_model: None,
-            upstream_provider: None,
-            generation_id: None,
-            billing: BillingKind::SubscriptionQuota,
-            enforcement: Enforcement::SubscriptionObservable,
-            reserved: MicroUsd(0),
-            charge_state: state,
-            charge: charge.map(MicroUsd),
-            reference: tokens.map(|_| MicroUsd(7)),
-            usage: ObservedUsage {
-                input_tokens: tokens,
-                output_tokens: tokens,
-                reasoning_tokens: tokens.map(|t| t / 2),
-            },
-            billing_source: None,
-            allowance: None,
-            failure: None,
-        }
-    }
-
-    #[test]
-    fn quota_fee_and_unknowns_stay_apart() {
-        let fee = FeeShare {
-            period: "2026-10".into(),
-            amount: MicroUsd(20_000_000),
-            allocated: MicroUsd(10_000_000),
-        };
-        let record = AnalysisRecord {
-            schema_version: SchemaVersion,
-            plan: RoutePlan {
-                chains: BTreeMap::new(),
-                revision: "test".into(),
-            },
-            routes: vec![
-                PlannedRoute {
-                    profile: "sub".into(),
-                    model: "m".into(),
-                    reasoning_effort: None,
-                    upstreams: Vec::new(),
-                    billing: BillingKind::SubscriptionQuota,
-                    enforcement: Enforcement::SubscriptionObservable,
-                    fixed_fee: Some(fee.clone()),
-                },
-                PlannedRoute {
-                    profile: "unused".into(),
-                    model: "m2".into(),
-                    reasoning_effort: None,
-                    upstreams: Vec::new(),
-                    billing: BillingKind::ApiUsage,
-                    enforcement: Enforcement::ApiHard,
-                    fixed_fee: None,
-                },
-            ],
-            passes: Vec::new(),
-            assessments: Vec::new(),
-            discovered: Vec::new(),
-            answers: Vec::new(),
-            candidates: Vec::new(),
-            attempts: vec![
-                attempt(ChargeState::Settled, None, Some(100)),
-                attempt(ChargeState::Settled, Some(5), Some(10)),
-                attempt(ChargeState::Unknown, None, None),
-                attempt(ChargeState::Released, None, None),
-            ],
-            hops: Vec::new(),
-        };
-        let u = usage(&record);
-        assert_eq!(
-            (u.input_tokens, u.output_tokens, u.reasoning_tokens),
-            (110, 110, 55)
-        );
-        assert_eq!(u.unknown_usage_attempts, 1, "released attempts never ran");
-        assert_eq!(u.cost.known, MicroUsd(5), "the fee is not a per-run charge");
-        assert_eq!(u.cost.reference_estimate, MicroUsd(14));
-        assert_eq!(u.cost.unknown_cost_attempts, 1);
-        assert_eq!(u.routes[0].quota_attempts, 1);
-        assert_eq!(u.routes[0].fixed_fee, Some(fee));
-        assert_eq!(
-            u.routes.len(),
-            1,
-            "a planned route without attempts is not listed"
-        );
     }
 }

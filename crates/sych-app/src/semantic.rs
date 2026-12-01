@@ -11,6 +11,7 @@ use sych_adapters::tools::{ToolCache, ToolError, default_cache_root};
 use sych_adapters::{architecture, lint};
 use sych_core::architecture::ArchitectureFacts;
 use sych_core::config::{ArchitectureSettings, Tooling};
+use sych_core::rule_checks::ScipProject;
 use sych_core::{LintFacts, SemanticFacts};
 
 use crate::errors::Failure;
@@ -69,6 +70,22 @@ pub fn collect_architecture(
     settings: &ArchitectureSettings,
     fixture_paths: &[String],
 ) -> anyhow::Result<Vec<ArchitectureFacts>> {
+    Ok(collect_architecture_with_scip(snap, tooling, settings, fixture_paths, false)?.0)
+}
+
+/// Collects architecture facts and optional SCIP project models for deterministic `check:`
+/// matchers from one SCIP indexing pass.
+pub fn collect_architecture_with_scip(
+    snap: &LocalSnapshot,
+    tooling: &Tooling,
+    settings: &ArchitectureSettings,
+    fixture_paths: &[String],
+    need_scip: bool,
+) -> anyhow::Result<(Vec<ArchitectureFacts>, Vec<ScipProject>)> {
+    if !settings.enabled && !need_scip {
+        return Ok((Vec::new(), Vec::new()));
+    }
+
     let root = default_cache_root()
         .ok_or_else(|| Failure::invalid("no tool cache directory (set SYCH_TOOLS_DIR or HOME)"))?;
     let state_dir = state_dir(&root);
@@ -83,7 +100,13 @@ pub fn collect_architecture(
         tooling,
         state_dir: &state_dir,
     };
-    Ok(architecture::facts(snap, &options, settings, fixture_paths))
+    Ok(architecture::facts_with_scip(
+        snap,
+        &options,
+        settings,
+        fixture_paths,
+        need_scip,
+    ))
 }
 
 /// Sych-owned install state beside the tool cache, or under it when the cache root's parent is

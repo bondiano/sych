@@ -2,12 +2,16 @@
 allowBuilds:
   vue-demi: false
 
-# Delay updates to freshly published npm releases by 7 days (in minutes).
+# Delay updates to freshly published npm releases by 7 days (in minutes),
+# except security-patched releases pinned below.
 minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+  - cross-spawn@7.1.2
 
 # Pin patched transitive dev dependencies flagged by OSV-Scanner (#240).
 overrides:
   '@hono/node-server@<2.1.6': '>=2.1.6'
+  'cross-spawn@>=7 <7.1.2': '^7.1.2'
   'decode-uri-component@<0.5.1': '>=0.5.1'
   'glob@>=10 <14.0.2': '>=14.0.2'
   'hono@<4.13.16': '>=4.13.16'

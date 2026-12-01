@@ -1,18 +1,23 @@
 //! The facts of architecture review: the checks on each side of each project the change
 //! touches, told apart against the diff base, with how complete each check is.
 
+use std::collections::BTreeSet;
+
 use serde_json::json;
 use sych_core::architecture::{
     ArchitectureFacts, ArchitectureFinding, Check, CheckCoverage, FixedFinding, Limits, check,
     compare, draw,
 };
 use sych_core::config::ArchitectureSettings;
+use sych_core::rule_checks::ScipProject;
 use sych_core::{
     BackendStatus, Completeness, Language, Producer, SchemaVersion, SourceSide, canonical_sha256,
 };
 
 use super::{Analysis, Built, collect};
 use crate::git::LocalSnapshot;
+use crate::lint::easement::Failure;
+use crate::rule_checks::scip_project_from_built;
 use crate::semantic::Options;
 use crate::tools;
 
@@ -33,17 +38,74 @@ pub fn facts(
     settings: &ArchitectureSettings,
     fixture_paths: &[String],
 ) -> Vec<ArchitectureFacts> {
-    if !settings.enabled {
-        return Vec::new();
-    }
-
-    collect(snapshot, options, fixture_paths)
-        .into_iter()
-        .map(|analysis| project(snapshot, analysis, &settings.limits))
-        .collect()
+    facts_with_scip(snapshot, options, settings, fixture_paths, false).0
 }
 
-fn project(snapshot: &LocalSnapshot, analysis: Analysis, limits: &Limits) -> ArchitectureFacts {
+/// Collects architecture review facts and/or SCIP project models for deterministic `check:`
+/// matchers from a single SCIP indexing pass.
+pub fn facts_with_scip(
+    snapshot: &LocalSnapshot,
+    options: &Options<'_>,
+    settings: &ArchitectureSettings,
+    fixture_paths: &[String],
+    need_scip: bool,
+) -> (Vec<ArchitectureFacts>, Vec<ScipProject>) {
+    if !settings.enabled && !need_scip {
+        return (Vec::new(), Vec::new());
+    }
+
+    let mut arch = Vec::new();
+    let mut scip = Vec::new();
+    for analysis in collect(snapshot, options, fixture_paths) {
+        let (facts_doc, scip_proj) = project(
+            snapshot,
+            analysis,
+            &settings.limits,
+            settings.enabled,
+            need_scip,
+        );
+        if let Some(doc) = facts_doc {
+            arch.push(doc);
+        }
+
+        if let Some(proj) = scip_proj {
+            scip.push(proj);
+        }
+    }
+    (arch, scip)
+}
+
+fn failed_scip_project(
+    language: Language,
+    dir: String,
+    status: BackendStatus,
+    mut limitations: Vec<String>,
+    why: String,
+) -> ScipProject {
+    limitations.push(why);
+    ScipProject {
+        language,
+        project: dir,
+        status,
+        limitations,
+        model: None,
+        indexed_paths: BTreeSet::new(),
+        unparsed: Vec::new(),
+        unresolved: 0,
+        unknowns: Vec::new(),
+        symbol_uses: Vec::new(),
+        local_positions: BTreeSet::new(),
+        unresolved_calls: Vec::new(),
+    }
+}
+
+fn project(
+    snapshot: &LocalSnapshot,
+    analysis: Analysis,
+    limits: &Limits,
+    want_arch: bool,
+    want_scip: bool,
+) -> (Option<ArchitectureFacts>, Option<ScipProject>) {
     let mut facts = ArchitectureFacts {
         schema_version: SchemaVersion,
         source_snapshot_id: snapshot.snapshot.id.clone(),
@@ -56,7 +118,7 @@ fn project(snapshot: &LocalSnapshot, analysis: Analysis, limits: &Limits) -> Arc
         coverage: Vec::new(),
         findings: Vec::new(),
         fixed: Vec::new(),
-        limitations: analysis.limitations,
+        limitations: analysis.limitations.clone(),
     };
     let head = match analysis.head {
         Ok(built) => built,
@@ -69,11 +131,43 @@ fn project(snapshot: &LocalSnapshot, analysis: Analysis, limits: &Limits) -> Arc
                     reason: Some(format!("not run: {why}")),
                 })
                 .into();
-            facts.limitations.push(why);
-            return facts;
+            facts.limitations.push(why.clone());
+            let scip_proj = want_scip.then(|| {
+                failed_scip_project(
+                    analysis.language,
+                    analysis.dir,
+                    status,
+                    analysis.limitations,
+                    why,
+                )
+            });
+            return (want_arch.then_some(facts), scip_proj);
         }
     };
-    let base = match analysis.base {
+    if want_arch {
+        populate_arch_findings(snapshot, &head, analysis.base, limits, &mut facts);
+    }
+
+    let scip_proj = want_scip.then(|| {
+        scip_project_from_built(
+            snapshot,
+            analysis.language,
+            analysis.dir,
+            head,
+            analysis.limitations,
+        )
+    });
+    (want_arch.then_some(facts), scip_proj)
+}
+
+fn populate_arch_findings(
+    snapshot: &LocalSnapshot,
+    head: &Built,
+    base_res: Option<Result<Built, Failure>>,
+    limits: &Limits,
+    facts: &mut ArchitectureFacts,
+) {
+    let base = match base_res {
         // The base has no such project: all it has on head is new.
         None => Some(Vec::new()),
         Some(Ok(built)) => Some(check(&built.model, limits)),
@@ -85,7 +179,7 @@ fn project(snapshot: &LocalSnapshot, analysis: Analysis, limits: &Limits) -> Arc
         }
     };
     facts.base_checked = base.is_some();
-    facts.coverage = coverage(&head);
+    facts.coverage = coverage(head);
     let head_path = |base: &str| head_path(snapshot, base);
     let compared = compare(base.as_deref(), check(&head.model, limits), &head_path);
     facts.findings = compared
@@ -128,7 +222,6 @@ fn project(snapshot: &LocalSnapshot, analysis: Analysis, limits: &Limits) -> Arc
         fixed = facts.fixed.len(),
         "architecture facts collected"
     );
-    facts
 }
 
 /// What each check proves of this model. Layout is read from the files themselves; the

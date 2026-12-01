@@ -1,6 +1,6 @@
 //! Rule and preference matching over review units and semantic facts.
 
-use crate::config::{RepositoryPolicy, Rule, RuleException, RuleKind, RuleSeverity};
+use crate::config::{RepositoryPolicy, Rule, RuleCheck, RuleException, RuleKind, RuleSeverity};
 use crate::deploy::TransitionMatrix;
 use crate::generic;
 use crate::{
@@ -43,7 +43,7 @@ fn matched_units<'u>(
     rule: &Rule,
     units: &'u [(ReviewUnit, Vec<&FileChange>)],
     facts: &RunFacts,
-) -> (Vec<&'u ReviewUnit>, Vec<String>) {
+) -> (Vec<&'u ReviewUnit>, Vec<String>, Vec<RepoPath>) {
     let in_rule = |p: &RepoPath| {
         rule.applies_to
             .paths
@@ -51,6 +51,7 @@ fn matched_units<'u>(
             .any(|g| glob_match(g, p.as_str()))
     };
     let mut links = Vec::new();
+    let mut linked_paths = Vec::new();
     let matched = units
         .iter()
         .filter(|(_, files)| {
@@ -60,38 +61,60 @@ fn matched_units<'u>(
             }
 
             // Both sides: a renamed helper keeps its base-side callers.
-            let linked = facts
-                .semantic
-                .iter()
-                .flat_map(|f| &f.symbols)
-                .filter(|s| {
-                    files
-                        .iter()
-                        .flat_map(|f| paths(f))
-                        .any(|p| *p == s.definition.path)
-                })
-                .find_map(|s| {
-                    s.callers
-                        .refs
-                        .iter()
-                        .chain(&s.references.refs)
-                        .find(|r| in_rule(&r.path))
-                        .map(|r| format!("`{}` is used from {}:{}", s.name, r.path, r.start_line))
-                });
-            linked.map(|l| links.push(l)).is_some()
+            let mut unit_link = None;
+            for s in facts.semantic.iter().flat_map(|f| &f.symbols).filter(|s| {
+                files
+                    .iter()
+                    .flat_map(|f| paths(f))
+                    .any(|p| *p == s.definition.path)
+            }) {
+                for r in s
+                    .callers
+                    .refs
+                    .iter()
+                    .chain(&s.references.refs)
+                    .filter(|r| in_rule(&r.path))
+                {
+                    if !linked_paths.contains(&r.path) {
+                        linked_paths.push(r.path.clone());
+                    }
+
+                    if unit_link.is_none() {
+                        unit_link = Some(format!(
+                            "`{}` is used from {}:{}",
+                            s.name, r.path, r.start_line
+                        ));
+                    }
+                }
+            }
+            if let Some(link) = unit_link {
+                links.push(link);
+                true
+            } else {
+                false
+            }
         })
         .map(|(unit, _)| unit)
         .collect();
-    (matched, links)
+    (matched, links, linked_paths)
 }
 
-fn exceptions(rule: &Rule, matched: &[&ReviewUnit]) -> Vec<RuleException> {
+fn exceptions(
+    rule: &Rule,
+    matched: &[&ReviewUnit],
+    linked_paths: &[RepoPath],
+) -> Vec<RuleException> {
+    if matches!(rule.check, Some(RuleCheck::ForbidEdge { .. })) {
+        return rule.exceptions.clone();
+    }
+
     rule.exceptions
         .iter()
         .filter(|e| {
             matched
                 .iter()
                 .flat_map(|u| &u.paths)
+                .chain(linked_paths)
                 .any(|p| e.paths.iter().any(|g| glob_match(g, p.as_str())))
         })
         .cloned()
@@ -103,6 +126,7 @@ fn obligation(
     snapshot: &SourceSnapshotId,
     rule: &Rule,
     matched: &[&ReviewUnit],
+    linked_paths: &[RepoPath],
     diff_incomplete: bool,
 ) -> PlannedObligation {
     let risk = matched
@@ -188,9 +212,11 @@ fn obligation(
         rule_title: rule.title.clone(),
         criteria,
         severity_on_violation: rule.severity_on_violation.map(Severity::from),
-        exceptions: exceptions(rule, matched),
+        exceptions: exceptions(rule, matched, linked_paths),
         contracts: Vec::new(),
         about_tests: false,
+        check: rule.check.clone(),
+        linked_paths: linked_paths.to_vec(),
     }
 }
 
@@ -219,7 +245,7 @@ pub(super) fn preferences(
         .iter()
         .filter(|r| r.kind == RuleKind::Preference)
         .filter_map(|r| {
-            let (matched, links) = matched_units(r, units, facts);
+            let (matched, links, linked_paths) = matched_units(r, units, facts);
             (!matched.is_empty()).then(|| PlannedPreference {
                 rule_id: r.id.clone(),
                 rule_version: r.version,
@@ -231,6 +257,8 @@ pub(super) fn preferences(
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .map(str::to_owned),
+                severity_on_violation: r.severity_on_violation,
+                check: r.check.clone(),
                 review_unit_ids: matched.iter().map(|u| u.id).collect(),
                 contracts: contracts_of(r, policy),
                 exceptions: r.exceptions.clone(),
@@ -238,6 +266,7 @@ pub(super) fn preferences(
                     .into_iter()
                     .map(|l| format!("applies through a semantic link: {l}"))
                     .collect(),
+                linked_paths,
             })
         })
         .collect()
@@ -256,8 +285,8 @@ pub(super) fn obligations(
         .iter()
         .filter(|r| r.kind == RuleKind::Invariant)
         .map(|r| {
-            let (matched, links) = matched_units(r, units, facts);
-            let mut planned = obligation(snapshot, r, &matched, incomplete);
+            let (matched, links, linked_paths) = matched_units(r, units, facts);
+            let mut planned = obligation(snapshot, r, &matched, &linked_paths, incomplete);
             planned.contracts = contracts_of(r, policy);
             planned.obligation.limitations.extend(
                 links
@@ -289,7 +318,7 @@ pub(super) fn obligations(
             .map(|(unit, _)| unit)
             .collect();
         (!matched.is_empty()).then(|| {
-            let mut planned = obligation(snapshot, &g.rule, &matched, false);
+            let mut planned = obligation(snapshot, &g.rule, &matched, &[], false);
             planned.about_tests = g.rule.id == generic::TEST_INTEGRITY;
             migration::bind(&mut planned, &matrix, &facts.schema_refs, matrix_evidence);
             terraform::bind(&mut planned, &plans);

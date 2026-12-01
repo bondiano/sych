@@ -2493,6 +2493,12 @@
         "kind": {
           "$ref": "#/$defs/EffectKind"
         },
+        "language": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "registry_id": {
           "type": "string"
         },

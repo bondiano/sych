@@ -447,3 +447,45 @@ fn db_and_arch_rules_resolve_when_ready_and_stay_open_when_disabled_or_unavailab
         "the architecture check was unavailable"
     );
 }
+
+#[test]
+fn custom_prefixed_preferences_resolve_and_incomplete_preference_checks_stay_open() {
+    for (rule_id, category) in [
+        ("ARCH-PREF-IMPORTS", FindingCategory::Improvement),
+        ("SEC-PREF-ENV", FindingCategory::Nit),
+        ("DB-PREF-NAMING", FindingCategory::Nit),
+    ] {
+        let p = Prior {
+            fingerprint: sha256(rule_id.as_bytes()).to_string(),
+            category,
+            rule_id: Some(rule_id.into()),
+            path: Some("backend/orders/create.go".into()),
+        };
+        assert!(
+            matches!(one(&p, &revision()), Decision::Resolved { .. }),
+            "{rule_id} must resolve as a repository preference without built-in scanner facts"
+        );
+
+        let mut incomplete = revision();
+        incomplete.unresolved_questions.push(format!(
+            "{rule_id}: SCIP_INDEX_UNAVAILABLE; next: complete SCIP index"
+        ));
+        assert_eq!(
+            open_reason(&one(&p, &incomplete)),
+            "the preference check could not evaluate the new snapshot",
+            "{rule_id}"
+        );
+    }
+
+    // Built-in `ARCH-FIELD-LEAK` with `Improvement` category still uses `arch_recheck`.
+    let builtin_arch = Prior {
+        fingerprint: sha256(b"builtin-arch").to_string(),
+        category: FindingCategory::Improvement,
+        rule_id: Some("ARCH-FIELD-LEAK".into()),
+        path: Some("backend/orders/create.go".into()),
+    };
+    assert_eq!(
+        open_reason(&one(&builtin_arch, &revision())),
+        "the architecture check did not run"
+    );
+}

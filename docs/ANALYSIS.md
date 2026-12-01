@@ -21,7 +21,9 @@ All calls go through the shared gateway and ledger of a single run: each attempt
 sending, and the `budgets.analysis` budgets (attempts, tokens, $, deadline) are shared by all passes and repair.
 
 1. **Assessment** — required ones first, then by descending risk; this is the verification reserve: discovery cannot
-   spend the budget the obligations need. Nor can the obligations spend all of discovery's: assessment and the
+   spend the budget the obligations need. Rules with `check:` ([CONFIG.md](CONFIG.md#deterministic-rule-checks)) are
+   evaluated deterministically before model passes with zero model calls: they get no assessment or risk-audit call and
+   are omitted from discovery's obligation and preference lists. Nor can the obligations spend all of discovery's: assessment and the
    risk audit leave one attempt per standalone discovery batch, at most half of `max_attempts` less the
    verifier's attempt, so a PR with many required rules is still searched. If a discovery batch (item 3) shows an obligation's verification packet
    in full (each of its spans lies within the batch spans, nothing required is excluded), the assessment
@@ -228,7 +230,11 @@ dropped claim says why. The result's `usage_summary` is computed from attempts:
 - `routes[]` — profile/model, `billing` and `enforcement` (`api_hard` / `subscription_observable`), the number of
   attempts, `quota_attempts` (subscription without reported money: included quota was spent, not free) and
   the month's `fixed_fee` (`period`, `amount`, `allocated`); the fee is counted in the monthly pool once, not in the
-  run cost. No connected transport reports remaining quota or reset yet.
+  run cost. No connected transport reports remaining quota or reset yet;
+- `by_rule[]` — per-rule input/output tokens, attempts, `known_cost` and `unknown_cost_attempts` attributed to
+  prompt-evaluated rules (shared multi-rule passes split tokens and settled charges across their `rule_ids`);
+  `GET /v1/analytics/cost` aggregates the same breakdown under `by_rule` so high-spend prompt rules can be graduated to
+  `check:` ([CONFIG.md](CONFIG.md#deterministic-rule-checks)).
 
 `provenance.model_adapters` is `profile:model`.
 

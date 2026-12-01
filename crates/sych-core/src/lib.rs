@@ -33,6 +33,7 @@ pub mod publication;
 mod reduce;
 mod report_view;
 mod result;
+pub mod rule_checks;
 pub mod scan;
 pub mod schedule;
 pub mod schema;

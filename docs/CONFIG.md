@@ -186,7 +186,7 @@ is written to stderr. Head still remains only a diff.
 ## Rules, versions and applicability
 
 A rule ID is stable; a change of meaning bumps `version`. Meaning is `kind`, `required`, `severity_on_violation`,
-`applies_to`, `statement`, `acceptance`, `contract_refs`; title, owner, rationale and exceptions may change within the same
+`applies_to`, `statement`, `acceptance`, `contract_refs`, `check`; title, owner, rationale and exceptions may change within the same
 version. A rule proposed in head with a new meaning and the previous version goes into `policy_diff.head_errors`
 («changes its meaning without a version bump»).
 
@@ -198,6 +198,56 @@ Applicability to a change is three-valued:
 - `DOES_NOT_APPLY` → `NOT_APPLICABLE` with a verifiable basis (no path, no semantic link).
 - `UNKNOWN` — incomplete diff, unresolved `change_kinds`, or a generic domain rule without its input
   (`DEPLOYMENT_INPUT_MISSING`, `TERRAFORM_PLAN_MISSING`, `K8S_MANIFESTS_MISSING`).
+
+### Deterministic rule checks
+
+A rule in `.sych/rules.yaml` may declare a typed `check:` matcher (`kind` in `snake_case`, unknown fields rejected by
+`config validate`, compatible with `acceptance.evidence_kinds` when set). Rules with `check:` run deterministically on
+pinned `HEAD` before model passes and make zero model calls:
+
+- `forbid_edge` (`from: [...]`, `to: [...]`) — forbidden dependency edges over the SCIP dependency graph
+  ([ARCHITECTURE.md](ARCHITECTURE.md)) across Rust, Go, TypeScript/JavaScript and Python, including uses forwarded
+  through shallow wrappers. Selectors match normalized module prefixes (`crate::http`, `pkg/api`, `src/ui`) or
+  repository-relative path globs (`crates/sych-core/**`).
+- `forbid_symbol` (`languages: [...]`, `symbols: [...]`) — forbidden resolved SCIP references and AST imports (including
+  import aliases) inside changed constructs on `HEAD` across `rust`, `go`, `typescript`, `javascript` and `python`.
+- `effect` (`rule: {kind, ...}`) — matchers over the effect ledger ([SEMANTIC.md](SEMANTIC.md#effect-ledger)) and `HEAD`
+  syntax facts:
+  - `require_transaction` (`effects`, `kinds`, at least one non-empty): matched effects on `HEAD` must execute inside a
+    resolved transaction scope (`none` → `VIOLATED`; `unknown`, non-`resolved` resolution or `implementation_changed` →
+    `UNKNOWN`; `transaction` → `SUPPORTED`).
+  - `forbid_detached` (`effects`, `kinds`, at least one non-empty): matched effects on `HEAD` must not execute inside a
+    `detached:` lifetime scope (`detached:` → `VIOLATED`; `dynamic_unknown` or `implementation_changed` → `UNKNOWN`).
+  - `require_companion` (`trigger_effects`, `required_effects`, both non-empty): every `(path, symbol)` on `HEAD` that
+    invokes a trigger effect must also invoke at least one required companion effect in the same symbol (missing
+    companion → `VIOLATED`; missing enclosing symbol, `dynamic_unknown` or `implementation_changed` → `UNKNOWN`).
+- `syntax` (`rule: blank_line_after_if`) — closed AST syntax rules evaluated over pinned `HEAD` Git blobs (`sych-style`
+  over `.rs` files).
+
+```yaml
+rules:
+  - id: ARCH-CORE-DEPS
+    version: 1
+    kind: invariant
+    title: Core stays independent of adapters
+    statement: sych-core must not depend on sych-adapters.
+    required: true
+    severity_on_violation: high
+    applies_to:
+      paths: ["crates/sych-core/**"]
+    check:
+      kind: forbid_edge
+      from: ["crates/sych-core/**"]
+      to: ["crates/sych-adapters/**"]
+```
+
+For `kind: invariant`, deterministic assessment is three-valued: `VIOLATED` cites `sych-rule-check` evidence anchored on
+the exact `HEAD` `CodeRef`s; `SUPPORTED` is emitted only when the underlying SCIP index, effect ledger or syntax parse
+is complete for the checked scope; partial or unavailable SCIP indexing, `EffectLedger` `unknown` / `dynamic_unknown` /
+`implementation_changed` gaps or unparseable syntax without an observed violation yield `UNKNOWN` with the gap code,
+never `SUPPORTED`. Waivers, `review.block_on` and finding lineage apply identically to model-assessed rules. For
+`kind: preference`, a matched violation emits a deterministic `NIT` or `IMPROVEMENT` finding capped at `LOW` with
+`support: PREFERENCE` and `rule_id`, keeps active waivers in `limitations`, and is omitted from model prompts.
 
 ### Generic rule pack
 
@@ -232,8 +282,8 @@ are skipped.
 ### Preferences and nitpicks
 
 `kind: preference` is never required, cannot declare `severity_on_violation` above `low`, and never creates an
-obligation or ends in `UNKNOWN`. Preferences matched to a review unit (by `applies_to.paths` on either side or a
-semantic caller/reference link) are passed to discovery, combined review and verification under
+obligation or ends in `UNKNOWN`. Prompt preferences matched to a review unit (by `applies_to.paths` on either side or a
+semantic caller/reference link, excluding rules with `check:`; see [Deterministic rule checks](#deterministic-rule-checks)) are passed to discovery, combined review and verification under
 `# Preferences of this change` as `pref-1`, `pref-2`, …, together with any `rationale` and `contract_refs`; units
 with no matched preferences omit the section so their prompt hashes stay unchanged. Confirmed preference findings keep
 `NIT` or `IMPROVEMENT`, `severity <= LOW`, `support: PREFERENCE`, and `rule_id` set to the preference's id across JSON,

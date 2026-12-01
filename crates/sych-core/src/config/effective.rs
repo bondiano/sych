@@ -429,6 +429,7 @@ fn meaning(r: &Rule) -> impl PartialEq + '_ {
         &r.statement,
         &r.acceptance,
         &r.contract_refs,
+        &r.check,
     )
 }
 

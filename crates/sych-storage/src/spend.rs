@@ -57,6 +57,20 @@ const BY_PURPOSE: &str = concat!(
     " GROUP BY a.purpose ORDER BY a.purpose"
 );
 
+const BY_RULE: &str = concat!(
+    "SELECT x.rule_id,
+            CAST(coalesce(sum(x.attempts), 0) AS BIGINT),
+            CAST(coalesce(sum(x.cost_known_micro_usd), 0) AS BIGINT),
+            CAST(coalesce(sum(x.unknown_cost_attempts), 0) AS BIGINT)
+     FROM run_rule_usage x JOIN runs u ON u.id = x.run_id
+     JOIN changes c ON c.id = u.change_id
+     WHERE u.tenant_id = $1 AND u.mode = 'REVIEW'",
+    scoped!("c.repository_id"),
+    " AND u.created_at >= $4
+     GROUP BY x.rule_id
+     ORDER BY 3 DESC, x.rule_id ASC"
+);
+
 const TOP_CHANGES: &str = concat!(
     "SELECT c.id, r.full_name, c.external_number, ",
     charges!(),
@@ -141,6 +155,7 @@ pub struct Spend {
     pub by_repository: Vec<CostRow>,
     pub by_model: Vec<CostRow>,
     pub by_purpose: Vec<CostRow>,
+    pub by_rule: Vec<CostRow>,
     pub top_changes: Vec<ChangeCost>,
     pub superseded_micro_usd: i64,
     pub useful_findings: i64,
@@ -160,6 +175,7 @@ impl Storage {
             by_repository: rows(BY_REPOSITORY).await?.iter().map(cost_row).collect(),
             by_model: rows(BY_MODEL).await?.iter().map(cost_row).collect(),
             by_purpose: rows(BY_PURPOSE).await?.iter().map(cost_row).collect(),
+            by_rule: rows(BY_RULE).await?.iter().map(cost_row).collect(),
             top_changes: rows(TOP_CHANGES)
                 .await?
                 .iter()

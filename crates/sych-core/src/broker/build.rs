@@ -149,6 +149,10 @@ pub fn build_packets(input: &BrokerInput<'_>, reader: &dyn SnapshotReader) -> Ve
         packets.extend(packet(input, reader, &mut state, &request, &[unit], &[]));
     }
     for planned in &input.plan.obligations {
+        if planned.check.is_some() {
+            continue;
+        }
+
         let o = &planned.obligation;
         let units: Vec<&ReviewUnit> = input
             .plan

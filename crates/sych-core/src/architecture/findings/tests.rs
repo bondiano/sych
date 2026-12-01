@@ -75,6 +75,7 @@ fn rule(id: &str, exceptions: Vec<RuleException>) -> Rule {
         rationale: None,
         contract_refs: Vec::new(),
         acceptance: None,
+        check: None,
         exceptions,
     }
 }

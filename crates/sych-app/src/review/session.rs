@@ -9,6 +9,7 @@ use sych_core::analysis::{Discovered, PriorRevisionContext};
 use sych_core::broker::{ContextPackets, EvidencePacket, Limits};
 use sych_core::config::{Budgets, Rule, RuleException};
 use sych_core::db_schema::DbSchemaConfig;
+use sych_core::rule_checks::RuleChecksOutput;
 use sych_core::{
     Candidate, Evidence, EvidenceManifest, ExternalInputManifest, PolicySnapshot, ReviewPlan,
     ReviewResult, ReviewTarget, RunFacts, SchemaVersion, Sha256Digest, Timestamp,
@@ -20,6 +21,7 @@ use sych_storage::{
 use tokio::{signal, time};
 
 use super::Target;
+use crate::analysis::DiscoveryScope;
 use crate::backend::Routing;
 use crate::fake::Scripted;
 use crate::render::PolicyReview;
@@ -53,12 +55,16 @@ pub(super) struct Session<'a> {
     pub(super) derived: Vec<Evidence>,
     /// Imported CI reports, frozen as external inputs.
     pub(super) external: Vec<Evidence>,
+    /// Deterministic invariant assessments, preference findings and non-blocking questions.
+    pub(super) deterministic: &'a RuleChecksOutput,
     pub(super) limits: Limits,
     /// The resolved route plan; `None` runs the fake adapter.
     pub(super) model: Option<&'a Routing>,
     pub(super) budgets: &'a Budgets,
     pub(super) risk_audit: bool,
     pub(super) verify: bool,
+    /// Whether open-ended defect/nit discovery runs on batches without prompt rules.
+    pub(super) discovery_scope: DiscoveryScope,
     /// `context.expansion_rounds` of the trusted policy.
     pub(super) expansion_rounds: u32,
     /// `--intent-file`, else the change's commit messages: for the discovery, review and

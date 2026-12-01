@@ -236,6 +236,20 @@ pub const TABLES: &[Table] = &[
         columns: &[T("run_id"), T("kind"), T("reason"), I("occurrences")],
     },
     Table {
+        name: "run_rule_usage",
+        primary_key: &["run_id", "rule_id"],
+        columns: &[
+            T("run_id"),
+            T("rule_id"),
+            I("attempts"),
+            I("input_tokens"),
+            I("output_tokens"),
+            I("cost_known_micro_usd"),
+            I("reference_micro_usd"),
+            I("unknown_cost_attempts"),
+        ],
+    },
+    Table {
         name: "model_attempts",
         primary_key: &["id"],
         columns: &[

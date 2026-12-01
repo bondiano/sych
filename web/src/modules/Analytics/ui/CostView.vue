@@ -32,6 +32,7 @@ const tables = computed(() => [
   { title: 'By repository', rows: props.cost.by_repository },
   { title: 'By model', rows: props.cost.by_model },
   { title: 'By purpose', rows: props.cost.by_purpose },
+  ...(props.cost.by_rule?.length ? [{ title: 'By rule', rows: props.cost.by_rule }] : []),
 ])
 const used = (spent: number, limit: number | null | undefined) =>
   limit

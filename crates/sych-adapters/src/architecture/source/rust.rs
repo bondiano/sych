@@ -323,6 +323,7 @@ impl<'ast> Visit<'ast> for Reader<'_> {
     fn visit_item(&mut self, item: &'ast Item) {
         match item {
             Item::Use(used) => {
+                self.attributes(&used.attrs, used.span());
                 let span = self.span(used.span());
                 self.facts.imports.push(span);
                 return;
@@ -357,7 +358,15 @@ impl<'ast> Visit<'ast> for Reader<'_> {
                     self.fields(&variant.fields);
                 }
             }
-            Item::Mod(module) => self.attributes(&module.attrs, module.span()),
+            Item::Mod(module) => {
+                self.attributes(&module.attrs, module.span());
+                if module.content.is_some() {
+                    self.facts.inline_modules.push((
+                        self.pos(module.ident.span().start()),
+                        self.span(module.span()),
+                    ));
+                }
+            }
             Item::Const(_) | Item::Static(_) | Item::Trait(_) | Item::Type(_) | Item::Union(_) => {
                 if let Some(attrs) = attributes(item) {
                     self.attributes(attrs, item.span());

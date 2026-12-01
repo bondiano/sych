@@ -40,8 +40,12 @@ pub struct SourceFacts {
     /// Code built only for tests, inside a file that is not a test file.
     pub tests: Vec<Span>,
     pub definitions: Vec<Definition>,
+    /// Inline module declarations (`mod sub { ... }`): `(ident_pos, full_span)`.
+    pub inline_modules: Vec<(Pos, Span)>,
     /// Each name of a member (`x.f`'s `f`, `x.m()`'s `m`) with what the code does there.
     pub members: Vec<(Pos, Access)>,
+    /// Bare identifier call positions (`f()`'s `f`), used to spot unresolved dynamic/star-imported calls.
+    pub calls: Vec<Pos>,
     /// What the index cannot see in this file, said once per kind.
     pub unknowns: Vec<&'static str>,
 }

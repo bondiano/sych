@@ -59,7 +59,7 @@ pub(super) fn place(language: Language, symbol: &Symbol<'_>) -> Option<Place> {
         Language::Typescript => {
             let mut modules: Vec<String> = namespaces
                 .iter()
-                .map(|n| strip_extension(n).to_owned())
+                .map(|n| strip_ts_ext(n).to_owned())
                 .collect();
             if modules.last().is_some_and(|m| m == "index") {
                 modules.pop();
@@ -88,11 +88,18 @@ pub(super) fn place(language: Language, symbol: &Symbol<'_>) -> Option<Place> {
     })
 }
 
-fn strip_extension(name: &str) -> &str {
-    let name = name.strip_suffix(".d.ts").unwrap_or(name);
-    name.rsplit_once('.')
-        .filter(|(stem, _)| !stem.is_empty())
-        .map_or(name, |(stem, _)| stem)
+pub(super) fn strip_ts_ext(name: &str) -> &str {
+    for dts in [".d.ts", ".d.mts", ".d.cts"] {
+        if let Some(stem) = name.strip_suffix(dts) {
+            return if stem.is_empty() { name } else { stem };
+        }
+    }
+    for ext in [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"] {
+        if let Some(stem) = name.strip_suffix(ext) {
+            return if stem.is_empty() { name } else { stem };
+        }
+    }
+    name
 }
 
 /// What the symbol is: `scip.proto`'s `SymbolInformation.Kind` when the indexer says, else its

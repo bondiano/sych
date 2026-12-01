@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use sych_adapters::git::{LocalSnapshot, SnapshotRequest};
 use sych_adapters::openrouter::CAPABILITIES;
 use sych_adapters::syntax;
-use sych_app::analysis::{Engine, Outcome};
+use sych_app::analysis::{DiscoveryScope, Engine, Outcome};
 use sych_core::analysis::{Discovered, PriorRevisionContext, packet_evidence};
 use sych_core::broker::{BrokerInput, EvidencePacket, Limits as BrokerLimits, build_packets};
 use sych_core::config::{
@@ -354,6 +354,17 @@ pub async fn run_reusing(
         .review
         .profiles
         .contains(&ReviewProfile::Security);
+    let discovery_scope = if policy
+        .config
+        .review
+        .profiles
+        .iter()
+        .any(|p| *p != ReviewProfile::ProjectRules)
+    {
+        DiscoveryScope::AllUnits
+    } else {
+        DiscoveryScope::PromptRulesOnly
+    };
     let engine = Engine {
         router,
         snap: &snap,
@@ -367,6 +378,7 @@ pub async fn run_reusing(
         batch_units,
         risk_audit: true,
         verify,
+        discovery_scope,
         expansion_rounds: policy.config.context.expansion_rounds,
         intent: Some("fix: keep the guard for missing items"),
         parallel: budgets
