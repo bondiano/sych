@@ -1,0 +1,83 @@
+---
+import RouteBend from '../RouteBend.astro';
+import Icon from '../Icon.astro';
+import { lineOf } from '../lines.ts';
+import { texts } from './copy.ts';
+import { GROUPS } from '../../../pages.mjs';
+
+interface Props {
+	locale: string;
+	prefix: string;
+	style: string;
+	from: number;
+	to: number;
+}
+const { locale, prefix, style, from, to } = Astro.props;
+const ru = locale === 'ru';
+const text = texts(locale);
+
+const lines = GROUPS.map((group) => ({
+	name: ru ? group.ru : group.label,
+	href: `/${group.pages[0][1]}/`,
+	body: ru ? group.blurb.ru : group.blurb.en,
+}));
+
+const PITCH = 256;
+const GAP = 28;
+const TURN = 40;
+const HEIGHT = 168;
+const branch = (k: number) => {
+	const y = (lines.length - 1 - k) * GAP;
+	const x = k * PITCH;
+	return `M0 ${y}H${x - TURN - 16}Q${x - TURN} ${y} ${x - TURN + 11.3} ${y + 11.3}L${x - 11.3} ${y + TURN - 11.3}Q${x} ${y + TURN} ${x} ${y + TURN + 16}V${HEIGHT}`;
+};
+const width = (lines.length - 1) * PITCH;
+---
+
+<section class="stop stop-depot" style={style} aria-labelledby="depot-title">
+	<RouteBend from={from} to={to} />
+	<div class="depot-head">
+		<h2 id="depot-title">
+			{text('End of the line. Change here for the docs', 'Конечная. Пересадка на документацию')}
+		</h2>
+		<p class="stop-lead">
+			{
+				text(
+					'Each line below matches a section of the documentation sidebar, from first install to storage and ADRs.',
+					'Каждая линия ниже ведет в свой раздел документации: от быстрой установки до схемы хранилища и ADR.',
+				)
+			}
+		</p>
+	</div>
+	<svg
+		class="depot-map"
+		style={`--width: ${width}`}
+		viewBox={`-24 -24 ${width + 48} ${HEIGHT + 24}`}
+		aria-hidden="true"
+		focusable="false"
+	>
+		{lines.map((_, k) => <path style={lineOf(k)} d={k === 0 ? `M0 -24V${HEIGHT}` : branch(k)} />)}
+		<rect
+			class="map-station"
+			x="-22"
+			y="-22"
+			width="44"
+			height={(lines.length - 2) * GAP + 44}
+			rx="22"
+		/>
+	</svg>
+	<ul class="depot-cards">
+		{
+			lines.map(({ name, href, body }, k) => (
+				<li style={lineOf(k)}>
+					<a href={`${prefix}${href}`}>
+						<span class="depot-name">
+							{name} <Icon name="arrow" size={18} />
+						</span>
+						<span class="depot-body">{body}</span>
+					</a>
+				</li>
+			))
+		}
+	</ul>
+</section>

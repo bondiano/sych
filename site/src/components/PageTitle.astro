@@ -1,0 +1,18 @@
+---
+import CodeText from './CodeText.astro';
+import { holdsCurrent, lineOf } from './lines.ts';
+
+const { entry, sidebar } = Astro.locals.starlightRoute;
+const index = sidebar.findIndex(holdsCurrent);
+const section = sidebar[index];
+---
+
+{
+	section && section.type === 'group' && (
+		<p class="doc-section" style={lineOf(index)}>
+			<span class="doc-section-token" />
+			<CodeText text={section.label} />
+		</p>
+	)
+}
+<h1 id="_top"><CodeText text={entry.data.title} /></h1>

@@ -1,0 +1,15 @@
+---
+const { toc, lang } = Astro.locals.starlightRoute;
+---
+
+{
+	toc && (
+		<nav class="sych-mobile-toc" aria-label={lang === 'ru' ? 'На этой странице' : 'On this page'}>
+			{toc.items.map((item) => (
+				<a href={`#${item.slug}`} aria-current={item.slug === '_top' ? 'true' : undefined}>
+					{item.text}
+				</a>
+			))}
+		</nav>
+	)
+}

@@ -1,0 +1,257 @@
+---
+import Icon from '../Icon.astro';
+import RouteBend from '../RouteBend.astro';
+import Seam from './Seam.astro';
+import { inlineCode, texts } from './copy.ts';
+
+interface Props {
+	locale?: string;
+	prefix: string;
+}
+const { locale = 'en', prefix } = Astro.props;
+const text = texts(locale);
+
+const bend = (from: number, to: number) =>
+	to === from ? 0 : Math.abs(to - from) * 120 + 32;
+const place = (from: number, to: number) => `--shift: ${to}; --bend: ${bend(from, to)}`;
+
+const factTiles = [
+	{
+		title: text('Pinned language servers', 'Закрепленные языковые серверы'),
+		body: text(
+			'`rust-analyzer`, TypeScript, Go, and Python LSPs are downloaded by exact SHA-256 into `~/.cache/sych/tools`, isolated from the network under `bwrap` where available, and never taken from `PATH`.',
+			'`rust-analyzer`, LSP для TypeScript, Go и Python скачиваются по точному SHA-256 в `~/.cache/sych/tools`, изолируются от сети через `bwrap` и никогда не берутся из `PATH`.',
+		),
+	},
+	{
+		title: text('Syntax and contract linters', 'Синтаксис и контрактные линтеры'),
+		body: text(
+			'`syn`, `oxc`, and `tree-sitter` extract call sites and moves, paired with pinned `ruff`, `oxlint`, `actionlint`, `zizmor`, `squawk`, `vacuum`, `oasdiff`, and `easement`.',
+			'`syn`, `oxc` и `tree-sitter` извлекают вызовы и переносы кода, а рядом работают закрепленные `ruff`, `oxlint`, `actionlint`, `zizmor`, `squawk`, `vacuum`, `oasdiff` и `easement`.',
+		),
+	},
+	{
+		title: text('Database & ORM schema linter', 'Линтер схемы БД и ORM'),
+		body: text(
+			'`sych schema` checks PostgreSQL, MySQL, and SQLite migrations plus ORM models for unindexed foreign keys, lock hazards, and drift, standalone or inside a review.',
+			'`sych schema` проверяет миграции PostgreSQL, MySQL и SQLite вместе с моделями ORM на внешние ключи без индекса, блокировки и расхождения схемы.',
+		),
+	},
+	{
+		title: text('Bounded models & cost ledger', 'Жесткие бюджеты и книга расходов'),
+		body: text(
+			'Every model attempt gets a micro-USD upper bound before the HTTP call and an idempotent ledger entry after it across run, daily, weekly, and monthly caps.',
+			'Перед каждым запросом к модели вычисляется верхняя граница цены в микро-долларах, а после вызова запись попадает в книгу учета с лимитами на запуск, день, неделю и месяц.',
+		),
+	},
+];
+
+const archChecks = [
+	{
+		title: text('Layering violations across declared module tiers', 'Нарушения слоев между модулями'),
+		code: 'ARCH-LAYER',
+	},
+	{
+		title: text('New or widened dependency cycles', 'Новые или расширенные циклы зависимостей'),
+		code: 'ARCH-CYCLE',
+	},
+	{
+		title: text('God modules exceeding fan-out or symbol ceilings', 'Перегруженные модули сверх порога связей'),
+		code: 'ARCH-GOD',
+	},
+	{
+		title: text('Unintended hub coupling across subsystems', 'Узловая связность между подсистемами'),
+		code: 'ARCH-HUB',
+	},
+	{
+		title: text('Internal types leaking through public boundaries', 'Утечка внутренних типов в публичный контракт'),
+		code: 'ARCH-LEAK',
+	},
+	{
+		title: text('Dead cross-module exports introduced by the diff', 'Неиспользуемые межмодульные экспорты'),
+		code: 'ARCH-DEAD',
+	},
+];
+---
+
+<section class="stop" style={place(1, 2)} aria-labelledby="facts-title">
+	<RouteBend from={1} to={2} />
+	<h2 id="facts-title">
+		{text('Facts before models', 'Сначала факты, потом модели')}
+	</h2>
+	<p
+		class="stop-lead"
+		set:html={inlineCode(
+			text(
+				'Deterministic extractors and `check:` rule matchers settle what static analysis, SQL parsers, and CI artifacts already know before spending a cent on a model.',
+				'Детерминированные анализаторы и предикаты `check:` проверяют все, что видно из AST, схем SQL и артефактов CI, до первого платного обращения к модели.',
+			),
+		)}
+	/>
+	<div class="tiles">
+		{
+			factTiles.map((tile) => (
+				<article>
+					<h3>{tile.title}</h3>
+					<p set:html={inlineCode(tile.body)} />
+				</article>
+			))
+		}
+	</div>
+	<a class="stop-link" href={`${prefix}/semantic/`}>
+		{text('Explore semantic backends and pinned tools', 'Подробнее о семантических бэкендах и линтерах')}{' '}
+		<Icon name="arrow" size={18} />
+	</a>
+</section>
+
+<section class="stop" style={place(2, 1)} aria-labelledby="deploy-title">
+	<RouteBend from={2} to={1} />
+	<h2 id="deploy-title">
+		{
+			text(
+				'Rollouts and schema changes checked against reality',
+				'Миграции и схемы БД проверяются по модели выкладки',
+			)
+		}
+	</h2>
+	<p
+		class="stop-lead"
+		set:html={inlineCode(
+			text(
+				'`.sych/deploy.yaml` states how your environment actually rolls out, with a source for every claim. Sych derives the reachable transition matrix and binds `MIG-*` obligations to both base and head readers.',
+				'Файл `.sych/deploy.yaml` описывает реальный порядок выкладки окружения с указанием источника каждого факта. Sych строит матрицу переходных состояний и сверяет `MIG-*` со старым и новым кодом.',
+			),
+		)}
+	/>
+	<Seam
+		label={text(
+			'.sych/deploy.yaml feeds the rollout transition matrix and migration obligations',
+			'.sych/deploy.yaml формирует матрицу переходных состояний и обязательства миграций',
+		)}
+		from=".sych/deploy.yaml"
+		to={[
+			{
+				name: 'old_app_expanded_schema',
+				note: [
+					text(
+						'Base readers & writers stay compatible',
+						'Старый код продолжает читать и писать без сбоев',
+					),
+				],
+			},
+			{
+				name: 'recovery_after_new_writes',
+				note: [
+					text(
+						'Rollback or repair handles new rows',
+						'Путь восстановления справляется с новыми данными',
+					),
+				],
+			},
+		]}
+	/>
+	<a class="stop-link" href={`${prefix}/deployment/`}>
+		{text('Read the deployment model and DB schema guides', 'Модель развертывания и проверка миграций')}{' '}
+		<Icon name="arrow" size={18} />
+	</a>
+</section>
+
+<section class="stop" style={place(1, 0)} aria-labelledby="architecture-title">
+	<RouteBend from={1} to={0} />
+	<h2 id="architecture-title">
+		{
+			text(
+				"Six checks of a project's structure",
+				'Шесть проверок архитектуры проекта',
+			)
+		}
+	</h2>
+	<div class="split">
+		<div class="split-text">
+			<p class="stop-lead">
+				{
+					text(
+						'Pinned SCIP indexers build a symbol-level dependency graph for Rust, Go, TypeScript, and Python without executing repository build scripts.',
+						'Закрепленные индексаторы SCIP строят граф зависимостей на уровне символов для Rust, Go, TypeScript и Python без запуска сборочных скриптов репозитория.',
+					)
+				}
+			</p>
+			<p
+				class="stop-text"
+				set:html={inlineCode(
+					text(
+						'Sych compares `HEAD` against `DIFF_BASE`, reports only architectural regressions introduced or worsened by the change, and enforces memory and runtime ceilings per indexer.',
+						'Sych сравнивает `HEAD` с `DIFF_BASE`, сообщает только о новых или ухудшившихся структурных нарушениях и жестко ограничивает память и время работы каждого индексатора.',
+					),
+				)}
+			/>
+			<a class="stop-link" href={`${prefix}/architecture/`}>
+				{text('How architecture review works', 'Как устроено ревью архитектуры')}{' '}
+				<Icon name="arrow" size={18} />
+			</a>
+		</div>
+		<ul class="proved">
+			{
+				archChecks.map((item) => (
+					<li>
+						<b>{item.title}</b>
+						<code>{item.code}</code>
+					</li>
+				))
+			}
+		</ul>
+	</div>
+</section>
+
+<section class="stop" style={place(0, 1)} aria-labelledby="server-title">
+	<RouteBend from={0} to={1} />
+	<h2 id="server-title">
+		{
+			text(
+				'One binary: local CLI, offline HTML report, GitHub App',
+				'Один бинарник: локальный CLI, офлайн-отчет и GitHub App',
+			)
+		}
+	</h2>
+	<div class="split">
+		<div class="split-text">
+			<p
+				class="stop-lead"
+				set:html={inlineCode(
+					text(
+						'Run `sych review` on local commits, `--staged`, `--worktree`, or `OWNER/REPO#N` without installing a GitHub App. Export Markdown, JSON, SARIF 2.1.0, a `handoff@2` agent fix brief, or a single-file offline HTML report.',
+						'Запускайте `sych review` на локальных коммитах, `--staged`, `--worktree` или `OWNER/REPO#N` без установки GitHub App. Доступны Markdown, JSON, SARIF 2.1.0, пакет исправлений `handoff@2` и автономный HTML-отчет в одном файле.',
+					),
+				)}
+			/>
+			<p
+				class="stop-text"
+				set:html={inlineCode(
+					text(
+						'In server mode (`sych serve`), Sych verifies webhooks, schedules fenced jobs on SQLite or PostgreSQL, tracks finding lineage and `/sych dismiss` across force-pushes, and reviews its own pull requests on `bondiano/sych`.',
+						'В серверном режиме (`sych serve`) Sych проверяет подписи вебхуков, ведет очередь задач с lease-защитой в SQLite или PostgreSQL, отслеживает историю замечаний и `/sych dismiss` между пушами и ревьюит собственные PR в `bondiano/sych`.',
+					),
+				)}
+			/>
+			<a class="stop-link" href={`${prefix}/server/`}>
+				{text('Self-host the GitHub App server', 'Развернуть сервер GitHub App')}{' '}
+				<Icon name="arrow" size={18} />
+			</a>
+		</div>
+		<div class="sign-panel">
+			<p class="sign-caption">
+				{text('Local review, remote PR review, and agent handoff', 'Локальное ревью, удаленный PR и передача исправлений агенту')}
+			</p>
+			<p>
+				<span class="sign-rust">$</span> <code>sych review --staged</code>
+			</p>
+			<p>
+				<span class="sign-rust">$</span>{' '}
+				<code>sych review bondiano/sych#274 --format html --out-dir ./report</code>
+			</p>
+			<p>
+				<span class="sign-rust">$</span> <code>sych handoff --min-severity medium</code>
+			</p>
+		</div>
+	</div>
+</section>

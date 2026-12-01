@@ -1,0 +1,168 @@
+/* Feature tile grids and the end-of-line documentation yard (`Depot.astro`). */
+.tiles {
+	display: grid;
+	gap: 1.75rem 2.5rem;
+}
+.tiles article {
+	display: grid;
+	gap: 0.45rem;
+	align-content: start;
+	min-width: 0;
+}
+.tiles h3 {
+	margin: 0;
+	font-size: 1.18rem;
+}
+.tiles p {
+	max-width: 36rem;
+	font-size: 1.03rem;
+	line-height: 1.54;
+}
+@media (min-width: 64rem) {
+	.tiles {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	}
+}
+
+.stop-depot::before {
+	display: none;
+}
+.depot-head {
+	position: relative;
+	display: grid;
+	gap: 1.15rem;
+}
+.depot-head::before {
+	content: '';
+	position: absolute;
+	top: calc(var(--rail-top) - var(--pad-top));
+	bottom: -1.25rem;
+	left: calc(var(--rail-x) - var(--pad-left) - var(--rail) / 2);
+	width: var(--rail);
+	background: var(--sych-line-rust);
+}
+.depot-map {
+	display: none;
+}
+.depot-map path {
+	fill: none;
+	stroke: var(--line);
+	stroke-width: var(--rail);
+	stroke-linejoin: round;
+	vector-effect: non-scaling-stroke;
+}
+.depot-map .map-station {
+	fill: var(--sych-panel);
+	stroke: var(--sl-color-white);
+	stroke-width: 5.5;
+}
+.depot-cards {
+	display: grid;
+	margin: 0 0 0 calc(var(--rail-x) - var(--pad-left) - var(--rail) / 2);
+	padding: 0;
+	list-style: none;
+}
+.depot-cards li {
+	position: relative;
+	border-left: var(--rail) solid var(--line);
+	padding: 0.45rem 0 1.4rem calc(var(--pad-left) - var(--rail-x) - var(--rail) / 2);
+}
+.depot-cards li::before {
+	content: '';
+	position: absolute;
+	top: 0.95rem;
+	left: calc(var(--rail) / -2);
+	translate: -50% -50%;
+	width: 1.15rem;
+	height: 1.15rem;
+	border: 4px solid var(--line);
+	border-radius: 50%;
+	background: var(--sl-color-bg);
+}
+.depot-cards a {
+	display: grid;
+	gap: 0.25rem;
+	max-width: 36rem;
+	color: var(--sl-color-gray-2);
+	text-decoration: none;
+}
+.depot-name {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45rem;
+	color: var(--sl-color-white);
+	font-size: 1.3rem;
+	font-weight: 800;
+	line-height: 1.2;
+}
+.depot-body {
+	font-size: 1.02rem;
+	line-height: 1.45;
+}
+.depot-cards a:hover .depot-name {
+	color: var(--sl-color-accent-high);
+	text-decoration: underline;
+}
+
+@media (min-width: 75rem) {
+	.stop-depot {
+		max-width: calc(var(--u) * 1296);
+	}
+	.depot-map {
+		display: block;
+		width: calc(var(--u) * (var(--width) + 48));
+		height: auto;
+		margin-left: calc(var(--rail-x) - var(--pad-left) - var(--u) * 24);
+		overflow: visible;
+	}
+	.depot-cards {
+		grid-template-columns: repeat(5, calc(var(--u) * 232));
+		column-gap: calc(var(--u) * 24);
+		margin-top: -1.25rem;
+	}
+	.depot-cards li {
+		border-left: 0;
+		padding: 1rem 0 2.4rem calc(var(--rail) + 1rem);
+	}
+	.depot-cards li::before {
+		top: 0;
+		bottom: calc(1.35rem + var(--rail) - 1px);
+		left: 0;
+		translate: none;
+		width: var(--rail);
+		height: auto;
+		border: 0;
+		border-radius: 0;
+		background: var(--line);
+	}
+	.depot-cards li::after {
+		content: '';
+		position: absolute;
+		left: 0;
+		bottom: 0.6rem;
+		width: 1.75rem;
+		height: calc(0.75rem + var(--rail));
+		border: solid var(--line);
+		border-width: 0 0 var(--rail) var(--rail);
+		border-bottom-left-radius: calc(0.75rem + var(--rail));
+	}
+	.depot-cards a::after {
+		content: '';
+		position: absolute;
+		left: 1.75rem;
+		bottom: calc(0.6rem + var(--rail) / 2);
+		z-index: 1;
+		translate: -50% 50%;
+		width: 1.15rem;
+		height: 1.15rem;
+		border: 4px solid var(--line);
+		border-radius: 50%;
+		background: var(--sl-color-bg);
+	}
+	.depot-name {
+		font-size: 1.2rem;
+	}
+	.depot-body {
+		font-size: 0.96rem;
+	}
+}

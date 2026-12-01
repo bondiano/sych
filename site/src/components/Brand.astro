@@ -1,0 +1,23 @@
+---
+const { label = 'Sych home' } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+
+<a class="sych-brand" href={Astro.props.href ?? `${base}/`} aria-label={label}>
+	<img
+		class="brand-light"
+		src={`${base}/brand/lockup-transparent-dark.png`}
+		width="1500"
+		height="430"
+		alt=""
+		aria-hidden="true"
+	/>
+	<img
+		class="brand-dark"
+		src={`${base}/brand/lockup-transparent-light.png`}
+		width="1500"
+		height="430"
+		alt=""
+		aria-hidden="true"
+	/>
+</a>
