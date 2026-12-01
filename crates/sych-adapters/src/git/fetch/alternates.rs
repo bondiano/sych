@@ -1,5 +1,6 @@
 //! Local clone object reuse via `objects/info/alternates` and broken-ref cleanup for bare mirrors.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -229,57 +230,82 @@ fn sync_alternates(mirror: &Path, extra_objects: Option<&Path>) -> Result<bool, 
     Ok(pruned_alternate)
 }
 
-fn prune_broken_sych_refs(git: &Git) -> Result<(), SnapshotError> {
-    let raw = git.stdout([
-        "for-each-ref",
-        "--format=%(refname)\t%(objectname)",
-        "refs/sych/",
-    ])?;
-    for line in String::from_utf8_lossy(&raw).lines() {
-        let Some((refname, oid)) = line.split_once('\t') else {
-            continue;
-        };
-        let intact = git
-            .output(["rev-list", "--objects", "--quiet", oid])?
-            .status
-            .success();
-        if !intact {
-            let _ = git.output(["update-ref", "-d", refname])?;
+fn collect_loose_sych_refs(mirror: &Path, dir: &Path, out: &mut BTreeMap<String, String>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_loose_sych_refs(mirror, &path, out);
+        } else if path.is_file()
+            && let Ok(rel) = path.strip_prefix(mirror)
+            && let Some(parts) = rel
+                .components()
+                .map(|c| c.as_os_str().to_str())
+                .collect::<Option<Vec<_>>>()
+        {
+            let refname = parts.join("/");
+            if refname.starts_with("refs/sych/") {
+                let oid = fs::read_to_string(&path)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                out.insert(refname, oid);
+            }
+        }
+    }
+}
+
+/// Enumerates `refs/sych/*` directly from `packed-refs` and loose ref files so refs whose tip
+/// object was pruned or lived in a vanished alternate are still discovered (`git for-each-ref`
+/// aborts or omits refs with missing tip objects).
+fn collect_sych_refs(mirror: &Path) -> BTreeMap<String, String> {
+    let mut refs = BTreeMap::new();
+    if let Ok(packed) = fs::read_to_string(mirror.join("packed-refs")) {
+        for line in packed.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') || line.starts_with('^') {
+                continue;
+            }
+
+            if let Some((oid, refname)) = line.split_once(char::is_whitespace) {
+                let refname = refname.trim();
+                if refname.starts_with("refs/sych/") {
+                    refs.insert(refname.to_owned(), oid.trim().to_owned());
+                }
+            }
+        }
+    }
+
+    collect_loose_sych_refs(mirror, &mirror.join("refs").join("sych"), &mut refs);
+    refs
+}
+
+fn commit_graph_intact(git: &Git, oid: &str) -> Result<bool, SnapshotError> {
+    if !is_full_commit_oid(oid) {
+        return Ok(false);
+    }
+
+    Ok(git
+        .output(["rev-list", "--objects", "--quiet", oid])?
+        .status
+        .success())
+}
+
+fn prune_broken_sych_refs(mirror: &Path, git: &Git) -> Result<(), SnapshotError> {
+    for (refname, oid) in collect_sych_refs(mirror) {
+        if !commit_graph_intact(git, &oid)? {
+            let _ = git.output(["update-ref", "-d", &refname])?;
         }
     }
     Ok(())
 }
 
-fn commit_graph_intact(
-    git: &Git,
-    commit: &str,
-    has_verified_alternate: bool,
-) -> Result<bool, SnapshotError> {
-    if has_verified_alternate {
-        let snapshot_ok = git
-            .output(["rev-list", "--objects", "--no-walk", "--quiet", commit])?
-            .status
-            .success();
-        if !snapshot_ok {
-            return Ok(false);
-        }
-
-        Ok(git
-            .output(["rev-list", "--quiet", commit])?
-            .status
-            .success())
-    } else {
-        Ok(git
-            .output(["rev-list", "--objects", "--quiet", commit])?
-            .status
-            .success())
-    }
-}
-
 /// Prepares `mirror`, attaches `cwd`'s object store via `objects/info/alternates` when `cwd` is an
 /// unshallowed, non-partial clone of the same repository (never writing to `cwd`), prunes any
-/// `refs/sych/*` refs broken by vanished alternates, pins intact commits under `refs/sych/` so pack
-/// negotiation advertises them, and returns commits still missing.
+/// `refs/sych/*` refs broken by vanished alternates or lending-clone `git gc`, pins intact commits
+/// under `refs/sych/` so pack negotiation advertises them, and returns commits still missing.
 #[expect(
     clippy::too_many_arguments,
     reason = "target identity plus mirror and commit list"
@@ -303,10 +329,15 @@ pub fn prepare_mirror_commits(
     ensure_bare_mirror(mirror, timeout)?;
     let local_objects = matching_local_objects(cwd, target_host, target_http_port, owner, repo);
     let pruned_alternate = sync_alternates(mirror, local_objects.as_deref())?;
+    let has_alternates = mirror
+        .join("objects")
+        .join("info")
+        .join("alternates")
+        .is_file();
 
     let git = Git::open(mirror)?;
-    if pruned_alternate {
-        prune_broken_sych_refs(&git)?;
+    if pruned_alternate || has_alternates {
+        prune_broken_sych_refs(mirror, &git)?;
     }
 
     let mut seen = Vec::with_capacity(commits.len());
@@ -317,7 +348,7 @@ pub fn prepare_mirror_commits(
         }
 
         seen.push(commit.to_owned());
-        if commit_graph_intact(&git, commit, local_objects.is_some())? {
+        if commit_graph_intact(&git, commit)? {
             git.stdout(["update-ref", &format!("refs/sych/{commit}"), commit])?;
         } else {
             let _ = git.output(["update-ref", "-d", &format!("refs/sych/{commit}")]);

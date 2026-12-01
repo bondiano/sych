@@ -228,6 +228,47 @@ fn verify_partial_clone_is_not_linked_as_alternate(
     );
 }
 
+fn verify_active_alternate_prunes_gc_sych_refs(
+    temp_clone: &Path,
+    shared_home: &Path,
+    mirror: &Path,
+    pr8_url: &str,
+    path_env: &str,
+) {
+    let vanished_packed = "3333333333333333333333333333333333333333";
+    let vanished_loose = "4444444444444444444444444444444444444444";
+    fs::write(
+        mirror.join("packed-refs"),
+        format!("{vanished_packed} refs/sych/{vanished_packed}\n"),
+    )
+    .expect("write packed-refs");
+    fs::write(
+        mirror.join("refs/sych").join(vanished_loose),
+        format!("{vanished_loose}\n"),
+    )
+    .expect("write loose ref");
+
+    let active_gc_run = run_sych(
+        temp_clone,
+        shared_home,
+        &["review", pr8_url, "--models", "fake", "--semantic", "off"],
+        path_env,
+        "error",
+        &[],
+    );
+    assert!(
+        active_gc_run.status.success(),
+        "review with active alternate after lending-clone gc failed: {}",
+        String::from_utf8_lossy(&active_gc_run.stderr)
+    );
+    assert!(!mirror.join("refs/sych").join(vanished_loose).exists());
+    assert!(
+        !fs::read_to_string(mirror.join("packed-refs"))
+            .unwrap_or_default()
+            .contains(vanished_packed)
+    );
+}
+
 fn verify_deleted_lending_clone_prunes_dangling_sych_refs(
     workspace: &Path,
     fixture: &RepoFixture,
@@ -278,7 +319,25 @@ fn verify_deleted_lending_clone_prunes_dangling_sych_refs(
         .join("acme__shop.git");
     assert!(mirror.join("objects/info/alternates").is_file());
 
-    // Delete the lending clone completely; `mirror` now has dangling `refs/sych/*` objects.
+    verify_active_alternate_prunes_gc_sych_refs(
+        &temp_clone,
+        &shared_home,
+        &mirror,
+        &pr8_url,
+        path_env,
+    );
+
+    // Pack existing `refs/sych/*` refs in `mirror` and add an unrelated broken loose ref, then
+    // delete the lending clone completely so `refs/sych/<base_sha>` is a packed ref with a missing
+    // tip object.
+    git_cmd(&mirror, &["pack-refs", "--all"]);
+    let unrelated_loose = "5555555555555555555555555555555555555555";
+    fs::create_dir_all(mirror.join("refs/sych")).expect("mkdir refs/sych");
+    fs::write(
+        mirror.join("refs/sych").join(unrelated_loose),
+        format!("{unrelated_loose}\n"),
+    )
+    .expect("write unrelated loose ref");
     fs::remove_dir_all(&temp_clone).expect("remove lending clone");
     let outside = workspace.join("outside");
     fs::create_dir_all(&outside).expect("mkdir outside");
@@ -302,6 +361,7 @@ fn verify_deleted_lending_clone_prunes_dangling_sych_refs(
         );
     }
     assert!(!mirror.join("objects/info/alternates").exists());
+    assert!(!mirror.join("refs/sych").join(unrelated_loose).exists());
 }
 
 fn verify_sych_ask_with_config_resolves_remote_mirror(

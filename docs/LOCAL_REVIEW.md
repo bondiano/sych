@@ -80,7 +80,7 @@ sych explain --run RUN_ID --obligation EFFECT-01 --format markdown
   - `https://github.com/OWNER/REPO/tree/BRANCH` compares `BRANCH` against the repository's default branch.
   - `https://github.com/OWNER/REPO/compare/A...B` (merge-base) and `.../compare/A..B` (two-dot) resolve the
     comparison commits on the provider.
-  - GitHub Enterprise hosts come from the URL (`https://HOST/OWNER/REPO/...` uses `https://HOST/api/v3`).
+  - GitHub Enterprise hosts come from the URL (`https://TENANT.ghe.com/...` uses `https://api.TENANT.ghe.com`; self-hosted `https://HOST/...` uses `https://HOST/api/v3`).
     `--change` stays the form for server connections. Combining a remote target with `--staged`, `--worktree`
     or `--repo` exits 2.
   - Credentials resolve in order: `GH_TOKEN` and `GITHUB_TOKEN` (for `github.com`, `*.ghe.com`, `github.localhost`, or when `GH_HOST` matches `HOST`; `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` when `GH_HOST` matches `HOST`), `gh auth token --hostname HOST`, then anonymous access for public repositories. The token is used read-only and never lands in a run, artifact or log.

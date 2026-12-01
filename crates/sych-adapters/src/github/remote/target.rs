@@ -169,6 +169,14 @@ struct ParsedOrigin {
     api_base: String,
 }
 
+fn uses_api_subdomain(host: &str) -> bool {
+    host == "github.com"
+        || host == "github.localhost"
+        || (host.ends_with(".ghe.com")
+            && host.len() > ".ghe.com".len()
+            && !host.starts_with("api."))
+}
+
 fn parse_origin(parsed: &Url) -> Result<ParsedOrigin, String> {
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err("target URL must not contain credentials".into());
@@ -192,7 +200,7 @@ fn parse_origin(parsed: &Url) -> Result<ParsedOrigin, String> {
         "http"
             if matches!(
                 host_raw.as_str(),
-                "127.0.0.1" | "[::1]" | "::1" | "localhost"
+                "127.0.0.1" | "[::1]" | "::1" | "localhost" | "github.localhost"
             ) => {}
         "http" => return Err("remote GitHub targets require https://".into()),
         _ => return Err("unsupported URL scheme for review target".into()),
@@ -208,8 +216,11 @@ fn parse_origin(parsed: &Url) -> Result<ParsedOrigin, String> {
         .and_then(|h| h.strip_suffix(']'))
         .unwrap_or(&host_raw)
         .to_owned();
-    let api_base = if parsed.scheme() == "https" && host == "github.com" && http_port.is_none() {
-        "https://api.github.com".to_owned()
+    let api_base = if uses_api_subdomain(&host) {
+        match http_port {
+            Some(p) => format!("{}://api.{host}:{p}", parsed.scheme()),
+            None => format!("{}://api.{host}", parsed.scheme()),
+        }
     } else {
         format!("{base_url}/api/v3")
     };
@@ -392,6 +403,18 @@ mod tests {
             .expect("remote");
         assert_eq!(pr_files.url, "https://github.com/bondiano/sych/pull/214");
         assert_eq!(pr_files.kind, GithubTargetKind::Pull { number: 214 });
+
+        let ghe_cloud = parse_github_target("https://acme.ghe.com/Acme/Shop/pull/9")
+            .expect("valid")
+            .expect("remote");
+        assert_eq!(ghe_cloud.host, "acme.ghe.com");
+        assert_eq!(ghe_cloud.api_base, "https://api.acme.ghe.com");
+
+        let gh_localhost = parse_github_target("http://github.localhost:3000/Acme/Shop/pull/9")
+            .expect("valid")
+            .expect("remote");
+        assert_eq!(gh_localhost.host, "github.localhost");
+        assert_eq!(gh_localhost.api_base, "http://api.github.localhost:3000");
 
         let ghe_tree =
             parse_github_target("https://ghe.corp.example/Acme/Shop/tree/feat/nested/branch")

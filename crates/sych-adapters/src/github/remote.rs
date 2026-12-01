@@ -66,8 +66,9 @@ fn canonical_host(raw: &str) -> Option<String> {
 fn is_default_github_host(norm_host: &str) -> bool {
     norm_host == "github.com"
         || norm_host == "github.localhost"
-        || (norm_host.ends_with(".ghe.com") && norm_host.len() > ".ghe.com".len())
-        || matches!(norm_host, "127.0.0.1" | "::1" | "localhost")
+        || (norm_host.ends_with(".ghe.com")
+            && norm_host.len() > ".ghe.com".len()
+            && !norm_host.starts_with("api."))
 }
 
 fn resolve_env_token_with(
@@ -165,7 +166,7 @@ fn gh_cli_token(host: &str) -> Option<Secret> {
 }
 
 /// Resolves a host-scoped GitHub credential: `GH_TOKEN` / `GITHUB_TOKEN` (for `github.com`,
-/// `*.ghe.com`, `github.localhost`, loopback, or matching `GH_HOST`), `GH_ENTERPRISE_TOKEN` /
+/// `*.ghe.com`, `github.localhost`, or matching `GH_HOST`), `GH_ENTERPRISE_TOKEN` /
 /// `GITHUB_ENTERPRISE_TOKEN` (only when `GH_HOST` matches `host`), `gh auth token --hostname
 /// <host>`, or `None` for anonymous public access.
 pub fn resolve_github_token(host: &str) -> Option<Secret> {
@@ -537,16 +538,21 @@ mod tests {
             "GitHub.COM",
             "acme.ghe.com",
             "github.localhost",
-            "127.0.0.1",
-            "[::1]",
-            "localhost",
         ] {
             let (src, tok) = resolve_env_token_with(host, &ambient).expect(host);
             assert_eq!((src, tok.expose()), ("GH_TOKEN", "ghp_ambient_github_com"));
         }
 
-        // Arbitrary or unconfigured GHE hosts receive NO ambient env token.
-        for host in ["attacker.example", "ghe.corp.example", "ghe.com"] {
+        // Arbitrary, unconfigured GHE, and plain loopback hosts receive NO ambient env token.
+        for host in [
+            "attacker.example",
+            "ghe.corp.example",
+            "ghe.com",
+            "api.acme.ghe.com",
+            "127.0.0.1",
+            "[::1]",
+            "localhost",
+        ] {
             assert!(
                 resolve_env_token_with(host, &ambient).is_none(),
                 "host {host} must not receive ambient tokens"

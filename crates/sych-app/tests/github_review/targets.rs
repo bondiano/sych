@@ -289,6 +289,18 @@ fn verify_credentials_and_shorthand(env: &MultiEnv<'_>) -> &'static str {
     let token_val = "ghp_FromGhTokenEnvPriority11111111111111";
     env.state.lock().expect("mock lock").expected_token = Some(token_val.into());
     let tree_url = format!("{}/acme/shop/tree/feat/nested/branch", env.server.base_url);
+    // Without matching `GH_HOST` or `gh auth token`, ambient `GH_TOKEN` is never sent over plain
+    // HTTP to `127.0.0.1` (server rejects anonymous request with 401 -> exit 4).
+    let unscoped_loopback = run_sych(
+        env.cwd,
+        env.home,
+        &["review", &tree_url, "--models", "fake", "--semantic", "off"],
+        env.path_env,
+        "error",
+        &[("GH_TOKEN", Some(token_val))],
+    );
+    assert_eq!(unscoped_loopback.status.code(), Some(4));
+
     let gh_priority_out = run_sych(
         env.cwd,
         env.home,
@@ -296,6 +308,7 @@ fn verify_credentials_and_shorthand(env: &MultiEnv<'_>) -> &'static str {
         env.path_env,
         "error",
         &[
+            ("GH_HOST", Some("127.0.0.1")),
             ("GH_TOKEN", Some(token_val)),
             (
                 "GITHUB_TOKEN",
@@ -365,7 +378,10 @@ fn verify_fallback_prune_and_flags(env: &MultiEnv<'_>, token_val: &str) {
         &["review", &pr7_url, "--models", "fake", "--semantic", "off"],
         env.path_env,
         "error",
-        &[("GITHUB_TOKEN", Some(token_val))],
+        &[
+            ("GH_HOST", Some("127.0.0.1")),
+            ("GITHUB_TOKEN", Some(token_val)),
+        ],
     );
     assert!(fallback_out.status.success());
 
