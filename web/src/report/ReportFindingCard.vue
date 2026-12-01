@@ -15,7 +15,7 @@ import {
   type AnyCodeLinks,
   type Lang,
 } from '@/modules/Runs'
-import { StatusBadge } from '@/modules/Ui'
+import { StatusBadge, statusLabel } from '@/modules/Ui'
 
 const props = defineProps<{
   finding: Schemas['ReportFinding']
@@ -35,23 +35,34 @@ const distinctRemediation = computed(() => {
   return rem && rem !== props.finding.suggested_action ? rem : undefined
 })
 const primaryPath = computed(() => props.finding.anchors[0]?.reference.path)
+const diffAnchors = computed(() =>
+  props.finding.anchors.flatMap((anchor) =>
+    anchor.diff ? [{ reference: anchor.reference, diff: anchor.diff }] : [],
+  ),
+)
+const pairedDiffs = computed(
+  () => diffAnchors.value.length > 0 && Boolean(props.finding.suggested_patch),
+)
+const severityClass = computed(() => {
+  switch (props.finding.severity) {
+    case 'CRITICAL':
+    case 'HIGH':
+      return 'text-destructive'
+    case 'MEDIUM':
+      return 'text-amber-700 dark:text-amber-300'
+    default:
+      return 'text-muted-foreground'
+  }
+})
 </script>
 
 <template>
-  <article :id="`finding-${finding.id}`" class="scroll-mt-6 space-y-4 p-5">
-    <header class="space-y-2">
-      <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-        <StatusBadge :value="finding.severity" />
-        <span class="text-muted-foreground">{{ categoryLabel(finding.category, language) }}</span>
-        <span v-if="finding.rule_id" class="font-mono text-xs text-muted-foreground">
-          {{ safeText(finding.rule_id) }}
-        </span>
-        <StatusBadge v-if="finding.lifecycle !== 'OPEN'" :value="finding.lifecycle" />
-      </div>
-      <h4 class="text-base font-medium text-balance">
-        <ProseText :text="finding.title" />
-      </h4>
-      <ul v-if="finding.anchors.length" class="space-y-0.5">
+  <article
+    :id="`finding-${finding.id}`"
+    class="finding-card scroll-mt-6 space-y-5 p-5 sm:p-6 print:px-0 print:py-3"
+  >
+    <header class="finding-head space-y-3">
+      <ul v-if="finding.anchors.length" class="finding-anchors space-y-0.5">
         <li
           v-for="a in finding.anchors"
           :key="`${a.reference.side}:${a.reference.path}:${a.reference.start_line}-${a.reference.end_line}`"
@@ -59,106 +70,240 @@ const primaryPath = computed(() => props.finding.anchors[0]?.reference.path)
           <CodePlace :code="a.reference" :links="links" />
         </li>
       </ul>
+      <div v-if="finding.anchors.length" class="finding-rule" aria-hidden="true"></div>
+
+      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <p class="report-kicker flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          <span :class="severityClass">{{ statusLabel(finding.severity) }}</span>
+          <span class="text-muted-foreground" aria-hidden="true">/</span>
+          <span class="text-foreground/80">{{ categoryLabel(finding.category, language) }}</span>
+          <template v-if="finding.rule_id">
+            <span class="text-muted-foreground" aria-hidden="true">/</span>
+            <span class="text-muted-foreground">{{ safeText(finding.rule_id) }}</span>
+          </template>
+        </p>
+        <StatusBadge v-if="finding.lifecycle !== 'OPEN'" :value="finding.lifecycle" />
+      </div>
+
+      <h4 class="finding-title text-balance"><ProseText :text="finding.title" /></h4>
     </header>
 
-    <div class="max-w-[72ch] space-y-4 text-sm leading-relaxed">
+    <div class="finding-body max-w-[72ch] space-y-4">
       <p class="whitespace-pre-line"><ProseText :text="explanationProse" /></p>
 
-      <pre
-        v-if="finding.picture"
-        class="overflow-x-auto rounded-md border bg-muted/50 p-3 font-mono text-xs leading-snug"
-        >{{ safeText(finding.picture) }}</pre>
+      <pre v-if="finding.picture" class="finding-picture">{{ safeText(finding.picture) }}</pre>
 
       <dl v-if="when || finding.consequence" class="grid gap-4 sm:grid-cols-2">
-        <div v-if="when">
-          <dt class="font-medium">{{ t.when }}</dt>
-          <dd class="text-muted-foreground"><ProseText :text="when" /></dd>
+        <div v-if="when" class="space-y-1">
+          <dt class="report-kicker text-muted-foreground">{{ t.when }}</dt>
+          <dd><ProseText :text="when" /></dd>
         </div>
-        <div v-if="finding.consequence">
-          <dt class="font-medium">{{ t.consequence }}</dt>
-          <dd class="text-muted-foreground"><ProseText :text="finding.consequence" /></dd>
+        <div v-if="finding.consequence" class="space-y-1">
+          <dt class="report-kicker text-muted-foreground">{{ t.consequence }}</dt>
+          <dd><ProseText :text="finding.consequence" /></dd>
         </div>
       </dl>
 
-      <section v-if="finding.also?.length">
-        <h5 class="font-medium">{{ t.alsoOnLines }}</h5>
-        <ul class="mt-1 space-y-1">
-          <li v-for="a in finding.also" :key="a.title">
+      <section v-if="finding.also?.length" class="space-y-2">
+        <h5 class="report-kicker text-muted-foreground">{{ t.alsoOnLines }}</h5>
+        <ul class="space-y-1.5">
+          <li
+            v-for="a in finding.also"
+            :key="a.title"
+            class="flex flex-wrap items-baseline gap-x-2 gap-y-1"
+          >
             <StatusBadge :value="a.severity" />
-            {{ categoryLabel(a.category, language) }}: <ProseText :text="a.title" />{{ ' '
-            }}<span v-if="a.consequence" class="text-muted-foreground"
-              >: <ProseText :text="a.consequence"
-            /></span>
+            <span class="text-xs text-muted-foreground">{{
+              categoryLabel(a.category, language)
+            }}</span>
+            <span><ProseText :text="a.title" /></span>
+            <span v-if="a.consequence" class="text-muted-foreground">
+              — <ProseText :text="a.consequence" />
+            </span>
           </li>
         </ul>
       </section>
 
-      <p v-if="finding.suggested_action">
-        <span class="font-medium">{{ t.suggested }}</span>{{ ' '
-        }}<ProseText :text="finding.suggested_action" />
+      <p v-if="finding.suggested_action" class="finding-line">
+        <span class="report-kicker text-muted-foreground">{{ t.suggested }}</span>
+        <ProseText :text="finding.suggested_action" />
       </p>
-      <p v-if="distinctRemediation">
-        <span class="font-medium">{{ t.remediation }}</span>{{ ' '
-        }}<ProseText :text="distinctRemediation" />
+      <p v-if="distinctRemediation" class="finding-line">
+        <span class="report-kicker text-muted-foreground">{{ t.remediation }}</span>
+        <ProseText :text="distinctRemediation" />
       </p>
-      <p v-if="finding.validation_expectation">
-        <span class="font-medium">{{ t.toCheck }}</span>{{ ' '
-        }}<ProseText :text="finding.validation_expectation" />
+      <p v-if="finding.validation_expectation" class="finding-line">
+        <span class="report-kicker text-muted-foreground">{{ t.toCheck }}</span>
+        <ProseText :text="finding.validation_expectation" />
       </p>
     </div>
 
-    <div
-      v-for="(anchor, idx) in finding.anchors"
-      :key="`code-${idx}-${anchor.reference.path}-${anchor.reference.start_line}`"
+    <div v-if="finding.anchors.length" class="space-y-4">
+      <div
+        v-for="(anchor, idx) in finding.anchors"
+        :key="`code-${idx}-${anchor.reference.path}-${anchor.reference.start_line}`"
+      >
+        <CodeExcerpt
+          :reference="anchor.reference"
+          :excerpt="anchor.excerpt"
+          :links="links"
+          :language="language"
+        />
+      </div>
+    </div>
+
+    <section
+      v-if="diffAnchors.length || finding.suggested_patch || finding.fix_note"
       class="space-y-3"
     >
-      <CodeExcerpt
-        :reference="anchor.reference"
-        :excerpt="anchor.excerpt"
-        :links="links"
-        :language="language"
-      />
-      <DiffView
-        v-if="anchor.diff"
-        :diff="anchor.diff"
-        :path="anchor.reference.path"
-        :title="t.changeDiff"
-        :language="language"
-      />
-    </div>
-
-    <div v-if="finding.suggested_patch || finding.fix_note" class="space-y-2">
-      <DiffView
-        v-if="finding.suggested_patch"
-        :diff="finding.suggested_patch"
-        :path="primaryPath"
-        :title="t.suggestedFix"
-        :language="language"
-      />
-      <p v-if="finding.fix_note" class="text-xs text-muted-foreground">
+      <div
+        v-if="diffAnchors.length || finding.suggested_patch"
+        class="finding-compare grid gap-4"
+        :class="pairedDiffs ? 'finding-compare--paired lg:grid-cols-2' : undefined"
+      >
+        <div v-if="diffAnchors.length" class="min-w-0 space-y-3">
+          <DiffView
+            v-for="(anchor, idx) in diffAnchors"
+            :key="`diff-${idx}-${anchor.reference.path}-${anchor.reference.start_line}`"
+            :diff="anchor.diff"
+            :path="anchor.reference.path"
+            :title="t.changeDiff"
+            :language="language"
+          />
+        </div>
+        <div v-if="finding.suggested_patch" class="min-w-0">
+          <DiffView
+            :diff="finding.suggested_patch"
+            :path="primaryPath"
+            :title="t.suggestedFix"
+            :language="language"
+          />
+        </div>
+      </div>
+      <p v-if="finding.fix_note" class="text-xs leading-relaxed text-muted-foreground">
         <ProseText :text="finding.fix_note" />
       </p>
-    </div>
+    </section>
 
-    <ul v-if="finding.limitations?.length" class="max-w-[72ch] space-y-1 text-sm">
+    <ul v-if="finding.limitations?.length" class="finding-limits max-w-[72ch] space-y-1.5">
       <li v-for="l in finding.limitations" :key="l" class="text-muted-foreground">
-        <span class="font-medium text-foreground">{{ t.limitation }}</span>{{ ' '
-        }}<ProseText :text="l" />
+        <span class="report-kicker text-foreground/80">{{ t.limitation }}</span>
+        <ProseText :text="l" />
       </li>
     </ul>
 
-    <footer class="flex flex-wrap items-start gap-3 pt-1 text-sm print:hidden">
-      <CopyPrompt
-        :text="agentPrompt([finding], language)"
-        :label="t.copyPromptOne"
-        :language="language"
-      />
-      <CopyPrompt
-        v-if="finding.suggested_patch"
-        :text="finding.suggested_patch"
-        :label="t.copyPatchOne"
-        :language="language"
-      />
+    <footer class="finding-actions flex flex-wrap items-start gap-2 pt-1 print:hidden">
+      <div class="finding-action finding-action--primary">
+        <CopyPrompt
+          :text="agentPrompt([finding], language)"
+          :label="t.copyPromptOne"
+          :language="language"
+        />
+      </div>
+      <div v-if="finding.suggested_patch" class="finding-action">
+        <CopyPrompt :text="finding.suggested_patch" :label="t.copyPatchOne" :language="language" />
+      </div>
     </footer>
   </article>
 </template>
+
+<style scoped>
+.finding-anchors :deep(a),
+.finding-anchors :deep(span) {
+  font-size: 0.8125rem;
+}
+
+.finding-rule {
+  border-block-start: 1px solid var(--border);
+}
+
+.finding-title {
+  font-family: var(--report-display);
+  font-size: clamp(1.7rem, 2.5vw, 2.25rem);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.finding-body {
+  font-size: 0.95rem;
+  line-height: 1.65;
+}
+
+.finding-picture {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  background: color-mix(in oklab, var(--muted) 55%, var(--card));
+  padding: 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.finding-line .report-kicker {
+  margin-inline-end: 0.25rem;
+}
+
+.finding-limits {
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.finding-limits .report-kicker {
+  margin-inline-end: 0.25rem;
+}
+
+.finding-action--primary :deep(button) {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+}
+
+.finding-action--primary :deep(button:hover) {
+  background: color-mix(in oklab, var(--foreground) 85%, var(--background));
+}
+
+/* A paired diff stays unified: two diffs already share the row, so each one cannot split again. */
+@media (min-width: 64rem) {
+  .finding-compare--paired :deep(.lg\:block) {
+    display: none;
+  }
+
+  .finding-compare--paired :deep(.lg\:hidden) {
+    display: block;
+  }
+}
+
+@media (min-width: 40rem) {
+  .finding-body,
+  .finding-limits {
+    font-size: 1rem;
+  }
+}
+
+@media print {
+  .finding-card {
+    break-inside: auto;
+  }
+
+  .finding-title {
+    font-size: 14pt;
+  }
+
+  .finding-body,
+  .finding-limits {
+    font-size: 10pt;
+  }
+
+  .finding-card :deep(.overflow-x-auto),
+  .finding-picture {
+    overflow: visible;
+  }
+
+  .finding-card :deep(td.whitespace-pre),
+  .finding-card :deep(pre) {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+</style>

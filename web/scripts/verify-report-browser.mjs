@@ -315,7 +315,10 @@ try {
 
   // 2. Verify committed docs/examples/local-review/report.html via file:// when present
   if (fs.existsSync(exampleReportPath)) {
-    const context = await browser.newContext()
+    const context = await browser.newContext({
+      offline: true,
+      viewport: { width: 1280, height: 900 },
+    })
     const page = await context.newPage()
     const externalRequests = []
     const pageErrors = []
@@ -333,6 +336,29 @@ try {
     const text = await page.evaluate(() => document.body.textContent ?? '')
     assert(text.includes('EFFECT-01'), 'example report must render EFFECT-01 finding')
     assert(text.includes('backend/orders/store.go'), 'example report must render file path')
+    const priority = page.locator('.priority-link').first()
+    const target = await priority.getAttribute('href')
+    const fileSearch = page.getByRole('searchbox')
+    await fileSearch.fill('no-such-file')
+    assert.equal(await page.locator(target).count(), 0, 'the file filter must hide the finding')
+    await priority.click()
+    await page.locator(target).waitFor({ state: 'visible' })
+    assert.equal(await fileSearch.inputValue(), '', 'following a priority must reveal its finding')
+
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 850 })
+      assert(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        `report overflows the ${width}px viewport`,
+      )
+    }
+    await page.emulateMedia({ colorScheme: 'dark' })
+    const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    assert.equal(await background(), 'rgb(11, 16, 22)', 'dark report uses Night')
+    await page.emulateMedia({ media: 'print' })
+    assert.equal(await background(), 'rgb(255, 255, 255)', 'paper stays white in dark mode')
+    assert.equal(await priority.isVisible(), true, 'print keeps priority findings')
+    assert.equal(await fileSearch.isVisible(), false, 'print omits interactive filters')
     assert.deepEqual(pageErrors, [], `example report page errors: ${pageErrors.join('; ')}`)
     assert.deepEqual(
       externalRequests,
