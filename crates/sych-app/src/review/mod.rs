@@ -8,7 +8,7 @@ use anyhow::Context;
 
 use sych_adapters::git::{LocalHead, LocalSnapshot};
 use sych_adapters::{execution, syntax};
-use sych_core::analysis::intent::clean_intent;
+use sych_core::analysis::intent::{clean_intent, strip_intent_controls};
 use sych_core::broker::Limits;
 use sych_core::config::{
     EffectiveConfig, PolicyFiles, PolicyInput, ReviewProfile, RuleException, ServerConfig,
@@ -478,7 +478,10 @@ fn execute(
         .redaction
         .redactor()
         .map_err(Failure::invalid)?;
-    let resolved_intent = intent(args, &snap)?;
+    let resolved_intent = intent(args, &snap)?.map(|raw| {
+        let stripped = strip_intent_controls(&raw);
+        redactor.redact(&stripped).into_owned()
+    });
     let target_meta = args.target.as_ref().map(|t| {
         let mut clean = t.clone();
         clean.intent = resolved_intent

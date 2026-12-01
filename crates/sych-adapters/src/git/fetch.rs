@@ -22,10 +22,12 @@ fn is_loopback_http(url: &str) -> bool {
         return false;
     };
     parsed.scheme() == "http"
-        && matches!(
-            parsed.host_str(),
-            Some("127.0.0.1" | "[::1]" | "::1" | "localhost")
-        )
+        && parsed.host_str().is_some_and(|h| {
+            matches!(
+                h.to_ascii_lowercase().as_str(),
+                "127.0.0.1" | "[::1]" | "::1" | "localhost" | "github.localhost"
+            )
+        })
 }
 
 pub(super) fn is_full_commit_oid(oid: &str) -> bool {
@@ -230,5 +232,11 @@ mod tests {
                 .expect("key"),
             "http.https://ghe.corp.example:8443/.extraHeader"
         );
+        assert!(is_loopback_http(
+            "http://github.localhost:3000/acme/shop.git"
+        ));
+        assert!(is_loopback_http("http://GitHub.Localhost/acme/shop.git"));
+        assert!(!is_loopback_http("https://github.localhost/acme/shop.git"));
+        assert!(!is_loopback_http("http://ghe.corp.example/acme/shop.git"));
     }
 }

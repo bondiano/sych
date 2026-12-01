@@ -75,6 +75,23 @@ fn populate_multi_target_state(state: &SharedState, fixture: &RepoFixture) {
             "commits": [{ "sha": fixture.head_sha }]
         }),
     );
+    for fork_spec in [
+        format!("main...{}", fixture.second_head_sha),
+        format!(
+            "acme:{}...acme:{}",
+            fixture.base_sha, fixture.second_head_sha
+        ),
+    ] {
+        s.compares.insert(
+            fork_spec,
+            json!({
+                "status": "ahead",
+                "base_commit": { "sha": fixture.base_sha },
+                "merge_base_commit": { "sha": fixture.base_sha },
+                "commits": [{ "sha": fixture.second_head_sha }]
+            }),
+        );
+    }
 }
 
 struct MultiEnv<'a> {
@@ -89,34 +106,57 @@ struct MultiEnv<'a> {
 }
 
 fn verify_fork_pr(env: &MultiEnv<'_>) {
-    let fork_url = format!("{}/acme/shop/pull/9", env.server.base_url);
-    let fork_out = run_sych(
-        env.cwd,
-        env.home,
-        &[
-            "review",
-            &fork_url,
-            "--config",
-            env.cfg_str,
-            "--models",
-            "fake",
-            "--semantic",
-            "off",
-        ],
-        env.path_env,
-        "error",
-        &[],
-    );
-    assert!(fork_out.status.success());
-    let fork_json: Value = serde_json::from_slice(&fork_out.stdout).expect("fork json");
-    assert_eq!(fork_json["review_result"]["target"]["fork"], true);
-    let questions = fork_json["review_result"]["unresolved_questions"]
-        .as_array()
-        .expect("questions");
-    assert!(questions.iter().any(|q| {
-        let s = q.as_str().unwrap_or_default();
-        s.contains("EXECUTION_REFUSED") && s.contains("fork")
-    }));
+    // PR #9 AND `/compare/` URLs targeting unverified fork-network commit SHAs (bare or `{owner}:{sha}`)
+    // must all set `fork = true` and refuse targeted execution profiles.
+    for fork_url in [
+        format!("{}/acme/shop/pull/9", env.server.base_url),
+        format!(
+            "{}/acme/shop/compare/main...{}",
+            env.server.base_url, env.fixture.second_head_sha
+        ),
+        format!(
+            "{}/acme/shop/compare/acme:{}...acme:{}",
+            env.server.base_url, env.fixture.base_sha, env.fixture.second_head_sha
+        ),
+    ] {
+        let fork_out = run_sych(
+            env.cwd,
+            env.home,
+            &[
+                "review",
+                &fork_url,
+                "--config",
+                env.cfg_str,
+                "--models",
+                "fake",
+                "--semantic",
+                "off",
+            ],
+            env.path_env,
+            "error",
+            &[],
+        );
+        assert!(
+            fork_out.status.success(),
+            "fork review failed for {fork_url}: {}",
+            String::from_utf8_lossy(&fork_out.stderr)
+        );
+        let fork_json: Value = serde_json::from_slice(&fork_out.stdout).expect("fork json");
+        assert_eq!(
+            fork_json["review_result"]["target"]["fork"], true,
+            "expected fork=true for {fork_url}"
+        );
+        let questions = fork_json["review_result"]["unresolved_questions"]
+            .as_array()
+            .expect("questions");
+        assert!(
+            questions.iter().any(|q| {
+                let s = q.as_str().unwrap_or_default();
+                s.contains("EXECUTION_REFUSED") && s.contains("fork")
+            }),
+            "expected EXECUTION_REFUSED for {fork_url}: {questions:?}"
+        );
+    }
 }
 
 fn verify_closed_and_merged_prs(env: &MultiEnv<'_>) {
@@ -282,6 +322,7 @@ fn verify_tty_and_tree_compare_targets(env: &MultiEnv<'_>) {
             cmp_json["snapshot"]["diff_base"],
             format!("sha1:{expected_diff_base}")
         );
+        assert_ne!(cmp_json["review_result"]["target"]["fork"], json!(true));
     }
 }
 

@@ -191,6 +191,32 @@ async fn api_compare(
     }
 }
 
+async fn api_branches_where_head(
+    State(state): State<SharedState>,
+    AxumPath((owner, repo, sha)): AxumPath<(String, String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let mut s = state.lock().expect("mock lock");
+    s.rest_requests.push(format!(
+        "GET /repos/{owner}/{repo}/commits/{sha}/branches-where-head"
+    ));
+    if !check_bearer(&headers, s.expected_token.as_deref()) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "message": "Bad credentials" })),
+        )
+            .into_response();
+    }
+
+    let matches: Vec<Value> = s
+        .branches
+        .iter()
+        .filter(|(_, b_sha)| b_sha.eq_ignore_ascii_case(&sha))
+        .map(|(name, b_sha)| json!({ "name": name, "commit": { "sha": b_sha } }))
+        .collect();
+    Json(matches).into_response()
+}
+
 fn parse_cgi_response(raw: &[u8]) -> Response {
     let (header_bytes, body) = raw
         .windows(4)
@@ -521,6 +547,10 @@ pub fn spawn_mock_server(state: &SharedState) -> MockServer {
                 .route(
                     "/api/v3/repos/{owner}/{repo}/branches/{branch}",
                     get(api_branch),
+                )
+                .route(
+                    "/api/v3/repos/{owner}/{repo}/commits/{sha}/branches-where-head",
+                    get(api_branches_where_head),
                 )
                 .route(
                     "/api/v3/repos/{owner}/{repo}/compare/{spec}",

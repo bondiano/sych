@@ -143,7 +143,12 @@ fn verify_no_secret_leaks_anywhere(
     out_dir: &Path,
 ) {
     let basic_encoded = base64_encode(format!("x-access-token:{CANARY_TOKEN}").as_bytes());
-    let secrets = [CANARY_TOKEN, basic_encoded.as_str(), INLINE_BODY_SECRET];
+    let secrets = [
+        CANARY_TOKEN,
+        basic_encoded.as_str(),
+        INLINE_BODY_SECRET,
+        "ghp_BoundaryCut",
+    ];
     assert_no_secret_bytes("review stdout", &review_out.stdout, &secrets);
     assert_no_secret_bytes(
         "review stderr (SYCH_LOG=debug)",
@@ -185,6 +190,11 @@ fn gh_cli_pr_review_stores_redacted_intent_links_blobs_and_leaks_no_token_under_
         default_branch: "main".into(),
         ..MockState::default()
     }));
+    let body_prefix = format!(
+        "Ensure Save publishes order-created atomically.\nToken sample: {INLINE_BODY_SECRET}\n"
+    );
+    let pad = "p".repeat(7853);
+    let pr_body = format!("{body_prefix}{pad} ghp_BoundaryCutSecret214ABCDEF9876543210");
     state.lock().expect("mock lock").pulls.insert(
         7,
         json!({
@@ -193,7 +203,7 @@ fn gh_cli_pr_review_stores_redacted_intent_links_blobs_and_leaks_no_token_under_
             "merged": false,
             "draft": false,
             "title": "Fix order event\u{202e} publishing",
-            "body": format!("Ensure Save publishes order-created atomically.\nToken sample: {INLINE_BODY_SECRET}"),
+            "body": pr_body,
             "head": { "sha": fixture.head_sha, "ref": "feat/nested/branch", "repo": { "full_name": "acme/shop" } },
             "base": { "sha": fixture.base_sha, "ref": "main", "repo": { "full_name": "acme/shop" } }
         }),

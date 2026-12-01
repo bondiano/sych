@@ -83,7 +83,7 @@ sych explain --run RUN_ID --obligation EFFECT-01 --format markdown
   - GitHub Enterprise hosts come from the URL (`https://TENANT.ghe.com/...` uses `https://api.TENANT.ghe.com`; self-hosted `https://HOST/...` uses `https://HOST/api/v3`).
     `--change` stays the form for server connections. Combining a remote target with `--staged`, `--worktree`
     or `--repo` exits 2.
-  - Credentials resolve in order: `GH_TOKEN` and `GITHUB_TOKEN` (for `github.com`, `*.ghe.com`, `github.localhost`, or when `GH_HOST` matches `HOST`; `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` when `GH_HOST` matches `HOST`), `gh auth token --hostname HOST`, then anonymous access for public repositories. The token is used read-only and never lands in a run, artifact or log.
+  - Credentials resolve in order: `GH_TOKEN` and `GITHUB_TOKEN` (for `github.com`, `*.ghe.com`, or when `GH_HOST` matches `HOST`; `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` when `GH_HOST` matches `HOST`), `gh auth token --hostname HOST`, then anonymous access for public repositories. The token is used read-only and never lands in a run, artifact or log.
   - Exact commit IDs are fetched into `<data>/mirrors/<host>/<owner>__<repo>.git` (`sych cache prune` manages
     retention). When the current directory is a local clone of the same repository, its objects are reused
     through `objects/info/alternates`; the clone's refs, index and work tree are never written.
