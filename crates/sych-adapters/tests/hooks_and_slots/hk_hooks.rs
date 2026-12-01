@@ -15,7 +15,10 @@ use crate::support::{
 fn committed_hk_and_mise_configs_validate_check_mode_and_pre_push_plan() {
     let root = repo_root();
     let mise_toml = fs::read_to_string(root.join("mise.toml")).expect("read mise.toml");
-    assert!(mise_toml.contains("hk = "), "mise.toml must pin hk");
+    assert!(
+        mise_toml.contains("hk") && mise_toml.contains("2.14.0"),
+        "mise.toml must pin hk"
+    );
 
     let hk_pkl = fs::read_to_string(root.join("hk.pkl")).expect("read hk.pkl");
     for required_step in [

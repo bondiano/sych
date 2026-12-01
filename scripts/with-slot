@@ -412,10 +412,18 @@ export SYCH_SLOT_INDEX="$acquired_slot"
 
 umask "$orig_umask"
 set -m
-if ((held_flock == 1)); then
-    "$@" <&0 9>&- &
+if [[ -t 0 ]]; then
+    if ((held_flock == 1)); then
+        "$@" </dev/null 9>&- &
+    else
+        "$@" </dev/null &
+    fi
 else
-    "$@" <&0 &
+    if ((held_flock == 1)); then
+        "$@" <&0 9>&- &
+    else
+        "$@" <&0 &
+    fi
 fi
 child_pid="$!"
 set +m
