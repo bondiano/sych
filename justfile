@@ -25,8 +25,9 @@ _lint:
     cargo deny check licenses bans sources
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
     cargo run --locked -q -p sych-style -- crates
-    cargo run --locked -q -p sych-app --bin sych -- schema check --dialect postgres --sql 'migrations/postgres/*.sql'
-    cargo run --locked -q -p sych-app --bin sych -- schema check --dialect sqlite --sql 'migrations/sqlite/*.sql'
+    cargo run --locked -q -p sych-app --bin sych -- config validate --repo .
+    cargo run --locked -q -p sych-app --bin sych -- schema check --dialect postgres --config schema-lint.yaml --sql 'migrations/postgres/*.sql'
+    cargo run --locked -q -p sych-app --bin sych -- schema check --dialect sqlite --config schema-lint.yaml --sql 'migrations/sqlite/*.sql'
     hk validate
     jactionlint .github/workflows/*.yml .github/dependabot.yml
     shellcheck scripts/*

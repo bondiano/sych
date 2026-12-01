@@ -11,7 +11,7 @@ use super::{
     CONTRACTS_DIR, ConfigError, DeploymentFile, Effect, EffectsFile, Mode, POLICY_DIR, Problems,
     REPO_CONFIG_FILE, RepoConfig, Rule, RuleKind, RulesFile, ServerConfig, parse_yaml,
 };
-use crate::db_schema::{DbSchemaConfig, ServerSchemaLint};
+use crate::db_schema::{DEFAULT_SCHEMA_LINT_FILE, DbSchemaConfig, ServerSchemaLint};
 use crate::{
     PolicySnapshot, PolicySnapshotId, PolicySource, RepoPath, SchemaVersion, Sha256Digest,
     Timestamp, canonical_sha256, redact, sha256,
@@ -97,15 +97,21 @@ impl RepositoryPolicy {
         config.validate(server, &mut p);
         errors.append(&mut p.errors);
 
-        let mut known = vec![
+        let default_schema_file: RepoPath = DEFAULT_SCHEMA_LINT_FILE
+            .parse()
+            .expect("static path is valid");
+        let schema_file = config
+            .policy
+            .schema_lint_file
+            .as_ref()
+            .unwrap_or(&default_schema_file);
+        let known = [
             &config_path,
             &config.policy.rules_file,
             &config.policy.effects_file,
             &config.policy.deployment_file,
+            schema_file,
         ];
-        if let Some(schema_file) = &config.policy.schema_lint_file {
-            known.push(schema_file);
-        }
 
         let contracts: BTreeMap<RepoPath, Sha256Digest> = files
             .files
@@ -134,7 +140,7 @@ impl RepositoryPolicy {
         let rules = parse_file::<RulesFile>(files, &config.policy.rules_file);
         let effects = parse_file::<EffectsFile>(files, &config.policy.effects_file);
         let deployment = parse_file::<DeploymentFile>(files, &config.policy.deployment_file);
-        let schema_lint = parse_schema_lint(files, config.policy.schema_lint_file.as_ref());
+        let schema_lint = parse_schema_lint(files, schema_file);
         let (rules, effects, deployment, schema_lint) =
             match (rules, effects, deployment, schema_lint) {
                 (Ok(rules), Ok(effects), Ok(deployment), Ok(schema_lint)) => {
@@ -179,11 +185,8 @@ impl RepositoryPolicy {
 
 fn parse_schema_lint(
     files: &PolicyFiles,
-    path: Option<&RepoPath>,
+    path: &RepoPath,
 ) -> Result<Option<DbSchemaConfig>, Vec<ConfigError>> {
-    let Some(path) = path else {
-        return Ok(None);
-    };
     let Some(bytes) = files.files.get(path) else {
         return Ok(None);
     };

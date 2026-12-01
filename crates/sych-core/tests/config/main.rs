@@ -7,6 +7,7 @@ use sych_core::config::{
     ConfigError, EffectiveConfig, PolicyChange, PolicyFiles, PolicyInput, RepositoryPolicy,
     ServerConfig, ServerInput, policy_diff,
 };
+use sych_core::db_schema::ModelExtractorKind;
 use sych_core::{GitHashAlgorithm, GitObjectId, PolicySource, RepoPath, ReviewLanguage, Timestamp};
 
 mod models;
@@ -285,6 +286,26 @@ fn unknown_files_missing_contracts_and_symlinks_are_errors() {
     assert!(
         at(".sych/effects.yaml", "effects[0].contract_refs[0]"),
         "{errors:?}"
+    );
+}
+
+#[test]
+fn default_schema_lint_file_is_accepted_without_repo_config_override() {
+    let files = with(
+        PolicyFiles::default(),
+        ".sych/schema-lint.yaml",
+        "models:\n  extractors: [none]\n",
+    );
+    let parsed = effective(&files);
+    assert_eq!(
+        parsed
+            .repository
+            .schema_lint
+            .as_ref()
+            .expect("schema lint loaded")
+            .models
+            .extractors,
+        vec![ModelExtractorKind::None]
     );
 }
 
