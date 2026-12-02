@@ -62,6 +62,7 @@ pub struct SourceSnapshot {
     pub comparison: ComparisonMode,
     pub source_manifest_hash: Sha256Digest,
     pub diff_manifest_hash: Sha256Digest,
+    #[schemars(with = "crate::primitives::TimestampSchema")]
     pub created_at: Timestamp,
 }
 

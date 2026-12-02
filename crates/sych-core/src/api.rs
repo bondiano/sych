@@ -149,6 +149,7 @@ pub struct WaiverTerms {
     pub paths: Vec<String>,
     pub reason: String,
     pub owner: String,
+    #[schemars(with = "Option<crate::primitives::TimestampSchema>")]
     pub expires_at: Option<Timestamp>,
     pub until: Option<String>,
 }
@@ -219,6 +220,7 @@ pub struct WaiverRequest {
     pub paths: Vec<String>,
     pub reason: String,
     pub owner: String,
+    #[schemars(with = "Option<crate::primitives::TimestampSchema>")]
     pub expires_at: Option<Timestamp>,
     pub until: Option<String>,
 }

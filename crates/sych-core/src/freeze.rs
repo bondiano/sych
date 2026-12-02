@@ -41,6 +41,7 @@ pub struct ExternalInputManifest {
     pub policy_snapshot_id: PolicySnapshotId,
     /// Sorted by evidence id.
     pub inputs: Vec<ExternalInput>,
+    #[schemars(with = "crate::primitives::TimestampSchema")]
     pub frozen_at: Timestamp,
 }
 
@@ -72,6 +73,7 @@ pub struct EvidenceManifest {
     pub external_input_manifest_id: Sha256Digest,
     /// Sorted by evidence id.
     pub evidence: Vec<EvidenceRecord>,
+    #[schemars(with = "crate::primitives::TimestampSchema")]
     pub frozen_at: Timestamp,
 }
 

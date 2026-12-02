@@ -176,6 +176,7 @@ pub struct ReviewResult {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blocked_by: Vec<FindingId>,
     pub usage_summary: UsageSummary,
+    #[schemars(with = "crate::primitives::TimestampSchema")]
     pub created_at: Timestamp,
     pub provenance: Provenance,
     /// The language of the result's prose and of its publication.

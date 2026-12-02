@@ -57,6 +57,7 @@ pub struct Exchange {
     pub actor: String,
     pub kind: QuestionKind,
     pub question: String,
+    #[schemars(with = "crate::primitives::TimestampSchema")]
     pub at: Timestamp,
     pub reply: Reply,
 }

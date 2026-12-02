@@ -165,7 +165,7 @@ pub struct Latency {
 
 /// The UTC month's `spent` so far at `at`, extended over its remaining days.
 pub fn month_forecast(spent: i64, at: Timestamp) -> i64 {
-    let date = at.to_zoned(TimeZone::UTC).date();
+    let date = at.to_zoned_datetime(TimeZone::UTC).date();
     spent.saturating_mul(i64::from(date.days_in_month())) / i64::from(date.day().max(1))
 }
 
