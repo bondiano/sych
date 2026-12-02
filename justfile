@@ -30,7 +30,7 @@ _lint:
     cargo run --locked -q -p sych-app --bin sych -- schema check --dialect sqlite --config schema-lint.yaml --sql 'migrations/sqlite/*.sql'
     hk validate
     jactionlint .github/workflows/*.yml .github/dependabot.yml
-    shellcheck scripts/*
+    shellcheck scripts/* site/public/install.sh
     hadolint --failure-threshold warning Dockerfile
     typos
     agnix --strict .

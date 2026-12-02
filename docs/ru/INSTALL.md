@@ -30,14 +30,14 @@ Install Sych from the main branch of https://github.com/bondiano/sych and run a 
 Этот вариант делает платные вызовы через [OpenRouter](https://openrouter.ai/) в пределах бюджетов из `sych.yaml`.
 
 ```text
-Set up Sych 0.2.0 for real model reviews through OpenRouter. The `sych` CLI must be installed;
-if `sych --version` does not print `sych 0.2.0`, install it first as described in
+Set up Sych 0.3.0 for real model reviews through OpenRouter. The `sych` CLI must be installed;
+if `sych --version` does not print `sych 0.3.0`, install it first as described in
 https://bondiano.github.io/sych/ru/install/.
 
 1. Create the personal config outside the repository:
      mkdir -p ~/.config/sych/config && cd ~/.config/sych
      sych config init --personal
-     curl -fsSL -o config/prices.json https://raw.githubusercontent.com/bondiano/sych/v0.2.0/examples/personal/config/prices.json
+     curl -fsSL -o config/prices.json https://raw.githubusercontent.com/bondiano/sych/v0.3.0/examples/personal/config/prices.json
    `config init` does not write the price catalog, and metered profiles refuse to run without it.
 2. The config names its secrets by environment variable. Add these to my shell profile:
      export SYCH_DATABASE_URL=sqlite:.sych-data/sych.db   # relative to sych.yaml
@@ -74,17 +74,17 @@ Do not run a review now. Add the section and show me the diff.
 ### 4. Свой сервер GitHub App
 
 ```text
-Help me self-host the Sych 0.2.0 GitHub App for my repositories, following
-https://bondiano.github.io/sych/ru/server/ step by step. Use the image ghcr.io/bondiano/sych:0.2.0.
+Help me self-host the Sych 0.3.0 GitHub App for my repositories, following
+https://bondiano.github.io/sych/ru/server/ step by step. Use the image ghcr.io/bondiano/sych:0.3.0.
 It runs `sych serve --config /etc/sych/sych.yaml` as uid 10001.
 
 1. Walk me through creating a GitHub App with the permissions and webhook events the server page
    lists. I click through GitHub myself; you tell me what to set.
 2. Write the server sych.yaml from
-   https://github.com/bondiano/sych/blob/v0.2.0/docs/examples/server/sych.yaml: my app id,
+   https://github.com/bondiano/sych/blob/v0.3.0/docs/examples/server/sych.yaml: my app id,
    repositories and bot login, and absolute storage paths on a mounted volume. Add the
    `openrouter` provider, the `cheap_api` profile and `price_catalog_file` from
-   https://github.com/bondiano/sych/blob/v0.2.0/examples/personal/sych.yaml, with the price
+   https://github.com/bondiano/sych/blob/v0.3.0/examples/personal/sych.yaml, with the price
    catalog next to it. Start the container with
    `serve --config /etc/sych/sych.yaml --models cheap_api`.
 3. Secrets come only from environment variables: SYCH_GITHUB_APP_KEY_FILE (the path of the App's
@@ -115,10 +115,21 @@ It runs `sych serve --config /etc/sych/sych.yaml` as uid 10001.
 
 ## Ручная установка
 
-Готовые бинарные сборки выпускаются для Linux x86_64 и aarch64 (glibc 2.35+) и для macOS на Apple silicon:
+Установите проверенный бинарник для Linux (`x86_64` и `aarch64`, glibc 2.35+) или macOS на Apple silicon
+скриптом установки либо через Homebrew:
 
 ```sh
-version=0.2.0
+curl -fsSL https://bondiano.github.io/sych/install.sh | sh
+```
+
+```sh
+brew install bondiano/tap/sych
+```
+
+Либо скачайте и проверьте архив релиза вручную:
+
+```sh
+version=0.3.0
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
   Linux-aarch64) target=aarch64-unknown-linux-gnu ;;
@@ -139,19 +150,17 @@ sych --version
 cargo install --git https://github.com/bondiano/sych --branch main --locked sych-app
 ```
 
-Серверный образ: `ghcr.io/bondiano/sych:0.2.0`.
+Серверный образ: `ghcr.io/bondiano/sych:0.3.0`.
 
 Во время работы Sych требует `git` (2.40 или новее для разметки сгенерированных файлов через `.gitattributes`). Языковые
 серверы и линтеры скачиваются по закреплённым версиям в `~/.cache/sych/tools` и никогда не берутся из `PATH`; для
 семантических фактов по Rust также нужен системный `cargo`. Флаг `--semantic off` отключает все эти инструменты.
 
-При сборке из исходников запустите в репозитории:
+Запустите в репозитории:
 
 ```sh
 sych review
 ```
-
-Для архива версии 0.2.0 сначала выполните `sych db migrate`, а в `sych review` передайте `--base REF --models fake`.
 
 Вывод, форматы и коды возврата описаны в разделе [Локальное ревью](LOCAL_REVIEW.md). Настройка `sych.yaml` и политика
 репозитория в `.sych/` разобраны в разделе [Конфигурация](CONFIG.md), провайдеры, профили и бюджеты описаны в разделе

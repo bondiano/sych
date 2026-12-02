@@ -567,7 +567,7 @@ reaper, отмена, ожидание свидетельств), `-p sych-app -
 
 | Команда CLI | Назначение |
 |---|---|
-| `sych review --change github:CONN:OWNER/REPO:N --config sych.yaml` | прогоняет тот же серверный конвейер внутри процесса по текущему состоянию PR без публикации; коды возврата совпадают с `review`; по умолчанию печатает краткую сводку в терминал либо результат в `--format json` или `sarif`; для Markdown используйте `sych show --run RUN --format markdown` |
+| `sych review --change github:CONN:OWNER/REPO:N --config sych.yaml` | прогоняет тот же серверный конвейер внутри процесса по текущему состоянию PR (передавая заголовок и непустое тело PR как описание замысла либо сообщения коммитов при пустом теле) без публикации; коды возврата совпадают с `review`; локальные флаги сравнения и переопределения входов (`--repo`, `--base`, `--head`, `--diff-base`, `--staged`, `--worktree`, `--intent-file`, `--policy-ref`, `--ci-facts`, `--ci-manifest`, `--fake-responses`, `--schema-lint`, `--db-dsn`, `--db-model-manifest`) завершаются с кодом 2; по умолчанию печатает краткую сводку в терминал либо результат в `--format json` или `sarif`; для Markdown используйте `sych show --run RUN --format markdown` |
 | `sych publish --run ID --as CLIENT --config …` | ставит сводку зафиксированного запуска в outbox (нужна роль writer); отправку выполнит сервер |
 | `sych cancel --run ID --as CLIENT --config …` | при отмене до фиксации завершается с кодом 130 и переводит запуск в `CANCELLED`; после фиксации возвращает код 0 и оставляет прежнее состояние |
 | `sych rerun --change ID [--profile deep] --as CLIENT --config …` | создает новое поколение (нужна роль writer) |

@@ -2819,7 +2819,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "sych-adapters"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.23.1",
  "flate2",
@@ -2861,7 +2861,7 @@ dependencies = [
 
 [[package]]
 name = "sych-app"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2890,7 +2890,7 @@ dependencies = [
 
 [[package]]
 name = "sych-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "jiff",
  "regex-automata",
@@ -2908,7 +2908,7 @@ dependencies = [
 
 [[package]]
 name = "sych-storage"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "futures-util",
  "serde",
@@ -2926,7 +2926,7 @@ dependencies = [
 
 [[package]]
 name = "sych-style"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proc-macro2",
  "syn 3.0.10",

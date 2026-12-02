@@ -58,10 +58,11 @@ export const GROUPS = [
 		label: 'Reference',
 		ru: 'Справочник',
 		blurb: {
-			en: 'Architecture decision records, brand assets, and generated JSON Schemas.',
-			ru: 'Архитектурные решения (ADR), материалы бренда и сгенерированные JSON Schema.',
+			en: 'Changelog, architecture decision records, brand assets, and JSON Schemas.',
+			ru: 'История изменений, архитектурные решения (ADR), материалы бренда и JSON Schema.',
 		},
 		pages: [
+			['CHANGELOG.md', 'changelog'],
 			['docs/adr/0001-execution-outcome-values.md', 'adr/0001-execution-outcome-values'],
 			['docs/brand/README.md', 'brand'],
 		],
@@ -73,7 +74,10 @@ export const PAGES = new Map([['docs/README.md', ''], ...GROUPS.flatMap((g) => g
 
 // Russian repository path (`docs/ru/...`) -> site slug without the `ru/` prefix.
 export const RU_PAGES = new Map(
-	[...PAGES.entries()].map(([source, slug]) => [source.replace(/^docs\//, 'docs/ru/'), slug]),
+	[...PAGES.entries()].map(([source, slug]) => [
+		source.startsWith('docs/') ? source.replace(/^docs\//, 'docs/ru/') : `docs/ru/${source}`,
+		slug,
+	]),
 );
 
 export const sidebar = GROUPS.map((group) => ({
