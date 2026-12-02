@@ -1,0 +1,120 @@
+---
+import { texts } from './landing/copy.ts';
+
+interface Props {
+	locale: string;
+}
+const { locale } = Astro.props;
+const text = texts(locale);
+---
+
+<div class="hero-inspector" id="sych-hero-inspector">
+	<div class="pipeline-card">
+		<svg
+			viewBox="0 0 560 162"
+			role="img"
+			aria-label={text(
+				'Sych deterministic review pipeline: Snapshot, Planner, Facts and CI, Bounded Models, Reducer',
+				'Детерминированный конвейер Sych: снимок Git, планировщик, факты и CI, ограниченные модели, редьюсер',
+			)}
+		>
+			<path class="pipe-rail pipe-cobalt" d="M36 52H154" />
+			<path class="pipe-rail pipe-rust" d="M154 52H402" />
+			<path class="pipe-rail pipe-green" d="M402 52H520" />
+			<path
+				class="pipe-rail pipe-green pipe-ci-branch"
+				d="M278 132H404Q420 132 430 120L472 64Q482 52 496 52"
+			/>
+
+			<circle class="pipe-node" cx="36" cy="52" r="14" />
+			<circle class="pipe-node" cx="154" cy="52" r="14" />
+			<circle class="pipe-node" cx="278" cy="52" r="14" />
+			<circle class="pipe-node" cx="402" cy="52" r="14" />
+			<circle class="pipe-node" cx="520" cy="52" r="14" />
+			<circle class="pipe-node" cx="278" cy="132" r="12" />
+
+			<g class="pipe-stop" aria-hidden="true">
+				<circle cx="446" cy="100" r="13" />
+				<path d="M441 95l10 10M451 95l-10 10" />
+			</g>
+
+			<text class="pipe-label" x="10" y="24">Snapshot</text>
+			<text class="pipe-sub" x="10" y="84">{text('Git objects', 'объекты Git')}</text>
+
+			<text class="pipe-label" x="122" y="24">Planner</text>
+			<text class="pipe-sub" x="116" y="84">{text('obligations', 'обязательства')}</text>
+
+			<text class="pipe-label" x="255" y="24">Facts</text>
+			<text class="pipe-sub" x="236" y="84">LSP · AST · SQL</text>
+
+			<text class="pipe-label" x="372" y="24">Models</text>
+			<text class="pipe-sub" x="360" y="84">{text('micro-USD cap', 'лимит бюджета')}</text>
+
+			<text class="pipe-label" x="480" y="24">Reducer</text>
+			<text class="pipe-sub" x="494" y="84">{text('verdict', 'вердикт')}</text>
+
+			<text class="pipe-label" x="148" y="136">sych-ci.json</text>
+			<text class="pipe-sub" x="148" y="153">tested_oid == head</text>
+		</svg>
+	</div>
+
+	<div class="hero-verdict-sign" aria-live="polite">
+		<div class="verdict-row">
+			<span>
+				<span class="verdict-muted">obligation</span>{' '}
+				<strong>TEST-01</strong> · <span id="sych-hero-status" class="verdict-ok">SUPPORTED</span>
+			</span>
+			<span class="verdict-badge" id="sych-hero-coverage">coverage: complete</span>
+		</div>
+		<div id="sych-hero-detail">
+			<span class="verdict-muted">evidence:</span> <code>outcomes.json</code>{' '}
+			<span class="verdict-muted">bound to</span> <code>sha1:3eda81c9…</code> ·{' '}
+			<span class="verdict-muted">spend:</span> <code>$0.014 / $0.250</code>
+		</div>
+	</div>
+
+	<div class="hero-press">
+		<button
+			type="button"
+			id="sych-hero-toggle"
+			data-label-drop={text('Drop CI artifact', 'Убрать артефакт CI')}
+			data-label-restore={text('Restore CI artifact', 'Вернуть артефакт CI')}
+			data-detail-ok={text(
+				'<span class="verdict-muted">evidence:</span> <code>outcomes.json</code> <span class="verdict-muted">bound to</span> <code>sha1:3eda81c9…</code> · <span class="verdict-muted">spend:</span> <code>$0.014 / $0.250</code>',
+				'<span class="verdict-muted">свидетельство:</span> <code>outcomes.json</code> <span class="verdict-muted">привязан к</span> <code>sha1:3eda81c9…</code> · <span class="verdict-muted">расход:</span> <code>$0.014 / $0.250</code>',
+			)}
+			data-detail-gap={text(
+				'<span class="verdict-err">gap:</span> <code>CI_EVIDENCE_MISSING</code> — <code>TEST-01</code> stays <span class="verdict-warn">UNKNOWN</span>, never silent “LGTM”',
+				'<span class="verdict-err">пробел:</span> <code>CI_EVIDENCE_MISSING</code>: <code>TEST-01</code> остается <span class="verdict-warn">UNKNOWN</span> вместо молчаливого «LGTM»',
+			)}
+		>
+			{text('Drop CI artifact', 'Убрать артефакт CI')}
+		</button>
+		<span class="hero-press-note" id="sych-hero-note">
+			{
+				text(
+					'Toggle the CI manifest to see how the deterministic reducer reacts.',
+					'Отключите манифест CI, чтобы увидеть реакцию детерминированного редьюсера.',
+				)
+			}
+		</span>
+	</div>
+</div>
+
+<script>
+	const root = document.getElementById('sych-hero-inspector');
+	const btn = document.getElementById('sych-hero-toggle') as HTMLButtonElement | null;
+	const status = document.getElementById('sych-hero-status');
+	const coverage = document.getElementById('sych-hero-coverage');
+	const detail = document.getElementById('sych-hero-detail');
+
+	btn?.addEventListener('click', () => {
+		if (!root || !status || !coverage || !detail) return;
+		const broken = root.toggleAttribute('data-broken');
+		status.textContent = broken ? 'UNKNOWN' : 'SUPPORTED';
+		status.className = broken ? 'verdict-warn' : 'verdict-ok';
+		coverage.textContent = broken ? 'coverage: partial' : 'coverage: complete';
+		detail.innerHTML = broken ? (btn.dataset.detailGap ?? '') : (btn.dataset.detailOk ?? '');
+		btn.textContent = broken ? (btn.dataset.labelRestore ?? '') : (btn.dataset.labelDrop ?? '');
+	});
+</script>

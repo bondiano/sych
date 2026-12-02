@@ -15,7 +15,7 @@ hypotheses and assessments inside fixed budgets. Every finding cites exact code,
 `UNKNOWN` instead of silence.
 
 **[Documentation](https://bondiano.github.io/sych/)** · **[Install](https://bondiano.github.io/sych/install/)** ·
-**[Releases](https://github.com/bondiano/sych/releases)**
+**[Changelog](CHANGELOG.md)** · **[Releases](https://github.com/bondiano/sych/releases)**
 
 ## Install in one prompt
 
@@ -45,14 +45,16 @@ as above):
 /plugin install sych@sych
 ```
 
-To run the short form by hand, build the CLI from source and run it inside your repository:
+To install the verified release binary directly (or via Homebrew on macOS and Linux) and run a local review:
 
 ```sh
-cargo install --git https://github.com/bondiano/sych --branch main --locked sych-app
+curl -fsSL https://bondiano.github.io/sych/install.sh | sh
+# or: brew install bondiano/tap/sych
 sych review
 ```
 
-The server image is `ghcr.io/bondiano/sych:0.2.0`.
+From source, with Rust 1.94 or newer: `cargo install --git https://github.com/bondiano/sych --branch main --locked sych-app`.
+The server image is `ghcr.io/bondiano/sych:0.3.0`.
 
 ## How it works
 
@@ -85,26 +87,30 @@ review of the same diff can differ.
 
 ## Status
 
-**0.2.0 is the first public release.** It ships the local CLI (`review`, `show`, `explain`, `tour`, `ask`,
-`handoff`) and the GitHub App server (`serve`). Sych reviews its own pull requests through a live GitHub App; see
-[self-review](docs/SERVER.md#self-review-bondianosych). Quality is measured on the labelled suite in `eval/quality`.
-The numbers and their limits are in [How the analysis works](https://bondiano.github.io/sych/analysis/#measured-quality).
-Before 1.0, CLI flags, JSON documents and the database schema can change between minor versions.
+**0.3.0 is the current public release** ([changelog](CHANGELOG.md)). It ships zero-flag local and remote GitHub CLI
+reviews (`review`, `show`, `explain`, `tour`, `ask`, `handoff`, `schema`), single-file offline HTML reports, SCIP
+architecture checks, the built-in database/ORM schema linter, and the GitHub App server (`serve`). Sych reviews its own
+pull requests through a live GitHub App; see [self-review](docs/SERVER.md#self-review-bondianosych). Quality is measured
+on the labelled suite in `eval/quality`. The numbers and their limits are in
+[How the analysis works](https://bondiano.github.io/sych/analysis/#measured-quality). Before 1.0, CLI flags, JSON
+documents and the database schema can change between minor versions.
 
 ## Documentation
 
 | Guide | Covers |
 |---|---|
-| [Install](https://bondiano.github.io/sych/install/) | agent prompts, release archives, the server image |
-| [Local review](https://bondiano.github.io/sych/local-review/) | `review`, `show`, `explain`, output formats and exit codes |
+| [Install](https://bondiano.github.io/sych/install/) | agent prompts, `install.sh`, Homebrew tap, release archives, the server image |
+| [Local review](https://bondiano.github.io/sych/local-review/) | `review`, `show`, `explain`, offline HTML report, output formats and exit codes |
 | [Configuration](https://bondiano.github.io/sych/config/) | `sych.yaml`, `.sych/*`, rule packs, waivers, secret paths and redaction |
 | [Models](https://bondiano.github.io/sych/models/) | providers, routing, budgets and the cost ledger |
 | [Deployment model](https://bondiano.github.io/sych/deployment/) | `.sych/deploy.yaml`, transition matrix, `MIG-*` binding |
-| [Server](https://bondiano.github.io/sych/server/) | GitHub App, scheduler, CI evidence, publication, API and operations |
+| [Server](https://bondiano.github.io/sych/server/) | GitHub App, scheduler, CI evidence, `/sych dismiss`, publication, API and operations |
 | [Storage](https://bondiano.github.io/sych/storage/) | PostgreSQL/SQLite, artifacts, retention |
 | [Analysis](https://bondiano.github.io/sych/analysis/) | assessment, discovery, audit, verifier and measured quality |
 | [Semantic backends](https://bondiano.github.io/sych/semantic/) | pinned language servers, linters and context facts |
+| [Architecture review](https://bondiano.github.io/sych/architecture/) | six SCIP structural checks across Rust, Go, TypeScript and Python |
 | [Database schema linter](https://bondiano.github.io/sych/db-schema/) | standalone `sych schema`, opt-in `DB-*` review rules, ORM extractors and `/v1/schema` API |
+| [Changelog](https://bondiano.github.io/sych/changelog/) | notable changes and breaking upgrades across releases |
 
 The same pages live in [docs/](docs/README.md). Each crate has its own README with its module map and invariants.
 

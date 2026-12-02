@@ -3,16 +3,41 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { rewrite } from './sync-docs.mjs';
 
-const tree = { 'docs/SERVER.md': 'file', 'docs/README.md': 'file', 'docs/brand/logo.png': 'file', 'schemas': 'dir', 'AGENTS.md': 'file' };
+const tree = {
+	'docs/SERVER.md': 'file',
+	'docs/README.md': 'file',
+	'docs/ru/SERVER.md': 'file',
+	'docs/ru/README.md': 'file',
+	'docs/brand/logo.png': 'file',
+	schemas: 'dir',
+	'AGENTS.md': 'file',
+};
 const exists = (p) => tree[p] ?? null;
-const page = (body) => rewrite(`# Config: files\n${body}`, 'docs/CONFIG.md', exists);
+const page = (body) => rewrite(`# Config: files\n${body}`, 'docs/CONFIG.md', exists, 'en');
+const ruPage = (body) => rewrite(`# Конфигурация\n${body}`, 'docs/ru/CONFIG.md', exists, 'ru');
 
 test('the H1 becomes the frontmatter title', () => {
-	assert.match(page('text').text, /^---\ntitle: "Config: files"\neditUrl: https:\/\/github\.com\/bondiano\/sych\/edit\/main\/docs\/CONFIG\.md\n---\ntext$/);
+	assert.match(
+		page('text').text,
+		/^---\ntitle: "Config: files"\neditUrl: https:\/\/github\.com\/bondiano\/sych\/edit\/main\/docs\/CONFIG\.md\n---\ntext$/,
+	);
 });
 
 test('a published page becomes a site URL and keeps its anchor', () => {
-	assert.match(page('[s](SERVER.md#self-review-bondianosych) [i](README.md)').text, /\(\/sych\/server\/#self-review-bondianosych\) \[i\]\(\/sych\/\)/);
+	assert.match(
+		page('[s](SERVER.md#self-review-bondianosych) [i](README.md)').text,
+		/\(\/sych\/server\/#self-review-bondianosych\) \[i\]\(\/sych\/\)/,
+	);
+});
+
+test('a Russian page links within /sych/ru/ and resolves parent brand/repo paths', () => {
+	const { text, images } = ruPage(
+		'[s](SERVER.md#саморевью-bondianosych) [i](README.md) <img src="../brand/logo.png" /> [a](../../AGENTS.md)',
+	);
+	assert.match(text, /\(\/sych\/ru\/server\/#саморевью-bondianosych\) \[i\]\(\/sych\/ru\/\)/);
+	assert.match(text, /src="\/sych\/brand\/logo\.png"/);
+	assert.match(text, /\(https:\/\/github\.com\/bondiano\/sych\/blob\/main\/AGENTS\.md\)/);
+	assert.deepEqual([...images], ['docs/brand/logo.png']);
 });
 
 test('other repository paths point at GitHub', () => {

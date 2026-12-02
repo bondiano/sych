@@ -277,3 +277,49 @@ async fn pinned_indexers_install_and_report_their_versions() {
         .expect("runs");
     assert!(String::from_utf8_lossy(&out.stdout).contains("0.2.9"));
 }
+
+#[tokio::test]
+async fn concurrent_ensure_serializes_install_and_retries_transient_truncation() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let root = tempfile::tempdir().expect("cache");
+    let cache = Arc::new(ToolCache::new(root.path().to_owned()));
+    let bytes: Arc<[u8]> = Arc::from(&b"#!/bin/sh\necho ok\n"[..]);
+    let mut pinned = tool(ArchiveKind::Binary, "t");
+    pinned.targets.insert("host".into(), artifact(&bytes));
+    let pinned = Arc::new(pinned);
+    let attempts = Arc::new(AtomicUsize::new(0));
+
+    let run = || {
+        let cache = Arc::clone(&cache);
+        let pinned = Arc::clone(&pinned);
+        let bytes = Arc::clone(&bytes);
+        let attempts = Arc::clone(&attempts);
+        tokio::spawn(async move {
+            cache
+                .ensure_with(&pinned, "host", move |_url| {
+                    let bytes = Arc::clone(&bytes);
+                    let n = attempts.fetch_add(1, Ordering::SeqCst);
+                    async move {
+                        if n == 0 {
+                            Ok(b"truncated".to_vec())
+                        } else {
+                            Ok(bytes.to_vec())
+                        }
+                    }
+                })
+                .await
+        })
+    };
+
+    let (first, second) = tokio::join!(run(), run());
+    let path_a = first.expect("join").expect("first ensure");
+    let path_b = second.expect("join").expect("second ensure");
+    assert_eq!(path_a, path_b);
+    assert_eq!(fs::read(&path_a).expect("binary"), &*bytes);
+    assert_eq!(
+        attempts.load(Ordering::SeqCst),
+        2,
+        "one failed attempt + one retry across both callers"
+    );
+}

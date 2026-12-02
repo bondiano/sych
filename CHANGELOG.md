@@ -1,0 +1,120 @@
+# Changelog
+
+All notable changes to Sych are recorded here. The project follows
+[Semantic Versioning](https://semver.org/); before 1.0 a minor release may
+change CLI flags, JSON schemas, or the database schema.
+
+## 0.3.0 — 2026-12-02
+
+The second public release: zero-flag local and remote GitHub CLI reviews, an
+offline single-file HTML report, a six-check SCIP architecture reviewer, a
+built-in database and ORM schema linter, deterministic `check:` rule matchers,
+and `/sych dismiss` lineage on the GitHub App server.
+
+### Breaking
+
+- **`handoff@2` fix brief.** `sych handoff` now emits `schema_version: 2`
+  (`handoff@2`) with pinned base and head source excerpts, concrete unified
+  replacement hunks, and a top-level `fixes_patch` ready for `git apply`.
+  Consumers parsing `handoff@1` JSON must update to `schemas/handoff.schema.json`.
+- **Stricter `sych review --change` flag validation.** `--change` now refuses
+  local comparison, input-override, and source-backed output flags (`--repo`,
+  `--head`, `--diff-base`, `--intent-file`, `--policy-ref`, `--ci-facts`,
+  `--ci-manifest`, `--fake-responses`, `--schema-lint`, `--db-dsn`,
+  `--db-model-manifest`, `--format html`, `--fixes-patch`, `--out-dir`,
+  `--open`) with exit code 2 instead of ignoring them, and validates `--models`
+  routing upfront before contacting storage or GitHub.
+
+### Review & CLI
+
+- **Zero-flag local, uncommitted, and remote GitHub reviews.** `sych review`
+  runs with sensible defaults in a local checkout, reviews uncommitted changes
+  with `--staged` or `--worktree`, and accepts GitHub pull requests, branches,
+  and comparisons (`OWNER/REPO#N`, `/pull/N`, `/tree/BRANCH`, `/compare/A...B`
+  on `github.com` and GitHub Enterprise) directly from the CLI without a GitHub
+  App, reusing local clone objects via Git alternates.
+- **Offline single-file HTML report (`--format html`), `--out-dir`, and `--open`.**
+  Renders a self-contained, CSP-locked HTML report in the A+C layout separating
+  the verdict from review coverage, with priority jump links, file/severity/category
+  filters, pinned code and diffs, architecture diagrams, dark and light themes,
+  and English/Russian localization. `--out-dir DIR` writes the complete bundle
+  (`report.html`, `fix-brief.md`, `review.json`, `review.sarif`), and `--open`
+  opens the HTML report in a browser.
+- **SARIF 2.1.0 and `--fixes-patch`.** `--format sarif` exports findings for
+  GitHub Code Scanning and IDE SARIF viewers; `--fixes-patch PATH` writes
+  non-conflicting suggested replacements as a single unified patch.
+- **Deterministic `check:` matchers, `RuleKind::Preference`, and per-rule spend.**
+  Repository rules in `.sych/rules.yaml` can declare deterministic `check:`
+  predicates evaluated without a model, `kind: preference` rules matched through
+  semantic links and waived without creating blocking obligations, and per-rule
+  model spend tracking.
+- **Author intent from `--intent-file` and pull request descriptions.** Discovery,
+  review, and context expansion receive the author's description (capped, stripped
+  of bidi/control characters, and secret-redacted before truncation as a low-trust
+  `DATA` block), while verifiers and risk audits never see it.
+- **Precision, move tracking, and security scanning.** Code moved across files
+  is tracked as a move fact rather than a deletion; search context names both
+  `BASE` and `HEAD` sides; discovery earns extra expansion rounds when requested
+  spans add coverage; coverage turns `PARTIAL` whenever a changed line reached
+  no model call; and the `security` profile scans added lines for committed
+  secrets, hidden Unicode bidi text, and non-registry manifest dependencies.
+
+### Architecture & Schema Linting
+
+- **Six-check SCIP architecture review.** Pinned SCIP indexers build a
+  symbol-level dependency graph for Rust, Go, TypeScript/JavaScript, and Python
+  without running repository code, bounded in wall-clock time and memory, and
+  check `HEAD` against `DIFF_BASE` for layering violations, dependency cycles,
+  god modules, hub coupling, leaked internal types, and dead cross-module exports.
+- **Built-in database and ORM schema linter (`sych schema`).** Checks PostgreSQL,
+  MySQL, and SQLite SQL migrations, live read-only schemas, CI schema snapshots,
+  and application ORM models for unindexed foreign keys, lock hazards, destructive
+  DDL, and schema drift, both standalone (`sych schema check`) and inside reviews.
+  Default `.sych/schema-lint.yaml` policy files are validated alongside
+  `.sych/config.yaml`.
+- **Pinned contract and migration tools under `bwrap`.** Adds pinned `easement`,
+  `squawk`, `vacuum`, and `BASE`/`HEAD` `oasdiff` OpenAPI breaking-change checks;
+  language servers and linters run isolated from the network where `bwrap` is
+  available and share bounded query time budgets.
+
+### Server & GitHub App
+
+- **`/sych dismiss N <reason>` and cross-revision lineage.** Reviewers can
+  dismiss false positives directly from a pull request comment; dismissed
+  findings stay suppressed across force-pushes, prior open findings and
+  dismissal rationales inform successor revisions, and inline comments whose
+  finding disappears on a new head are marked resolved.
+- **`review.block_on` and fail-closed checks.** Repository policy can name rule
+  IDs whose open findings fail the GitHub check run, and any failed run under a
+  `block_on` policy fails its check closed.
+- **Least-privilege tokens, fork safety, and neutral prose.** GitHub installation
+  tokens request only the permissions each step needs (fetch tokens cannot
+  write); fork heads never execute untrusted code and record skipped checks as
+  explicit gaps; model prose is neutralized so it never renders HTML, images,
+  links, or `@mentions`; and publications run on an independent worker task
+  without waiting behind in-flight analyses.
+
+### Models, Docs & Tooling
+
+- **`openai_compatible` adapter and clear quota reporting.** Connects Sych to
+  any OpenAI-compatible inference endpoint alongside OpenRouter and ChatGPT
+  subscriptions, retries transient provider rejections on assessments and
+  verifications, and surfaces `MODEL_QUOTA_EXHAUSTED` explicitly in summaries.
+- **Claude Code plugin and `AACR-Bench` evaluation.** Ships the `sych` Claude
+  Code plugin (`/sych:review` command and `review-before-push` skill) and adds
+  `AACR-Bench` holdout evaluation with semantic model judging.
+- **Bilingual documentation site, `install.sh`, and Homebrew tap.** Rebuilds
+  `https://bondiano.github.io/sych/` in English and Russian with full-text
+  Pagefind search, `llms.txt` / `llms-full.txt`, a standalone `install.sh`
+  installer, and `brew install bondiano/tap/sych`.
+- **Toolchain, hooks, and dependencies.** Moves to Rust `1.100.0`, `jiff` `1.0`,
+  `hk` Git hooks with machine-wide lock slots, scheduled OSV-Scanner security
+  audits, and updated Rust and web dependencies.
+
+## 0.2.0 — 2026-11-08
+
+The first public release of Sych: deterministic review planning, evidence
+packets, model cost ledger, local CLI (`review`, `show`, `explain`, `tour`,
+`ask`, `handoff`), GitHub App server (`serve`) with SQLite and PostgreSQL
+storage, `/ui` dashboard with analytics and waivers, Slack `/sych` command,
+weekly digests, and maintainer playground.

@@ -4,9 +4,9 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ["README.md", "docs/**", "site/**", ".github/workflows/pages.yml"]
+    paths: ["README.md", "CHANGELOG.md", "docs/**", "site/**", ".github/workflows/pages.yml"]
   pull_request:
-    paths: ["README.md", "docs/**", "site/**", ".github/workflows/pages.yml"]
+    paths: ["README.md", "CHANGELOG.md", "docs/**", "site/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:

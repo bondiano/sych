@@ -1,0 +1,24 @@
+---
+interface Item {
+	text: string;
+	slug: string;
+	children?: Item[];
+}
+interface Props {
+	items: Item[];
+}
+const { items } = Astro.props;
+---
+
+<ul class="sych-toc-list">
+	{
+		items.map((item) => (
+			<li>
+				<a href={`#${item.slug}`} aria-current={item.slug === '_top' ? 'true' : undefined}>
+					{item.text}
+				</a>
+				{item.children?.length ? <Astro.self items={item.children} /> : null}
+			</li>
+		))
+	}
+</ul>

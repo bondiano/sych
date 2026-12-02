@@ -1,0 +1,314 @@
+---
+import Brand from './Brand.astro';
+import Icon from './Icon.astro';
+import DocNavigation from './DocNavigation.astro';
+import { REPO } from '../../pages.mjs';
+
+const route = Astro.props.locale === undefined ? Astro.locals.starlightRoute : undefined;
+const ru = Astro.props.locale === 'ru' || route?.lang === 'ru';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const prefix = `${base}${ru ? '/ru' : ''}`;
+const current = Astro.url.pathname.slice(base.length) || '/';
+const unlocalized = current.replace(/^\/ru(?=\/|$)/, '') || '/';
+const notFound = route?.entry.id === '404';
+const english = `${base}${notFound ? '/' : unlocalized}`;
+const russian = notFound
+	? `${base}/ru/`
+	: `${base}/ru${unlocalized === '/' ? '/' : unlocalized}`;
+
+const links = [
+	{
+		label: ru ? 'Документация' : 'Docs',
+		href: `${prefix}/install/`,
+		current: unlocalized !== '/' && !notFound,
+	},
+	{
+		label: ru ? 'Релизы' : 'Releases',
+		href: `${REPO}/releases`,
+		current: false,
+	},
+	{
+		label: 'llms.txt',
+		href: `${base}/llms.txt`,
+		current: false,
+	},
+];
+
+const installLabel = ru ? 'Установить' : 'Install';
+const installHref = `${prefix}/install/`;
+const sidebar = route?.hasSidebar ? route.sidebar : undefined;
+
+const suggestions = ru
+	? [
+			{ label: 'Установка одним промптом или бинарником', href: `${prefix}/install/` },
+			{ label: 'Локальное ревью: review, show, explain, handoff', href: `${prefix}/local-review/` },
+			{ label: 'Настройка sych.yaml и пакета правил .sych/', href: `${prefix}/config/` },
+			{ label: 'Сервер GitHub App, вебхуки и API /v1', href: `${prefix}/server/` },
+			{ label: 'Линтер схемы БД: sych schema', href: `${prefix}/db-schema/` },
+		]
+	: [
+			{ label: 'Install in one prompt or from a release archive', href: `${prefix}/install/` },
+			{ label: 'Local review: review, show, explain, handoff', href: `${prefix}/local-review/` },
+			{ label: 'Configure sych.yaml and .sych/ rule packs', href: `${prefix}/config/` },
+			{ label: 'GitHub App server, webhooks, and /v1 API', href: `${prefix}/server/` },
+			{ label: 'Database schema linter: sych schema', href: `${prefix}/db-schema/` },
+		];
+---
+
+<div class="site-header" data-pagefind-ignore>
+	<Brand href={`${prefix}/`} label={ru ? 'Sych — главная' : 'Sych home'} />
+	<nav class="site-links" aria-label={ru ? 'Основная навигация' : 'Main navigation'}>
+		{
+			links.map(({ label, href, current: isCurrent }) => (
+				<a href={href} aria-current={isCurrent ? 'page' : undefined}>
+					{label}
+				</a>
+			))
+		}
+	</nav>
+	<div class="site-header-right">
+		<div class="site-controls">
+			<div class="search-control">
+				<button
+					type="button"
+					id="sych-search-open"
+					aria-label={ru ? 'Поиск по документации' : 'Search documentation'}
+				>
+					<Icon name="search" size={18} />
+					<span class="search-word">{ru ? 'Поиск' : 'Search'}</span>
+					<span class="search-shortcut" aria-hidden="true">⌘ K</span>
+				</button>
+			</div>
+			<button
+				type="button"
+				class="theme-control"
+				id="sych-theme-toggle"
+				aria-label={ru ? 'Переключить тему' : 'Toggle color theme'}
+			>
+				<span class="theme-light-icon"><Icon name="moon" size={19} /></span>
+				<span class="theme-dark-icon"><Icon name="sun" size={19} /></span>
+			</button>
+			<button
+				type="button"
+				class="mobile-menu-control"
+				popovertarget="sych-navigation"
+				aria-label={ru ? 'Открыть меню' : 'Open navigation menu'}
+			>
+				<Icon name="menu" size={21} />
+			</button>
+		</div>
+		<div class="locale-switch" aria-label={ru ? 'Язык' : 'Language'}>
+			{
+				ru ? (
+					<a href={english} lang="en" aria-label="Switch to English">
+						EN
+					</a>
+				) : (
+					<span aria-current="true">EN</span>
+				)
+			}
+			<span class="locale-divider" aria-hidden="true">/</span>
+			{
+				ru ? (
+					<span aria-current="true">RU</span>
+				) : (
+					<a href={russian} lang="ru" aria-label="Переключить на русский">
+						RU
+					</a>
+				)
+			}
+		</div>
+		<a class="header-github" href={REPO} aria-label="GitHub"><Icon name="github" /></a>
+		<a class="header-install" href={installHref}>{installLabel}</a>
+	</div>
+
+	<nav
+		id="sych-navigation"
+		class="mobile-navigation"
+		popover="auto"
+		aria-label={ru ? 'Навигация по сайту' : 'Site navigation'}
+	>
+		<div class="mobile-primary-links">
+			{links.map(({ label, href }) => <a href={href}>{label}</a>)}
+			<a href={installHref}>{installLabel}</a>
+		</div>
+		<div
+			class="mobile-languages"
+			aria-label={ru ? 'Язык документации' : 'Documentation language'}
+		>
+			<a href={english} lang="en" aria-current={!ru ? 'page' : undefined}>English</a>
+			<a href={russian} lang="ru" aria-current={ru ? 'page' : undefined}>Русский</a>
+		</div>
+		{sidebar && <DocNavigation entries={sidebar} />}
+		<a class="mobile-repository" href={REPO}>
+			GitHub <Icon name="northeast" size={16} />
+		</a>
+	</nav>
+
+	<dialog
+		id="sych-search-dialog"
+		aria-label={ru ? 'Поиск по документации' : 'Search documentation'}
+	>
+		<div class="search-widget">
+			<div class="search-heading">
+				<span class="search-dialog-title">
+					{ru ? 'Поиск по документации' : 'Search documentation'}
+				</span>
+				<button
+					type="button"
+					id="sych-search-close"
+					aria-label={ru ? 'Закрыть поиск' : 'Close search'}
+				>
+					<Icon name="close" size={20} />
+				</button>
+			</div>
+			<label class="search-field">
+				<Icon name="search" size={18} />
+				<input
+					type="search"
+					id="sych-search-input"
+					autocomplete="off"
+					spellcheck="false"
+					placeholder={
+						ru
+							? 'Команда, правило, секция sych.yaml, код статуса…'
+							: 'Command, rule ID, sych.yaml key, status code…'
+					}
+				/>
+			</label>
+			<div class="search-results" id="sych-search-results">
+				<div class="search-suggestions" id="sych-search-default">
+					<p>{ru ? 'С чего начать' : 'Good places to start'}</p>
+					{suggestions.map((s) => <a href={s.href}>{s.label}</a>)}
+				</div>
+				<ul id="sych-search-list" hidden></ul>
+				<p class="search-empty" id="sych-search-empty" hidden></p>
+			</div>
+		</div>
+	</dialog>
+</div>
+
+<script>
+	import {
+		closeSearch,
+		copyText,
+		isRussian,
+		openSearch,
+		renderParts,
+		search,
+		toggleTheme,
+	} from '../widgets/browser.ts';
+
+	const ru = isRussian();
+	document.getElementById('sych-theme-toggle')?.addEventListener('click', toggleTheme);
+	document.getElementById('sych-search-open')?.addEventListener('click', openSearch);
+	document.getElementById('sych-search-close')?.addEventListener('click', closeSearch);
+
+	const dialog = document.querySelector<HTMLDialogElement>('#sych-search-dialog');
+	dialog?.addEventListener('click', (event) => {
+		if (event.target === dialog) closeSearch();
+	});
+
+	const input = document.querySelector<HTMLInputElement>('#sych-search-input');
+	const defaults = document.querySelector<HTMLElement>('#sych-search-default');
+	const list = document.querySelector<HTMLUListElement>('#sych-search-list');
+	const empty = document.querySelector<HTMLParagraphElement>('#sych-search-empty');
+	let token = 0;
+
+	input?.addEventListener('input', async () => {
+		const query = input.value.trim();
+		const myToken = ++token;
+		if (!defaults || !list || !empty) return;
+		if (query === '') {
+			defaults.hidden = false;
+			list.hidden = true;
+			empty.hidden = true;
+			list.textContent = '';
+			return;
+		}
+		defaults.hidden = true;
+		try {
+			const hits = await search(query);
+			if (myToken !== token) return;
+			list.textContent = '';
+			if (hits.length === 0) {
+				list.hidden = true;
+				empty.hidden = false;
+				empty.textContent = ru
+					? `По запросу «${query}» ничего не найдено.`
+					: `No pages matched “${query}”.`;
+				return;
+			}
+			empty.hidden = true;
+			list.hidden = false;
+			for (const hit of hits) {
+				const li = document.createElement('li');
+				const titleWrap = document.createElement('div');
+				titleWrap.className = 'search-result-title';
+				const a = document.createElement('a');
+				a.href = hit.url;
+				renderParts(a, hit.title);
+				titleWrap.append(a);
+				const p = document.createElement('p');
+				renderParts(p, hit.excerpt);
+				li.append(titleWrap, p);
+				list.append(li);
+			}
+		} catch {
+			if (myToken !== token) return;
+			list.hidden = true;
+			empty.hidden = false;
+			empty.textContent = ru
+				? 'Поисковый индекс доступен в собранной версии сайта (npm run build).'
+				: 'Search index is generated on production builds (npm run build).';
+		}
+	});
+
+	const copySvg =
+		'<svg class="sych-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h10v10H9V9ZM5 15H4V4h11v1"/></svg>';
+	const checkSvg =
+		'<svg class="sych-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>';
+
+	const extractExpressiveSource = (code: Element | null): string => {
+		if (!code) return '';
+		const lines = Array.from(code.querySelectorAll('.ec-line .code'), (line) => {
+			const value = line.textContent ?? '';
+			return value === '\n' ? '' : value;
+		});
+		return lines.length > 0 ? lines.join('\n') : (code.textContent ?? '');
+	};
+
+	document.querySelectorAll<HTMLElement>('.expressive-code').forEach((block) => {
+		const code = block.querySelector('pre code');
+		if (!code) return;
+		const source = extractExpressiveSource(code);
+		const wrap = document.createElement('div');
+		wrap.className = 'sych-code-copy';
+		const btn = document.createElement('button');
+		btn.type = 'button';
+		btn.setAttribute('aria-label', ru ? 'Скопировать код' : 'Copy code');
+		btn.innerHTML = copySvg;
+		let resetTimer: ReturnType<typeof setTimeout> | undefined;
+		btn.addEventListener('click', async () => {
+			try {
+				await copyText(source);
+				btn.innerHTML = checkSvg;
+				clearTimeout(resetTimer);
+				resetTimer = setTimeout(() => {
+					btn.innerHTML = copySvg;
+				}, 1500);
+			} catch {
+				/* Clipboard denied */
+			}
+		});
+		wrap.append(btn);
+		block.append(wrap);
+	});
+
+	document.addEventListener('keydown', (event) => {
+		if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+			event.preventDefault();
+			openSearch();
+		}
+	});
+</script>

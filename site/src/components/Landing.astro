@@ -1,0 +1,341 @@
+---
+import '../styles/custom.css';
+import '../styles/landing.css';
+import '../styles/stations.css';
+import Header from './Header.astro';
+import ThemeInit from './ThemeInit.astro';
+import Brand from './Brand.astro';
+import Icon from './Icon.astro';
+import HeroPipeline from './HeroPipeline.astro';
+import RouteBend from './RouteBend.astro';
+import Stations from './landing/Stations.astro';
+import Depot from './landing/Depot.astro';
+import { inlineCode, texts } from './landing/copy.ts';
+import { REPO } from '../../pages.mjs';
+import installEn from '../../../docs/INSTALL.md?raw';
+import installRu from '../../../docs/ru/INSTALL.md?raw';
+
+interface Props {
+	locale?: string;
+}
+const { locale = 'en' } = Astro.props;
+const ru = locale === 'ru';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const origin = Astro.site?.origin ?? 'https://bondiano.github.io';
+const prefix = `${base}${ru ? '/ru' : ''}`;
+const text = texts(locale);
+
+const title = text(
+	'Sych — Deterministic code review',
+	'Sych: детерминированное код-ревью с проверкой фактов',
+);
+const description = text(
+	'A Rust core decides what must be checked, collects semantic and CI facts, and holds model calls inside fixed budgets. Every finding cites exact code; every gap stays UNKNOWN.',
+	'Ядро на Rust решает, что проверять, собирает семантические факты и отчеты CI и ограничивает бюджет моделей. Каждое замечание ссылается на код, а пробелы помечаются как UNKNOWN.',
+);
+
+const rawInstall = ru ? installRu : installEn;
+const prompts = [
+	...rawInstall.matchAll(/^### \d+\. (.+)\n[\s\S]*?```text\n([\s\S]*?)\n```/gm),
+].map(([, label, code]) => ({ label, code }));
+
+const columns = {
+	install: 0,
+	verdict: 1,
+	facts: 2,
+	deploy: 1,
+	architecture: 0,
+	server: 1,
+	depot: 0,
+};
+type Stop = keyof typeof columns;
+const order = Object.keys(columns) as Stop[];
+const from = (stop: Stop) => columns[order[Math.max(0, order.indexOf(stop) - 1)]];
+const bendHeight = (stop: Stop) =>
+	columns[stop] === from(stop) ? 0 : Math.abs(columns[stop] - from(stop)) * 120 + 32;
+const place = (stop: Stop) => `--shift: ${columns[stop]}; --bend: ${bendHeight(stop)}`;
+const station = (stop: Stop) => ({ style: place(stop), from: from(stop), to: columns[stop] });
+
+const names: Record<Stop, string> = {
+	install: text('Install prompt', 'Установка'),
+	verdict: text('Obligations', 'Обязательства'),
+	facts: text('Facts first', 'Факты до моделей'),
+	deploy: text('Rollouts & SQL', 'Миграции и БД'),
+	architecture: text('Architecture', 'Архитектура'),
+	server: text('CLI & GitHub App', 'CLI и сервер'),
+	depot: text('Documentation', 'Документация'),
+};
+---
+
+<!doctype html>
+<html lang={locale} data-theme="light">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>{title}</title>
+		<meta name="description" content={description} />
+		<link rel="canonical" href={`${origin}${prefix}/`} />
+		<link rel="alternate" hreflang="en" href={`${origin}${base}/`} />
+		<link rel="alternate" hreflang="ru" href={`${origin}${base}/ru/`} />
+		<meta property="og:title" content={title} />
+		<meta property="og:description" content={description} />
+		<meta property="og:type" content="website" />
+		<meta property="og:url" content={`${origin}${prefix}/`} />
+		<meta property="og:site_name" content="Sych" />
+		<meta property="og:locale" content={locale} />
+		<meta property="og:image" content={`${origin}${base}/brand/social-preview-1280x640.png`} />
+		<meta property="og:image:type" content="image/png" />
+		<meta property="og:image:width" content="1280" />
+		<meta property="og:image:height" content="640" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:image" content={`${origin}${base}/brand/social-preview-1280x640.png`} />
+		<link rel="icon" type="image/png" sizes="32x32" href={`${base}/brand/icon-transparent-32.png`} />
+		<link rel="apple-touch-icon" sizes="256x256" href={`${base}/brand/avatar-night-256.png`} />
+		<ThemeInit />
+	</head>
+	<body class="sych-home">
+		<a class="skip-link" href="#main-content">
+			{text('Skip to content', 'Перейти к содержимому')}
+		</a>
+		<header class="home-header"><Header locale={locale} /></header>
+		<main id="main-content" data-pagefind-body>
+			<section class="hero" aria-labelledby="hero-title">
+				<div class="hero-copy">
+					<div class="hero-heading">
+						<img
+							class="hero-owl"
+							src={`${base}/brand/symbol-transparent.png`}
+							width="1125"
+							height="947"
+							alt={text('Sych, the little owl', 'Сыч, символ Sych')}
+						/>
+						<h1 id="hero-title">
+							{text('Deterministic code review.', 'Детерминированное код-ревью.')}<br />
+							{text('Evidence, not vibes.', 'Факты, а не догадки.')}
+						</h1>
+					</div>
+					<p class="hero-support">
+						{
+							text(
+								'A Rust core pins the Git snapshot from objects alone, turns policy rules into obligations, collects semantic and CI facts, and holds model calls inside fixed budgets. Every finding cites exact code; every gap stays UNKNOWN instead of silence.',
+								'Ядро на Rust читает только объекты Git, переводит правила в проверяемые обязательства, собирает семантические факты и отчеты CI и держит модели в фиксированных бюджетах. Каждое замечание ссылается на код, а пробелы остаются UNKNOWN.',
+							)
+						}
+					</p>
+					<div class="hero-actions">
+						<a class="action action-primary" href={`${prefix}/install/`}>
+							{text('Install in one prompt', 'Установить одним промптом')} <Icon name="arrow" size={20} />
+						</a>
+						<a class="action" href={`${prefix}/local-review/`}>
+							{text('Read the docs', 'Читать документацию')}
+						</a>
+					</div>
+					<p class="hero-limit">
+						<a href={`${prefix}/analysis/`}>
+							{
+								text(
+									'Advisory by design: Sych never approves or merges pull requests; model prose is non-deterministic',
+									'Совещательный режим: Sych сам не одобряет и не вливает PR; ответы моделей недетерминированы',
+								)
+							}
+							<Icon name="arrow" size={15} />
+						</a>
+					</p>
+				</div>
+
+				<HeroPipeline locale={locale} />
+			</section>
+
+			<div class="route">
+				<nav class="stop stop-nav" aria-labelledby="stations-title" data-pagefind-ignore>
+					<p id="stations-title">{text('On this page', 'На этой странице')}</p>
+					<ol>
+						{order.map((stop) => (
+							<li>
+								<a href={`#${stop}-title`}>{names[stop]}</a>
+							</li>
+						))}
+					</ol>
+				</nav>
+
+				<section class="stop" style={place('install')} aria-labelledby="install-title">
+					<h2 id="install-title">
+						{text('Paste one prompt into your coding agent', 'Один промпт для вашего агента')}
+					</h2>
+					<p
+						class="stop-lead"
+						set:html={inlineCode(
+							text(
+								'Drop one of the four prompts below into Claude Code, Codex, or Cursor, or install the verified release binary straight from the shell.',
+								'Вставьте один из четырех промптов в Claude Code, Codex или Cursor либо установите проверенный бинарник одной командой в терминале.',
+							),
+						)}
+					/>
+
+					<div class="prompt-box" id="sych-prompt-box">
+						<div class="prompt-bar">
+							<div class="prompt-tabs" role="tablist">
+								{
+									prompts.map((p, idx) => (
+										<button
+											type="button"
+											role="tab"
+											class="prompt-tab"
+											aria-selected={idx === 0 ? 'true' : 'false'}
+											data-prompt-tab={idx}
+										>
+											{p.label}
+										</button>
+									))
+								}
+							</div>
+							<button
+								type="button"
+								class="prompt-copy"
+								id="sych-prompt-copy"
+								data-copy-label={text('Copy', 'Копировать')}
+								data-copied-label={text('Copied', 'Скопировано')}
+							>
+								<Icon name="copy" size={16} />
+								<span id="sych-prompt-copy-text">{text('Copy', 'Копировать')}</span>
+							</button>
+						</div>
+						{
+							prompts.map((p, idx) => (
+								<div class="prompt-panel" data-prompt-panel={idx} hidden={idx !== 0}>
+									<pre><code>{p.code}</code></pre>
+								</div>
+							))
+						}
+					</div>
+
+					<div class="sign-panel">
+						<p class="sign-caption">
+							{text('Or install the prebuilt CLI binary directly', 'Прямая установка бинарника из релиза')}
+						</p>
+						<p>
+							<code>curl -fsSL https://bondiano.github.io/sych/install.sh | sh</code>
+						</p>
+					</div>
+				</section>
+
+				<section class="stop" style={place('verdict')} aria-labelledby="verdict-title">
+					<RouteBend from={from('verdict')} to={columns.verdict} />
+					<h2 id="verdict-title">
+						{text('Obligations, not vibes', 'Обязательства вместо общих впечатлений')}
+					</h2>
+					<p
+						class="stop-lead"
+						set:html={inlineCode(
+							text(
+								'Policy is read strictly from `target_tip`, never from the untrusted pull request head. The reducer marks an obligation `SUPPORTED` only when complete evidence of an acceptable kind backs every criterion.',
+								'Политика всегда читается из `target_tip`, а не из проверяемой ветки PR. Редьюсер ставит статус `SUPPORTED` только при полном наборе допустимых свидетельств.',
+							),
+						)}
+					/>
+					<div class="compare">
+						<article>
+							<h3>{text('Unbounded chat review', 'Обычное чат-ревью модели')}</h3>
+							<p
+								set:html={inlineCode(
+									text(
+										'Reads a truncated diff, skips missing test runs silently, and writes `"Looks good to me"` when a timeout, quota cap, or missing context prevented a real check.',
+										'Смотрит на обрезанный diff, молча пропускает отсутствующие прогоны тестов и пишет «Проблем не найдено», даже если контекста не хватило или вышел лимит квоты.',
+									),
+								)}
+							/>
+						</article>
+						<article>
+							<h3>{text('Sych deterministic reducer', 'Детерминированный редьюсер Sych')}</h3>
+							<p
+								set:html={inlineCode(
+									text(
+										'Plans explicit obligations from `.sych/rules.yaml`, verifies model claims against pinned files in a separate pass, and keeps any unverified obligation `UNKNOWN` with its exact reason.',
+										'Строит список обязательств из `.sych/rules.yaml`, перепроверяет гипотезы моделей отдельным верификатором по коду и оставляет непроверенные пункты в статусе `UNKNOWN` с кодом причины.',
+									),
+								)}
+							/>
+						</article>
+					</div>
+					<div class="seams">
+						<div class="sign-panel">
+							<p class="sign-caption">
+								{text('Verified finding anchored to exact lines', 'Подтвержденное замечание с привязкой к строкам')}
+							</p>
+							<p>
+								<span class="sign-coral">VIOLATED [EFFECT-01]</span>{' '}
+								<code>crates/sych-storage/src/outbox.rs:142-156</code>: event written outside transaction
+							</p>
+						</div>
+						<div class="sign-panel">
+							<p class="sign-caption">
+								{text('Unverified check reported openly, never hidden', 'Непроверенное обязательство не маскируется под успех')}
+							</p>
+							<p>
+								<span class="sign-amber">UNKNOWN [MIG-RECOVERY]</span>{' '}
+								<code>DEPLOYMENT_INPUT_MISSING</code>: <code>recovery</code> not declared in{' '}
+								<code>.sych/deploy.yaml</code>
+							</p>
+						</div>
+					</div>
+				</section>
+
+				<Stations locale={locale} prefix={prefix} />
+
+				<Depot locale={locale} prefix={prefix} {...station('depot')} />
+			</div>
+		</main>
+
+		<footer class="home-footer">
+			<Brand href={`${prefix}/`} label={text('Sych home', 'Sych: главная')} />
+			<p>
+				{
+					text(
+						'Deterministic code review in Rust. Apache-2.0.',
+						'Детерминированное код-ревью на Rust. Лицензия Apache-2.0.',
+					)
+				}
+			</p>
+			<a href={`${base}/llms.txt`}>llms.txt</a>
+			<a href={REPO}>
+				<Icon name="github" /> GitHub
+			</a>
+		</footer>
+
+		<script>
+			import { copyText } from '../widgets/browser.ts';
+
+			const tabs = [...document.querySelectorAll<HTMLButtonElement>('[data-prompt-tab]')];
+			const panels = [...document.querySelectorAll<HTMLElement>('[data-prompt-panel]')];
+			let currentIdx = 0;
+
+			tabs.forEach((tab, idx) => {
+				tab.addEventListener('click', () => {
+					currentIdx = idx;
+					tabs.forEach((t, i) => t.setAttribute('aria-selected', i === idx ? 'true' : 'false'));
+					panels.forEach((p, i) => {
+						p.hidden = i !== idx;
+					});
+				});
+			});
+
+			const copyBtn = document.getElementById('sych-prompt-copy');
+			const copyLabel = document.getElementById('sych-prompt-copy-text');
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			copyBtn?.addEventListener('click', async () => {
+				const source = panels[currentIdx]?.querySelector('code')?.textContent ?? '';
+				if (!source) return;
+				try {
+					await copyText(source);
+					if (copyLabel) copyLabel.textContent = copyBtn.dataset.copiedLabel ?? 'Copied';
+					clearTimeout(timer);
+					timer = setTimeout(() => {
+						if (copyLabel) copyLabel.textContent = copyBtn.dataset.copyLabel ?? 'Copy';
+					}, 1500);
+				} catch {
+					/* Clipboard unavailable */
+				}
+			});
+		</script>
+	</body>
+</html>

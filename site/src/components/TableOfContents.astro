@@ -1,0 +1,19 @@
+---
+import TocList from './TocList.astro';
+const { toc, lang } = Astro.locals.starlightRoute;
+---
+
+{
+	toc && (
+		<nav class="sych-toc" aria-label={lang === 'ru' ? 'На этой странице' : 'On this page'}>
+			<h2>{lang === 'ru' ? 'На этой странице' : 'On this page'}</h2>
+			<TocList items={toc.items} />
+		</nav>
+	)
+}
+
+<script>
+	import { watchToc } from '../widgets/toc.ts';
+
+	watchToc();
+</script>

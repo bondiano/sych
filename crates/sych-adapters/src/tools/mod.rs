@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 use std::{env, fs};
 
@@ -15,6 +15,8 @@ use reqwest::Client;
 use serde::Deserialize;
 use sych_core::sha256;
 use thiserror::Error;
+use tokio::sync::Mutex as AsyncMutex;
+use tokio::time;
 
 use crate::ci::archive::{Limits, read_entry};
 
@@ -22,6 +24,7 @@ mod go;
 mod npm;
 
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
+const DOWNLOAD_ATTEMPTS: u32 = 3;
 const MAX_DOWNLOAD_BYTES: usize = 256 << 20;
 /// Largest binary inflated out of a zip; native-image builds are around 70 MiB.
 const MAX_BINARY_BYTES: u64 = 256 << 20;
@@ -186,6 +189,20 @@ impl ToolCache {
 
     /// Path of the cached `target` build; downloads and verifies it first when missing.
     pub async fn ensure(&self, tool: &PinnedTool, target: &str) -> Result<PathBuf, ToolError> {
+        self.ensure_with(tool, target, |url| async move { download(&url).await })
+            .await
+    }
+
+    async fn ensure_with<F, Fut>(
+        &self,
+        tool: &PinnedTool,
+        target: &str,
+        mut fetch: F,
+    ) -> Result<PathBuf, ToolError>
+    where
+        F: FnMut(String) -> Fut,
+        Fut: Future<Output = Result<Vec<u8>, ToolError>>,
+    {
         let artifact = tool.targets.get(target).ok_or_else(|| {
             ToolError::Unsupported(format!(
                 "{} {} has no {target} build",
@@ -200,26 +217,77 @@ impl ToolCache {
             return Ok(binary);
         }
 
+        let prerequisite = match tool.archive {
+            ArchiveKind::GoModule => {
+                Some(Box::pin(self.ensure(sole_pinned("go")?, &host_target())).await?)
+            }
+            ArchiveKind::PnpmLock => {
+                Some(Box::pin(self.ensure(pinned("pnpm", npm::PNPM)?, &host_target())).await?)
+            }
+            ArchiveKind::Binary
+            | ArchiveKind::Gzip
+            | ArchiveKind::TarGzip
+            | ArchiveKind::TarXz
+            | ArchiveKind::Zip => None,
+        };
+
+        let lock = install_lock(&dir);
+        let _guard = lock.lock().await;
+        if binary.is_file() {
+            tracing::debug!(tool = %tool.name, version = %tool.version, "pinned tool cached");
+            return Ok(binary);
+        }
+
         if tool.archive == ArchiveKind::GoModule {
-            let go = Box::pin(self.ensure(sole_pinned("go")?, &host_target())).await?;
+            let go = prerequisite.as_deref().expect("go ensured above");
             tracing::info!(tool = %tool.name, version = %tool.version, "building pinned Go module");
-            go::go_install(&go, &self.root.join("go"), tool, artifact, target, &dir).await?;
+            go::go_install(go, &self.root.join("go"), tool, artifact, target, &dir).await?;
             return Ok(binary);
         }
 
         if tool.archive == ArchiveKind::PnpmLock {
-            let pnpm = Box::pin(self.ensure(pinned("pnpm", npm::PNPM)?, &host_target())).await?;
+            let pnpm = prerequisite.as_deref().expect("pnpm ensured above");
             tracing::info!(tool = %tool.name, version = %tool.version, "installing pinned npm packages");
-            npm::pnpm_install(&pnpm, &self.root.join("pnpm-store"), tool, artifact, &dir).await?;
+            npm::pnpm_install(pnpm, &self.root.join("pnpm-store"), tool, artifact, &dir).await?;
             return Ok(binary);
         }
 
         tracing::info!(tool = %tool.name, version = %tool.version, url = %artifact.url, "downloading pinned tool");
-        let bytes = download(&artifact.url).await?;
-        install(&bytes, tool, artifact, &dir)?;
+        let mut attempt = 1;
+        loop {
+            match fetch(artifact.url.clone())
+                .await
+                .and_then(|bytes| install(&bytes, tool, artifact, &dir))
+            {
+                Ok(()) => break,
+                Err(err @ (ToolError::Download(_) | ToolError::Checksum { .. }))
+                    if attempt < DOWNLOAD_ATTEMPTS =>
+                {
+                    tracing::warn!(
+                        tool = %tool.name,
+                        version = %tool.version,
+                        attempt,
+                        error = %err,
+                        "transient pinned tool download error; retrying"
+                    );
+                    time::sleep(Duration::from_millis(250 * u64::from(attempt))).await;
+                    attempt += 1;
+                }
+                Err(err) => return Err(err),
+            }
+        }
         tracing::info!(tool = %tool.name, version = %tool.version, "pinned tool verified and installed");
         Ok(binary)
     }
+}
+
+fn install_lock(dir: &Path) -> Arc<AsyncMutex<()>> {
+    static LOCKS: OnceLock<Mutex<BTreeMap<PathBuf, Arc<AsyncMutex<()>>>>> = OnceLock::new();
+    let mut map = LOCKS
+        .get_or_init(|| Mutex::new(BTreeMap::new()))
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    Arc::clone(map.entry(dir.to_path_buf()).or_default())
 }
 
 async fn download(url: &str) -> Result<Vec<u8>, ToolError> {

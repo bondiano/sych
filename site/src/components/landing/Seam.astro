@@ -1,0 +1,38 @@
+---
+interface Branch {
+	name: string;
+	note: string[];
+}
+interface Props {
+	label: string;
+	from: string;
+	to: [Branch, Branch];
+}
+const { label, from, to } = Astro.props;
+const [top, bottom] = to;
+---
+
+<svg class="seam-map" viewBox="0 0 500 176" role="img" aria-label={label}>
+	<path d="M28 88H116Q132 88 143.3 76.7L176.7 43.3Q188 32 204 32H300" />
+	<path d="M116 88Q132 88 143.3 99.3L176.7 132.7Q188 144 204 144H300" />
+	<circle class="map-station" cx="28" cy="88" r="20" />
+	<circle class="map-station" cx="300" cy="32" r="17" />
+	<circle class="map-station" cx="300" cy="144" r="17" />
+	<text x="6" y="133">{from}</text>
+	<text x="328" y="30">{top.name}</text>
+	{top.note.map((line, i) => <text class="map-prose" x="328" y={50 + 18 * i}>{line}</text>)}
+	<text x="328" y="142">{bottom.name}</text>
+	{bottom.note.map((line, i) => <text class="map-prose" x="328" y={162 + 18 * i}>{line}</text>)}
+</svg>
+<div class="seam-list" role="group" aria-label={label}>
+	<p class="seam-from">{from}</p>
+	<ul>
+		{
+			to.map(({ name, note }) => (
+				<li>
+					<b>{name}</b> <span>{note.join(' ')}</span>
+				</li>
+			))
+		}
+	</ul>
+</div>
