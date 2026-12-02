@@ -518,7 +518,7 @@ Errors — `{"error": {code, message, retryable, correlation_id, details}}`: 400
 
 | CLI | What it does |
 |---|---|
-| `sych review --change github:CONN:OWNER/REPO:N --config sych.yaml` | the same server pipeline in-process from the current PR state; publishes nothing; exit codes as for `review`; writes a summary to a terminal by default, or the result as `--format json` or `sarif`; use `sych show --run RUN --format markdown` for Markdown |
+| `sych review --change github:CONN:OWNER/REPO:N --config sych.yaml` | the same server pipeline in-process from the current PR state (using the PR title and non-empty body as intent, or commit messages when the body is empty); publishes nothing; exit codes as for `review`; local comparison and input override flags (`--repo`, `--base`, `--head`, `--diff-base`, `--staged`, `--worktree`, `--intent-file`, `--policy-ref`, `--ci-facts`, `--ci-manifest`, `--fake-responses`, `--schema-lint`, `--db-dsn`, `--db-model-manifest`) exit 2; writes a summary to a terminal by default, or the result as `--format json` or `sarif`; use `sych show --run RUN --format markdown` for Markdown |
 | `sych publish --run ID --as CLIENT --config …` | puts the summary of a committed run into the outbox (writer); the server sends it |
 | `sych cancel --run ID --as CLIENT --config …` | cancellation before commit — exit 130 and `CANCELLED`; committed — exit 0 and the previous state |
 | `sych rerun --change ID [--profile deep] --as CLIENT --config …` | a new generation (writer) |

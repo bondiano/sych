@@ -52,6 +52,9 @@ pub fn capabilities(permissions: &Value) -> ProviderCapabilities {
     }
 }
 
+/// Maximum bytes kept from a pull request's title or body (matching `--intent-file`).
+const MAX_DESCRIPTION_BYTES: usize = 1 << 20;
+
 /// The current state of a pull request, read from the API rather than the webhook.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullState {
@@ -59,6 +62,8 @@ pub struct PullState {
     pub open: bool,
     pub merged: bool,
     pub draft: bool,
+    pub title: Option<String>,
+    pub body: Option<String>,
     pub head_sha: String,
     /// `owner/name` of the head repository; `None` when the fork was deleted.
     pub head_repo: Option<String>,
@@ -74,14 +79,21 @@ fn missing(field: &str) -> ScmError {
     )
 }
 
+fn bounded(s: &str) -> String {
+    s[..s.floor_char_boundary(MAX_DESCRIPTION_BYTES)].to_owned()
+}
+
 impl PullState {
     pub fn from_json(v: &Value) -> Result<Self, ScmError> {
         let text = |p: &str| v.pointer(p).and_then(Value::as_str).map(str::to_owned);
+        let capped = |p: &str| v.pointer(p).and_then(Value::as_str).map(bounded);
         Ok(Self {
             number: v["number"].as_u64().ok_or_else(|| missing("number"))?,
             open: v["state"].as_str() == Some("open"),
             merged: v["merged"].as_bool().unwrap_or(false),
             draft: v["draft"].as_bool().unwrap_or(false),
+            title: capped("/title"),
+            body: capped("/body"),
             head_sha: text("/head/sha").ok_or_else(|| missing("head.sha"))?,
             head_repo: text("/head/repo/full_name"),
             base_ref: text("/base/ref").ok_or_else(|| missing("base.ref"))?,
@@ -92,6 +104,25 @@ impl PullState {
 
     pub fn fork(&self, full_name: &str) -> bool {
         self.head_repo.as_deref() != Some(full_name)
+    }
+
+    /// Pull request description for review intent: `title` and `body` when `body` is non-empty,
+    /// or `None` when the pull request has no description so commit messages are used instead.
+    pub fn description(&self) -> Option<String> {
+        let body = self
+            .body
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())?;
+        let title = self
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        Some(match title {
+            Some(title) => format!("{title}\n\n{body}"),
+            None => body.to_owned(),
+        })
     }
 }
 
@@ -196,5 +227,53 @@ mod tests {
             read_only.missing(false),
             ["ci_runs", "ci_artifacts", "summary_write", "inline_write"]
         );
+    }
+
+    fn pull_value(title: Option<&str>, body: Option<&str>) -> Value {
+        json!({
+            "number": 7,
+            "state": "open",
+            "merged": false,
+            "draft": false,
+            "title": title,
+            "body": body,
+            "head": {"sha": "abc", "repo": {"full_name": "o/r"}},
+            "base": {"ref": "main", "sha": "def", "repo": {"full_name": "o/r"}}
+        })
+    }
+
+    #[test]
+    fn pull_state_description_combines_title_and_non_empty_body() {
+        let full = PullState::from_json(&pull_value(
+            Some("  Fix retry bound "),
+            Some(" Stops after MAX_RETRIES.\r\n"),
+        ))
+        .expect("pull");
+        assert_eq!(
+            full.description().as_deref(),
+            Some("Fix retry bound\n\nStops after MAX_RETRIES.")
+        );
+
+        let body_only =
+            PullState::from_json(&pull_value(None, Some("Body without title"))).expect("pull");
+        assert_eq!(
+            body_only.description().as_deref(),
+            Some("Body without title")
+        );
+
+        for empty in [None, Some(""), Some("  \r\n\t ")] {
+            let without_body =
+                PullState::from_json(&pull_value(Some("Title alone"), empty)).expect("pull");
+            assert_eq!(without_body.description(), None);
+        }
+    }
+
+    #[test]
+    fn pull_state_caps_oversized_text_on_char_boundary() {
+        let oversized = "я".repeat((MAX_DESCRIPTION_BYTES / 2) + 10);
+        let pull = PullState::from_json(&pull_value(Some("t"), Some(&oversized))).expect("pull");
+        let body = pull.body.as_deref().expect("body");
+        assert!(body.len() <= MAX_DESCRIPTION_BYTES, "len = {}", body.len());
+        assert!(body.chars().all(|c| c == 'я'));
     }
 }

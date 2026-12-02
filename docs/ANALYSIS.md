@@ -50,7 +50,7 @@ sending, and the `budgets.analysis` budgets (attempts, tokens, $, deadline) are 
    4 candidates counts defects and rule violations only, nits come on top.
 
    **Intent.** Discovery, the combined review and expansion rounds get the author's description of the change
-   (commit messages or `--intent-file`, [LOCAL_REVIEW.md](LOCAL_REVIEW.md)) as the first data block, of low trust:
+   (pull request description, `--intent-file`, or commit messages; [LOCAL_REVIEW.md](LOCAL_REVIEW.md)) as the first data block, of low trust:
    it points at code that may do something else, and no verifier or audit sees it.
 
    **Expansion rounds** (`discovery_expansion@2`, `context.expansion_rounds`, default 2; 0 turns them off).

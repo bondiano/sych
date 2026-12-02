@@ -201,7 +201,20 @@ pub struct ReviewArguments {
     #[arg(
         long,
         value_name = "github:CONNECTION:OWNER/REPO:NUMBER",
-        conflicts_with = "base"
+        conflicts_with_all = [
+            "repo",
+            "base",
+            "head",
+            "diff_base",
+            "fake_responses",
+            "policy_ref",
+            "ci_facts",
+            "ci_manifest",
+            "intent_file",
+            "schema_lint",
+            "db_dsn",
+            "db_model_manifest",
+        ]
     )]
     pub change: Option<String>,
     /// Trusted config; for local reviews, defaults to the user config if present.
