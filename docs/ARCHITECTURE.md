@@ -62,7 +62,15 @@ compile, so no build script or proc-macro runs, scip-python gets an empty enviro
 (4096) resident, is killed; an index past `max_index_mb` (512), or a project past `max_files` (5000) source files, is
 not read. Such a project is `ARCHITECTURE_UNAVAILABLE`, never clean. Memory is measured from Linux's `/proc`; where
 there is none, only the time bound holds, and the facts say so. An index is cached in the state directory by its inputs: the indexer and its version,
-whether dependencies are installed, and every blob of the project.
+whether dependencies are installed, the host target (rust-analyzer indexes for it, with each crate's default features)
+and every blob of the project, manifests and lockfiles among them.
+
+What it costs, measured on this repository (611 indexed Rust files, 11.9k items, 35k references) and on the Rust
+fixtures: indexing and building the model take about 2.8 s per side, with rust-analyzer at about 280 MB resident and
+an index of 12.7 MB; from the cache, building the model takes about 0.5 s per side. A finding adds only its reason to the
+packet of its file, whose changed lines the packet holds anyway: the fixture's four new findings added about 180 of
+4230 packet tokens and no code span. Existing debt adds nothing to the packets or the result (this repository has 85
+such findings).
 
 ## What is complete
 
