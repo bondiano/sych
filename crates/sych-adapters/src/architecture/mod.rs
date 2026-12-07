@@ -305,8 +305,9 @@ pub fn sources_of<'p>(
         .collect()
 }
 
-/// Where the index of these inputs is kept: the indexer and toolchain, whether dependencies
-/// are installed, and every blob of the project. `None` without a state directory.
+/// Where the index of these inputs is kept: the indexer and its version, whether dependencies
+/// are installed, the target, and every blob of the project, manifests and lockfiles among them.
+/// `None` without a state directory.
 fn cache_key(
     language: Language,
     dir: &str,
@@ -314,10 +315,13 @@ fn cache_key(
     options: &Options<'_>,
 ) -> Option<PathBuf> {
     let tool = indexer(language);
+    // The host target: rust-analyzer indexes for it, with each crate's default features, which
+    // the manifests among the blobs set.
     let mut input = format!(
-        "architecture-index v1\n{language:?}\n{dir}\n{tool} {}\n{}\n",
+        "architecture-index v2\n{language:?}\n{dir}\n{tool} {}\n{}\n{}\n",
         tools::sole_pinned(tool).map_or("unpinned", |t| t.version.as_str()),
         options.tooling.dependency_install,
+        tools::host_target(),
     );
     for (path, oid) in &blobs.blobs {
         if under(path.as_str(), dir) || !path.as_str().contains('/') {
