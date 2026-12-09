@@ -287,7 +287,7 @@ pub struct ReviewArguments {
 #[derive(clap::Args)]
 pub struct CostArguments {
     /// Print the upper bound of the review's model use (calls, tokens, money) and stop before the
-    /// first model call; nothing is stored. JSON with --format json
+    /// first model call; no run is stored. JSON with --format json
     #[arg(long, conflicts_with_all = ["output", "out_dir", "open", "fixes_patch", "change"])]
     pub estimate: bool,
     /// Run without asking when the upper bound is over `confirm_above_micro_usd`

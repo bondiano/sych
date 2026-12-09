@@ -89,7 +89,7 @@ pub(super) fn check(
             let estimate = of(plan, routing, budget);
             if estimate.above(above) && !ask(&estimate) {
                 return Err(Failure::Cancelled(
-                    "not confirmed; no model was called and nothing was stored".into(),
+                    "not confirmed; no model was called and no run was stored".into(),
                 ));
             }
 
@@ -220,7 +220,7 @@ fn usd(m: MicroUsd) -> String {
 /// The estimate as the terminal shows it.
 pub fn text(e: &Estimate) -> String {
     let mut out = String::from(
-        "Estimate: an upper bound, not a forecast; no model was called and nothing was stored.\n",
+        "Estimate: an upper bound, not a forecast; no model was called and no run was stored.\n",
     );
     let _ = writeln!(out, "Units: {}", e.units.len());
     for unit in &e.units {

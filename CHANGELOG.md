@@ -23,7 +23,7 @@ change CLI flags, JSON schemas, or the database schema.
 
 - **Cost preview.** `sych review --estimate` plans the review and prints its
   upper bound of calls, tokens and money, then stops before the first model
-  call with nothing stored. On a terminal, a review whose money ceiling is over
+  call with no run stored. On a terminal, a review whose money ceiling is over
   `confirm_above_micro_usd` (ten cents by default) asks first; `--yes` skips
   the question, and without a terminal it never asks.
 

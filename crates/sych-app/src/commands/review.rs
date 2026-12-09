@@ -115,15 +115,19 @@ fn gate(args: &ReviewArguments) -> anyhow::Result<review::Gate> {
     Ok(review::Gate::Confirm { above, ask })
 }
 
-/// Shows the estimate on the terminal and reads a yes.
+/// Shows the estimate on the terminal and reads a yes; an estimate that cannot be shown is a no.
 fn ask(estimate: &review::Estimate) -> bool {
     let mut err = io::stderr();
-    let _ = write!(
+    let shown = write!(
         err,
         "{}Run the review? [y/N] ",
         review::estimate_text(estimate)
-    );
-    let _ = err.flush();
+    )
+    .and_then(|()| err.flush());
+    if shown.is_err() {
+        return false;
+    }
+
     let mut answer = String::new();
     io::stdin().lock().read_line(&mut answer).is_ok()
         && matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")

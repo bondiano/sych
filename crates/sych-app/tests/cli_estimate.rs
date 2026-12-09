@@ -1,5 +1,5 @@
 //! `sych review --estimate` pins and plans the review, then stops before the first model call:
-//! no model is asked and nothing is stored; the real run on the same snapshot stays within the
+//! no model is asked and no run is stored; the real run on the same snapshot stays within the
 //! estimate, and without a terminal it never asks for confirmation.
 
 use std::fs;
@@ -109,7 +109,7 @@ fn json(out: &Output) -> Value {
     serde_json::from_slice(&out.stdout).expect("json")
 }
 
-/// Every file under `dir` but the two config files.
+/// Every file under `dir` but the two config files and the repository's sources.
 fn written(dir: &Path) -> Vec<String> {
     let mut found = Vec::new();
     let mut stack = vec![dir.to_owned()];
@@ -148,6 +148,8 @@ fn an_estimate_asks_no_model_and_stores_nothing() {
     assert_eq!(estimate["routes"][0]["profile"], "cheap_api");
 
     let text = review(dir.path(), "roles", &["--estimate"]);
+    assert_eq!(model.calls(), Vec::<String>::new(), "no model call");
+    assert_eq!(written(dir.path()), Vec::<String>::new(), "nothing stored");
     let text = String::from_utf8_lossy(&text.stdout);
     assert!(text.starts_with("Estimate: an upper bound"), "{text}");
     assert!(text.contains("$0.182400"), "{text}");
@@ -166,7 +168,9 @@ fn the_real_run_stays_within_its_estimate_and_never_asks_without_a_terminal() {
     let report = json(&review(dir.path(), "roles", &["--format", "json"]));
     let usage = &report["review_result"]["usage_summary"];
     assert!(usage["model_attempts"].as_u64().expect("attempts") > 0);
-    let within = |used: &Value, cap: &Value| used.as_u64() <= cap.as_u64();
+    let within = |used: &Value, cap: &Value| {
+        used.as_u64().expect("used") <= cap.as_u64().expect("a ceiling")
+    };
     assert!(within(&usage["model_attempts"], &estimate["max_attempts"]));
     assert!(within(
         &usage["input_tokens"],
@@ -204,6 +208,11 @@ fn the_fake_model_costs_nothing_and_estimate_conflicts_with_outputs() {
             .args(flags)
             .output()
             .expect("sych");
-        assert_eq!(out.status.code(), Some(2), "{flags:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{flags:?}: {stderr}");
+        assert!(
+            stderr.contains("cannot be used with"),
+            "{flags:?}: {stderr}"
+        );
     }
 }
