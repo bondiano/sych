@@ -480,7 +480,8 @@ pub(crate) async fn observe(
 }
 
 impl Storage {
-    /// The delivered summary operation of a change, shaped as a claim for re-rendering.
+    /// The delivered operation of a change's summary, its first comment when split, shaped as a
+    /// claim for re-rendering.
     pub async fn delivered_summary(
         &self,
         change_id: i64,
@@ -493,7 +494,7 @@ impl Storage {
             "
              FROM publication_operations o JOIN publication_objects p ON p.id = o.object_id
              JOIN changes c ON c.id = p.change_id
-             WHERE p.change_id = $1 AND p.kind = 'SUMMARY' AND o.state = 'DELIVERED'
+             WHERE p.change_id = $1 AND p.slot = 'summary' AND o.state = 'DELIVERED'
              ORDER BY o.id DESC LIMIT 1"
         ))
         .bind(change_id)

@@ -14,6 +14,14 @@ change CLI flags, JSON schemas, or the database schema.
   intent, fork heads never run, and reports link excerpts to GitLab blobs and
   name the request `!N` (`GROUP/PROJECT!N` in the HTML report).
 
+### Fixed
+
+- **A long PR summary is split, not cut.** A summary over GitHub's comment
+  limit continues in further comments (`part i/N`, each with its own marker)
+  instead of hiding most unknowns behind "N more not shown"; a later shorter
+  revision rewrites the parts it no longer needs. A summary that fits stays
+  one comment, unchanged.
+
 ## 0.3.0 — 2026-12-02
 
 The second public release: zero-flag local and remote GitHub CLI reviews, an
