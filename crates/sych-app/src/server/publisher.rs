@@ -3,8 +3,8 @@
 
 use sych_adapters::github::{CheckOutput, Comment, MAX_PR_FILES, Secret, TokenScope};
 use sych_core::publication::{
-    InlineAnchor, Placement, SummaryContext, dismiss, gone_body, inline_body, plan, render_summary,
-    revisit,
+    InlineAnchor, Placement, Planned, SummaryContext, dismiss, gone_body, inline_body, plan,
+    render_summary, render_summary_parts, revisit, summary_part_gone,
 };
 use sych_core::scm::{ScmError, ScmErrorKind};
 use sych_core::{Candidate, DiffManifest, Lifecycle, ReviewResult, RunFacts, RunId, Timestamp};
@@ -24,6 +24,15 @@ pub(super) struct Written {
 
 pub(super) fn bad(m: impl Into<String>) -> ScmError {
     ScmError::new(ScmErrorKind::UnsupportedCapability, m)
+}
+
+/// Which comment of a split summary a slot holds: 1 for `summary`, `i` for `summary:{i}`; a later
+/// part is numbered from 2, so anything else reads as the first and fails its marker check.
+fn summary_part(slot: &str) -> usize {
+    slot.strip_prefix("summary:")
+        .and_then(|i| i.parse().ok())
+        .filter(|&i| i >= 2)
+        .unwrap_or(1)
 }
 
 fn wait(e: &ScmError) -> i64 {
@@ -183,8 +192,8 @@ impl Engine {
         Ok((result, manifest))
     }
 
-    /// The body of the claimed operation, from the immutable result. The summary also queues the
-    /// inline comments of its revision before it is sent.
+    /// The body of the claimed operation, from the immutable result. The summary's first comment
+    /// also queues the inline comments of its revision and its later comments before it is sent.
     pub(super) async fn render(
         &self,
         c: &PublishClaim,
@@ -232,40 +241,23 @@ impl Engine {
                 .collect()
         };
         let planned = plan(&result, &manifest, &pick(false), &pick(true), complete);
-        if c.kind == ObjectKind::Summary {
-            let items: Vec<(String, String)> = planned
-                .iter()
-                .filter(|p| !p.already_inline)
-                .filter_map(|p| match &p.placement {
-                    Placement::Inline { anchor } => {
-                        Some((p.fingerprint.clone(), serde_json::to_string(anchor).ok()?))
-                    }
-                    Placement::Summary { .. } => None,
-                })
-                .collect();
-            let at = (self.now)().as_second();
-            let Some(result_id) = c.result_id.as_deref() else {
-                anyhow::bail!("summary operation {} has no result", c.op_id);
-            };
-            storage
-                .enqueue_inline(c.change_id, &c.run_id, result_id, c.generation, &items, at)
-                .await?;
-            let run = RunId(c.run_id.parse()?);
-            let facts: RunFacts = storage
-                .load_artifact(&c.partition.tenant_id, run, "facts")
-                .await
-                .unwrap_or_default();
-            let posted = storage.posted_inline(c.change_id).await?;
-            let edits = revisit(&posted, &result, &manifest, &facts);
-            storage
-                .enqueue_inline_edits(&edits, &c.run_id, result_id, c.generation, at)
+        let part = summary_part(&c.slot);
+        let at = (self.now)().as_second();
+        if c.kind == ObjectKind::Summary && part == 1 {
+            self.queue_inline(c, &result, &manifest, &planned, at)
                 .await?;
         }
 
         let earlier = self.earlier(&c.partition.tenant_id, &result).await;
+        // A later comment's marker is the first one's with `:{part}`.
+        let suffix = format!(":{part}");
+        let marker = match part {
+            1 => c.marker.as_str(),
+            _ => c.marker.strip_suffix(&suffix).unwrap_or(&c.marker),
+        };
         let ctx = SummaryContext {
             earlier: &earlier,
-            marker: &c.marker,
+            marker,
             repo: Some(repo),
             head_sha: manifest.head.hex(),
             base_sha: manifest.diff_base.hex(),
@@ -275,7 +267,78 @@ impl Engine {
                 .map(|u| format!("{}/ui/runs/{}", u.trim_end_matches('/'), c.run_id)),
             duration_seconds: None,
         };
-        Ok(render_summary(&result, &planned, &ctx))
+        if c.kind == ObjectKind::Check {
+            return Ok(render_summary(&result, &planned, &ctx));
+        }
+
+        let mut parts = render_summary_parts(&result, &planned, &ctx);
+        if part == 1 {
+            let Some(result_id) = c.result_id.as_deref() else {
+                anyhow::bail!("summary operation {} has no result", c.op_id);
+            };
+            storage
+                .enqueue_summary_parts(
+                    c.change_id,
+                    &c.run_id,
+                    result_id,
+                    c.generation,
+                    parts.len(),
+                    at,
+                )
+                .await?;
+        }
+
+        if part > parts.len() {
+            return Ok(summary_part_gone(&c.marker, result.language));
+        }
+
+        let body = parts.swap_remove(part - 1);
+        anyhow::ensure!(
+            body.contains(&format!("<!-- {} -->", c.marker)),
+            "summary part {part} does not carry its marker {}",
+            c.marker
+        );
+        Ok(body)
+    }
+
+    /// Queues the inline comments the summary's revision plans and the rewrites of delivered
+    /// ones it no longer reports.
+    async fn queue_inline(
+        &self,
+        c: &PublishClaim,
+        result: &ReviewResult,
+        manifest: &DiffManifest,
+        planned: &[Planned],
+        at: i64,
+    ) -> anyhow::Result<()> {
+        let storage = &self.app.storage;
+        let items: Vec<(String, String)> = planned
+            .iter()
+            .filter(|p| !p.already_inline)
+            .filter_map(|p| match &p.placement {
+                Placement::Inline { anchor } => {
+                    Some((p.fingerprint.clone(), serde_json::to_string(anchor).ok()?))
+                }
+                Placement::Summary { .. } => None,
+            })
+            .collect();
+        let Some(result_id) = c.result_id.as_deref() else {
+            anyhow::bail!("summary operation {} has no result", c.op_id);
+        };
+        storage
+            .enqueue_inline(c.change_id, &c.run_id, result_id, c.generation, &items, at)
+            .await?;
+        let run = RunId(c.run_id.parse()?);
+        let facts: RunFacts = storage
+            .load_artifact(&c.partition.tenant_id, run, "facts")
+            .await
+            .unwrap_or_default();
+        let posted = storage.posted_inline(c.change_id).await?;
+        let edits = revisit(&posted, result, manifest, &facts);
+        storage
+            .enqueue_inline_edits(&edits, &c.run_id, result_id, c.generation, at)
+            .await?;
+        Ok(())
     }
 
     pub(super) async fn send(

@@ -9,9 +9,15 @@ use super::prose::prose;
 use super::{Placement, Planned, reason_text, tr};
 use crate::model::MODEL_QUOTA_EXHAUSTED;
 use crate::{
-    Candidate, CodeRef, Coverage, ExecutionOutcome, Finding, FindingCategory, GENERATED_IN_CHANGE,
-    Lifecycle, ObligationStatus, ReviewResult, Severity, SourceSide,
+    Candidate, Coverage, ExecutionOutcome, Finding, FindingCategory, Lifecycle, ReviewResult,
+    Severity, SourceSide,
 };
+
+mod lists;
+mod parts;
+
+use lists::{optional, unknowns};
+pub use parts::{render_summary_parts, summary_part_gone};
 
 /// What the summary needs besides the result.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,12 +38,18 @@ pub struct SummaryContext<'a> {
 /// GitHub refuses a comment over 65 536 characters; the summary stays below with room to spare.
 const MAX_BODY: usize = 60_000;
 
-/// How much of each section a summary shows: everything, or headings only when the full text
-/// would be over [`MAX_BODY`].
+/// How much of each section a summary shows when the full text would be over [`MAX_BODY`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Detail {
     Full,
+    /// Headings only: a text with no later comments to continue in, the check run's.
     Brief,
+    /// The first of several comments: the folded lists, improvements and the agent prompt go to
+    /// the `more` later ones; `brief` drops the problems' details too when even that is over.
+    First {
+        more: usize,
+        brief: bool,
+    },
 }
 
 fn short(sha: &str) -> &str {
@@ -52,7 +64,8 @@ fn quota_exhausted(result: &ReviewResult) -> bool {
 }
 
 /// Renders the summary of `result` with the inline plan of its revision, in the result's
-/// language.
+/// language, as one text: headings only when the full one is over the limit. The check run
+/// shows it; the comments use [`render_summary_parts`].
 pub fn render_summary(result: &ReviewResult, plan: &[Planned], ctx: &SummaryContext<'_>) -> String {
     let full = render(result, plan, ctx, Detail::Full);
     if full.len() <= MAX_BODY {
@@ -112,6 +125,18 @@ fn render(
         out.push_str("\n</details>\n");
     } else {
         unknowns(&mut out, result, ctx.earlier, detail);
+    }
+
+    if let Detail::First { more: 1.., .. } = detail {
+        let _ = writeln!(
+            out,
+            "\n_{}_",
+            tr(
+                l,
+                "Continued in the next comments: the full summary is over GitHub's size limit.",
+                "Продолжение в следующих комментариях: полная сводка больше лимита GitHub."
+            )
+        );
     }
 
     if detail == Detail::Full {
@@ -291,7 +316,7 @@ fn problem(
         let _ = writeln!(out, "\n{}: {when}", tr(l, "When", "Когда"));
     }
 
-    if inline || detail == Detail::Brief {
+    if inline || matches!(detail, Detail::Brief | Detail::First { brief: true, .. }) {
         return;
     }
 
@@ -301,206 +326,6 @@ fn problem(
 
     out.push('\n');
     details(out, f, l, false);
-}
-
-/// Whether two candidates point at the same code: same side and path, overlapping lines or the
-/// same lines' content.
-fn same_code(a: &Candidate, b: &Candidate) -> bool {
-    let near = |x: &CodeRef, y: &CodeRef| {
-        x.side == y.side
-            && x.path == y.path
-            && (x.content_sha256 == y.content_sha256
-                || (x.start_line <= y.end_line && y.start_line <= x.end_line))
-    };
-    a.anchors
-        .iter()
-        .any(|x| b.anchors.iter().any(|y| near(x, y)))
-}
-
-/// The open questions this revision asks again at code the previous one left open, and the rest.
-fn repeated(result: &ReviewResult, earlier: &[Candidate]) -> (Vec<String>, Vec<String>) {
-    let asked: Vec<String> = result
-        .unresolved_candidates
-        .iter()
-        .filter(|c| earlier.iter().any(|e| same_code(c, e)))
-        .map(Candidate::open_question)
-        .collect();
-    result
-        .unresolved_questions
-        .iter()
-        .cloned()
-        .partition(|q| asked.contains(q))
-}
-
-/// Paths the change's own marker kept from the reviewer.
-fn hidden_paths(result: &ReviewResult) -> Vec<String> {
-    let l = result.language;
-    // Only the change's own marker kept these from the reviewer: a reader must look at them.
-    result
-        .excluded_or_unreviewed
-        .iter()
-        .filter(|g| g.reason == GENERATED_IN_CHANGE)
-        .map(|g| {
-            format!(
-                "{} `{}` — {}",
-                tr(l, "**hidden by this change**", "**скрыт этим изменением**"),
-                g.path,
-                tr(
-                    l,
-                    "its own content marks it generated; the reviewer did not see it, check it by hand",
-                    "его собственное содержимое объявляет его сгенерированным; ревьюер его не видел, проверьте вручную"
-                )
-            )
-        })
-        .collect()
-}
-
-fn unknowns(out: &mut String, result: &ReviewResult, earlier: &[Candidate], detail: Detail) {
-    let l = result.language;
-    let (required, other): (Vec<_>, Vec<_>) = result
-        .obligations
-        .iter()
-        .filter_map(|o| match &o.status {
-            ObligationStatus::Unknown {
-                reason_code,
-                next_evidence_needed,
-            } => Some((
-                o.required,
-                format!(
-                    "{}`{}` {} — {reason_code}; {}: {}",
-                    if o.required {
-                        tr(l, "**required** ", "**обязательное** ")
-                    } else {
-                        ""
-                    },
-                    o.rule_id,
-                    prose(&o.question),
-                    tr(l, "needs", "нужно"),
-                    prose(next_evidence_needed)
-                ),
-            )),
-            _ => None,
-        })
-        .partition(|(required, _)| *required);
-    // Open questions are model text.
-    let (again, fresh) = repeated(result, earlier);
-    let again: Vec<String> = again.iter().map(|q| prose(q)).collect();
-    let other: Vec<String> = other
-        .into_iter()
-        .map(|(_, text)| text)
-        .chain(fresh.iter().map(|q| prose(q)))
-        .collect();
-    let hidden = hidden_paths(result);
-    if hidden.is_empty() && required.is_empty() && other.is_empty() && again.is_empty() {
-        return;
-    }
-
-    let _ = writeln!(
-        out,
-        "\n#### {} ({})\n",
-        tr(
-            l,
-            "Unknown and missing checks",
-            "Неизвестное и непроверенное"
-        ),
-        hidden.len() + required.len() + other.len() + again.len()
-    );
-    for h in &hidden {
-        let _ = writeln!(out, "- {h}");
-    }
-
-    for (_, u) in &required {
-        let _ = writeln!(out, "- {u}");
-    }
-
-    if other.is_empty() && again.is_empty() {
-        return;
-    }
-
-    if detail == Detail::Brief {
-        let _ = writeln!(
-            out,
-            "\n_{} {}._",
-            other.len() + again.len(),
-            tr(
-                l,
-                "more not shown: the full summary is over GitHub's size limit",
-                "не показано: полная сводка больше лимита GitHub"
-            )
-        );
-        return;
-    }
-
-    for (items, title) in [
-        (
-            &other,
-            tr(
-                l,
-                "Other checks and open questions",
-                "Прочие проверки и открытые вопросы",
-            ),
-        ),
-        (
-            &again,
-            tr(
-                l,
-                "Still open from the previous revision, at the same code",
-                "Остались открытыми с прошлой ревизии, на том же коде",
-            ),
-        ),
-    ] {
-        if items.is_empty() {
-            continue;
-        }
-
-        let _ = writeln!(
-            out,
-            "\n<details><summary>{title} ({})</summary>\n",
-            items.len()
-        );
-        for u in items {
-            let _ = writeln!(out, "- {u}");
-        }
-
-        let _ = writeln!(out, "\n</details>");
-    }
-}
-
-fn optional(out: &mut String, result: &ReviewResult) {
-    let l = result.language;
-    let optional: Vec<_> = result
-        .findings
-        .iter()
-        .filter(|f| {
-            matches!(
-                f.category,
-                FindingCategory::Improvement | FindingCategory::Nit
-            )
-        })
-        .collect();
-    if !optional.is_empty() {
-        let _ = writeln!(
-            out,
-            "\n<details><summary>{} ({}) — {}</summary>\n",
-            tr(l, "Improvements and nitpicks", "Улучшения и мелочи"),
-            optional.len(),
-            tr(l, "optional", "необязательно")
-        );
-        for f in &optional {
-            let basis = f
-                .rule_id
-                .as_deref()
-                .unwrap_or_else(|| tr(l, "preference", "предпочтение"));
-            let at = lines(f).map(|at| format!(" (`{at}`)")).unwrap_or_default();
-            let _ = writeln!(
-                out,
-                "- {} · {basis}: {}{at}",
-                category(l, f.category),
-                prose(&f.title)
-            );
-        }
-        let _ = writeln!(out, "\n</details>");
-    }
 }
 
 fn footer(out: &mut String, result: &ReviewResult, ctx: &SummaryContext<'_>) {

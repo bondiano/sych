@@ -279,6 +279,127 @@ impl crate::Storage {
         Ok(())
     }
 
+    /// Queues the later comments of a summary revision split into `parts` comments: objects
+    /// `summary:{i}` for `2..=parts`, created once. A delivered one above `parts` takes the
+    /// revision too and is rewritten as no longer used; an undelivered one there is dropped.
+    /// Older unsent revisions of all of them are superseded. A revision older than the
+    /// summary's latest queues nothing.
+    pub async fn enqueue_summary_parts(
+        &self,
+        change_id: i64,
+        run_id: &str,
+        result_id: &str,
+        generation: i64,
+        parts: usize,
+        at: i64,
+    ) -> Result<(), StorageError> {
+        let mut tx = self.write().await?;
+        let latest: Option<i64> = sqlx::query_scalar(
+            "SELECT desired_generation FROM publication_objects
+             WHERE change_id = $1 AND slot = 'summary'",
+        )
+        .bind(change_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if latest.is_some_and(|latest| latest > generation) {
+            return Ok(());
+        }
+
+        let mut queued = Vec::new();
+        for i in 2..=parts {
+            // A part a newer revision already took is left to it.
+            let object: Option<i64> = sqlx::query_scalar(
+                "INSERT INTO publication_objects (change_id, slot, kind, marker,
+                     desired_generation, desired_result_id, updated_at)
+                 VALUES ($1, $2, 'SUMMARY', $3, $4, $5, $6)
+                 ON CONFLICT (change_id, slot) DO UPDATE SET
+                     desired_generation = excluded.desired_generation,
+                     desired_result_id = excluded.desired_result_id,
+                     updated_at = excluded.updated_at
+                 WHERE publication_objects.desired_generation <= excluded.desired_generation
+                 RETURNING id",
+            )
+            .bind(change_id)
+            .bind(format!("summary:{i}"))
+            .bind(format!("sych:summary:{change_id}:{i}"))
+            .bind(generation)
+            .bind(result_id)
+            .bind(at)
+            .fetch_optional(&mut *tx)
+            .await?;
+            queued.extend(object);
+        }
+
+        let rows = sqlx::query(
+            "SELECT id, slot, remote_id FROM publication_objects
+             WHERE change_id = $1 AND kind = 'SUMMARY' AND slot LIKE 'summary:%'
+                 AND desired_generation <= $2",
+        )
+        .bind(change_id)
+        .bind(generation)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut dropped = Vec::new();
+        for r in &rows {
+            let (id, slot, remote): (i64, String, Option<String>) = (r.get(0), r.get(1), r.get(2));
+            let index = slot
+                .strip_prefix("summary:")
+                .and_then(|i| i.parse::<usize>().ok());
+            if index.is_none_or(|i| i <= parts) {
+                continue;
+            }
+
+            if remote.is_none() {
+                dropped.push(id);
+                continue;
+            }
+
+            sqlx::query(
+                "UPDATE publication_objects SET desired_generation = $1, desired_result_id = $2,
+                     updated_at = $3 WHERE id = $4",
+            )
+            .bind(generation)
+            .bind(result_id)
+            .bind(at)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            queued.push(id);
+        }
+
+        // Only older revisions are superseded: a stale render never cancels a newer one's parts.
+        for object in queued.iter().chain(&dropped) {
+            sqlx::query(
+                "UPDATE publication_operations SET state = 'SUPERSEDED', finished_at = $1
+                 WHERE object_id = $2 AND state = 'PENDING' AND generation < $3",
+            )
+            .bind(at)
+            .bind(object)
+            .bind(generation)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        for object in &queued {
+            sqlx::query(
+                "INSERT INTO publication_operations (object_id, run_id, result_id, generation,
+                     state, next_action_at, created_at)
+                 VALUES ($1, $2, $3, $4, 'PENDING', $5, $6)
+                 ON CONFLICT (object_id, generation) DO NOTHING",
+            )
+            .bind(object)
+            .bind(run_id)
+            .bind(result_id)
+            .bind(generation)
+            .bind(at)
+            .bind(at)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// `(fingerprint, rejected)` of the change's inline objects; `rejected` when the provider
     /// refused the position and nothing was delivered.
     pub async fn inline_objects(
