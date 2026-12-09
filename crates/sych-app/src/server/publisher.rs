@@ -26,10 +26,12 @@ pub(super) fn bad(m: impl Into<String>) -> ScmError {
     ScmError::new(ScmErrorKind::UnsupportedCapability, m)
 }
 
-/// Which comment of a split summary a slot holds: 1 for `summary`, `i` for `summary:{i}`.
+/// Which comment of a split summary a slot holds: 1 for `summary`, `i` for `summary:{i}`; a later
+/// part is numbered from 2, so anything else reads as the first and fails its marker check.
 fn summary_part(slot: &str) -> usize {
     slot.strip_prefix("summary:")
         .and_then(|i| i.parse().ok())
+        .filter(|&i| i >= 2)
         .unwrap_or(1)
 }
 

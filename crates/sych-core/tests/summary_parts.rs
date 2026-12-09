@@ -10,6 +10,7 @@ use sych_core::publication::{
 };
 use sych_core::{FindingCategory, ReviewLanguage, ReviewResult, decode, sha256};
 
+/// The publication limit of one comment (`MAX_BODY`), under GitHub's 65 536 characters.
 const LIMIT: usize = 60_000;
 
 fn result() -> ReviewResult {
@@ -85,7 +86,8 @@ fn an_oversized_summary_lists_every_unknown_across_ordered_comments() {
         );
         if i > 0 {
             let head = format!("<!-- sych:summary:7:{} -->\n", i + 1);
-            assert!(part.starts_with(&head), "part {}: {}", i + 1, &part[..80]);
+            let start: String = part.chars().take(80).collect();
+            assert!(part.starts_with(&head), "part {}: {start}", i + 1);
             assert!(part.contains(&format!("part {}/{n}", i + 1)));
             assert!(part.contains("Head `bbbbbbbbbbbb`"));
         }
@@ -148,4 +150,23 @@ fn an_entry_longer_than_half_a_comment_is_kept_whole() {
     assert!(parts.len() >= 2);
     assert!(parts.iter().all(|p| p.len() <= LIMIT));
     assert!(parts[1..].iter().any(|p| p.contains(&long)), "kept whole");
+}
+
+#[test]
+fn an_entry_longer_than_a_comment_is_cut_to_fit() {
+    let mut r = result();
+    r.unresolved_questions = vec![format!("Huge question {}", "q".repeat(70_000))];
+    r.unresolved_questions.extend(questions(600));
+    let parts = render_summary_parts(&r, &[], &ctx());
+    assert!(parts.iter().all(|p| p.len() <= LIMIT));
+    assert!(
+        parts[1..]
+            .iter()
+            .any(|p| p.contains("Huge question") && p.contains("…\n"))
+    );
+    assert!(
+        questions(600)
+            .iter()
+            .all(|q| parts.concat().contains(q.as_str()))
+    );
 }
