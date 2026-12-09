@@ -137,3 +137,15 @@ fn problems_too_long_for_one_comment_keep_their_headings_in_the_first() {
     assert!(parts[0].contains("1 more in the next comments"));
     assert!(parts[1].contains("Does any consumer rely on event ordering?"));
 }
+
+#[test]
+fn an_entry_longer_than_half_a_comment_is_kept_whole() {
+    let mut r = result();
+    let long = format!("Long question {}", "q".repeat(40_000));
+    r.unresolved_questions = vec![long.clone(), "Short question".into()];
+    r.unresolved_questions.extend(questions(200));
+    let parts = render_summary_parts(&r, &[], &ctx());
+    assert!(parts.len() >= 2);
+    assert!(parts.iter().all(|p| p.len() <= LIMIT));
+    assert!(parts[1..].iter().any(|p| p.contains(&long)), "kept whole");
+}

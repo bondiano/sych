@@ -307,33 +307,36 @@ impl crate::Storage {
 
         let mut queued = Vec::new();
         for i in 2..=parts {
-            queued.push(
-                sqlx::query_scalar(
-                    "INSERT INTO publication_objects (change_id, slot, kind, marker,
-                         desired_generation, desired_result_id, updated_at)
-                     VALUES ($1, $2, 'SUMMARY', $3, $4, $5, $6)
-                     ON CONFLICT (change_id, slot) DO UPDATE SET
-                         desired_generation = excluded.desired_generation,
-                         desired_result_id = excluded.desired_result_id,
-                         updated_at = excluded.updated_at
-                     RETURNING id",
-                )
-                .bind(change_id)
-                .bind(format!("summary:{i}"))
-                .bind(format!("sych:summary:{change_id}:{i}"))
-                .bind(generation)
-                .bind(result_id)
-                .bind(at)
-                .fetch_one(&mut *tx)
-                .await?,
-            );
+            // A part a newer revision already took is left to it.
+            let object: Option<i64> = sqlx::query_scalar(
+                "INSERT INTO publication_objects (change_id, slot, kind, marker,
+                     desired_generation, desired_result_id, updated_at)
+                 VALUES ($1, $2, 'SUMMARY', $3, $4, $5, $6)
+                 ON CONFLICT (change_id, slot) DO UPDATE SET
+                     desired_generation = excluded.desired_generation,
+                     desired_result_id = excluded.desired_result_id,
+                     updated_at = excluded.updated_at
+                 WHERE publication_objects.desired_generation <= excluded.desired_generation
+                 RETURNING id",
+            )
+            .bind(change_id)
+            .bind(format!("summary:{i}"))
+            .bind(format!("sych:summary:{change_id}:{i}"))
+            .bind(generation)
+            .bind(result_id)
+            .bind(at)
+            .fetch_optional(&mut *tx)
+            .await?;
+            queued.extend(object);
         }
 
         let rows = sqlx::query(
             "SELECT id, slot, remote_id FROM publication_objects
-             WHERE change_id = $1 AND kind = 'SUMMARY' AND slot LIKE 'summary:%'",
+             WHERE change_id = $1 AND kind = 'SUMMARY' AND slot LIKE 'summary:%'
+                 AND desired_generation <= $2",
         )
         .bind(change_id)
+        .bind(generation)
         .fetch_all(&mut *tx)
         .await?;
         let mut dropped = Vec::new();
@@ -364,10 +367,11 @@ impl crate::Storage {
             queued.push(id);
         }
 
+        // Only older revisions are superseded: a stale render never cancels a newer one's parts.
         for object in queued.iter().chain(&dropped) {
             sqlx::query(
                 "UPDATE publication_operations SET state = 'SUPERSEDED', finished_at = $1
-                 WHERE object_id = $2 AND state = 'PENDING' AND generation <> $3",
+                 WHERE object_id = $2 AND state = 'PENDING' AND generation < $3",
             )
             .bind(at)
             .bind(object)

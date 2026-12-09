@@ -95,9 +95,12 @@ impl Packer {
     }
 
     fn list(&mut self, title: &str, items: &[String], continued: &str) {
+        let head = |suffix: &str| format!("\n<details><summary>{title}{suffix}</summary>\n\n");
+        // One entry is cut only when it cannot fit a comment of its own, under its list's head.
+        let room = self.budget - head(continued).len() - CLOSE.len();
         let mut open = false;
         for item in items {
-            let line = clip(&format!("- {item}\n"), self.budget / 2);
+            let line = clip(&format!("- {item}\n"), room);
             if open && self.current.len() + line.len() + CLOSE.len() > self.budget {
                 self.current.push_str(CLOSE);
                 self.flush();
@@ -110,7 +113,7 @@ impl Packer {
                 } else {
                     ""
                 };
-                let head = format!("\n<details><summary>{title}{suffix}</summary>\n\n");
+                let head = head(suffix);
                 if self.current.len() + head.len() + line.len() + CLOSE.len() > self.budget {
                     self.flush();
                 }
@@ -141,7 +144,8 @@ impl Packer {
     }
 }
 
-/// `text` cut to at most `max` bytes at a character boundary.
+/// `text` cut to at most `max` bytes at a character boundary; the walk back ends at 0, which
+/// is always one.
 fn clip(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.to_owned();

@@ -54,7 +54,8 @@ async fn an_oversized_summary_is_published_in_parts_and_a_shorter_one_retires_th
 
     let before = summaries(&w);
     let n = before.len();
-    assert!(n >= 3, "{n} parts");
+    // About 196 kB of questions in parts of under 60 kB each, after the first.
+    assert!((4..=6).contains(&n), "{n} parts");
     for (i, (_, body)) in before.iter().enumerate() {
         let marker = if i == 0 {
             "<!-- sych:summary:1 -->\n".to_owned()
