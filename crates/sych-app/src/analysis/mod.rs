@@ -67,6 +67,9 @@ pub struct Pass {
     /// The parent run whose checkpoint answered; no call was made.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reused_from: Option<sych_core::RunId>,
+    /// What the reused answer's call cost when it was made, when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saved: Option<sych_core::MicroUsd>,
     /// Why the accepted answer was not checkpointed; a successor asks again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checkpoint_error: Option<String>,

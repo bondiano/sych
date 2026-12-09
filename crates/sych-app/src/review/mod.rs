@@ -40,7 +40,7 @@ mod schema;
 mod session;
 mod usage;
 
-pub use request::Request;
+pub use request::{Parent, Request};
 use session::{Session, Stopped};
 
 /// Strict mode: a significant violation (10) outranks incomplete scope (11).
@@ -244,7 +244,8 @@ fn model_profile(
 /// Where a review's run lives: a new local run, or a server run a worker claimed.
 enum Target {
     Local {
-        change_key: String,
+        /// A remote target's URL; a local comparison is keyed by its pinned refs.
+        change_key: Option<String>,
         kind: LocalRun,
         local_head: Option<LocalHead>,
     },
@@ -263,12 +264,8 @@ enum LocalRun {
 
 impl Target {
     fn local(args: &Request, kind: LocalRun, local_head: Option<LocalHead>) -> Self {
-        let change_key = args.target.as_ref().map_or_else(
-            || format!("{}...{}", args.comparison.base, args.comparison.head),
-            |t| t.url.clone(),
-        );
         Self::Local {
-            change_key,
+            change_key: args.target.as_ref().map(|t| t.url.clone()),
             kind,
             local_head,
         }

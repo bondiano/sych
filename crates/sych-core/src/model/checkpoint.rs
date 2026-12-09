@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Role;
-use crate::{RunId, SchemaVersion, Sha256Digest, canonical_sha256};
+use crate::{MicroUsd, RunId, SchemaVersion, Sha256Digest, canonical_sha256};
 
 /// What a routed task's answer depends on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +36,10 @@ pub struct Checkpoint {
     /// The run whose model call produced the answer.
     pub run_id: RunId,
     pub output: serde_json::Value,
+    /// What the call that produced the answer cost: settled charges, else list-price
+    /// estimates; none when neither was known. Not part of the key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<MicroUsd>,
 }
 
 impl CheckpointDeps {

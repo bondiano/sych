@@ -21,6 +21,8 @@ export interface ReportStrings {
   snapshotExpired: string
   costKnown: string
   unknownCostCalls: string
+  reusedCalls: string
+  notSpent: string
   modelCalls: string
   tokensInOut: string
   engine: string
@@ -102,6 +104,8 @@ const EN: ReportStrings = {
   snapshotExpired: 'Source snapshot expired; findings remain from the saved result.',
   costKnown: 'known',
   unknownCostCalls: 'of unknown cost',
+  reusedCalls: 'reused from an earlier run',
+  notSpent: 'not spent again',
   modelCalls: 'Model calls',
   tokensInOut: 'Tokens in / out',
   engine: 'Engine',
@@ -183,6 +187,8 @@ const RU: ReportStrings = {
   snapshotExpired: 'Срок хранения исходного кода истёк. Замечания доступны в сохранённом отчёте.',
   costKnown: 'учтено',
   unknownCostCalls: 'с неизвестной стоимостью',
+  reusedCalls: 'взято из прошлого запуска',
+  notSpent: 'не потрачено повторно',
   modelCalls: 'Вызовы моделей',
   tokensInOut: 'Токены вход / выход',
   engine: 'Движок',

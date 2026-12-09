@@ -80,6 +80,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                 },
                 attempt_ids: Vec::new(),
                 reused_from: None,
+                saved: None,
                 checkpoint_error: None,
             });
             return;

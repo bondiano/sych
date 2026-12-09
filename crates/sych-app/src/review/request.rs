@@ -43,8 +43,8 @@ pub struct Request {
     pub run_mode: RunMode,
     /// A `deep` manual server run: roles start at `models.deep_roles`.
     pub deep: bool,
-    /// The parent of a successor server run, whose checkpoints may be reused.
-    pub parent: Option<RunId>,
+    /// The run whose checkpoints may be reused.
+    pub parent: Parent,
     /// `eval measure --replay`: discoveries of an earlier run to verify again, instead of a
     /// new search.
     pub replay: Option<Vec<Discovered>>,
@@ -96,7 +96,7 @@ impl Request {
             waivers: Vec::new(),
             run_mode: RunMode::PersonalLocal,
             deep: false,
-            parent: None,
+            parent: Parent::Latest,
             replay: None,
             intent_file: None,
             intent: None,
@@ -109,6 +109,27 @@ impl Request {
             db_model_manifest: None,
             repository_full_name: None,
             prior_revision: PriorRevisionContext::default(),
+        }
+    }
+}
+
+/// The earlier run whose model answers a review may reuse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Parent {
+    /// A local CLI review's default: the latest completed run of its change; none elsewhere.
+    Latest,
+    /// `--fresh`: none.
+    None,
+    /// A successor server run's parent, or `--parent RUN`.
+    Run(RunId),
+}
+
+impl Parent {
+    /// The run named so far; `Latest` names none until a local review looks it up.
+    pub const fn run(self) -> Option<RunId> {
+        match self {
+            Self::Run(run) => Some(run),
+            Self::Latest | Self::None => None,
         }
     }
 }

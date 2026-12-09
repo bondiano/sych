@@ -85,6 +85,23 @@ pub struct UsageSummary {
     /// Per-rule model spend for prompt-evaluated rules; deterministic `check:` rules make zero calls.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub by_rule: Vec<RuleUsage>,
+    /// Model answers taken from an earlier run's checkpoints: no call was made for them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub reused_calls: u32,
+    /// What those answers cost when they were made, as far as known: money this run did not
+    /// spend.
+    #[serde(default, skip_serializing_if = "is_free")]
+    pub saved: MicroUsd,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's `skip_serializing_if` passes a reference
+const fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's `skip_serializing_if` passes a reference
+const fn is_free(m: &MicroUsd) -> bool {
+    m.0 == 0
 }
 
 /// One model route of the run: how it bills and which caps are hard.

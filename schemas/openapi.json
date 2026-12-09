@@ -6640,11 +6640,21 @@
             "minimum": 0,
             "type": "integer"
           },
+          "reused_calls": {
+            "description": "Model answers taken from an earlier run's checkpoints: no call was made for them.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "routes": {
             "items": {
               "$ref": "#/components/schemas/RouteUsage"
             },
             "type": "array"
+          },
+          "saved": {
+            "$ref": "#/components/schemas/MicroUsd",
+            "description": "What those answers cost when they were made, as far as known: money this run did not\nspend."
           },
           "unknown_usage_attempts": {
             "description": "Dispatched attempts whose tokens were not reported; the token sums leave them out.",

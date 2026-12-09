@@ -363,6 +363,7 @@ pub(super) fn record<T>(
         status,
         attempt_ids: outcome.attempts.iter().map(|a| a.attempt_id).collect(),
         reused_from: outcome.reused_from,
+        saved: outcome.saved,
         checkpoint_error: outcome.unkept.clone(),
     });
 }

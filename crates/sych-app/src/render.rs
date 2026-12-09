@@ -162,6 +162,17 @@ pub fn summary(result: &ReviewResult, head_kind: SnapshotHeadKind) -> String {
 
         let _ = writeln!(out, "{}", terminal_line(&finding.title));
     }
+    let u = &result.usage_summary;
+    if u.reused_calls > 0 {
+        let _ = writeln!(
+            out,
+            "Reused: {} model answers of an earlier run, ${}.{:06} not spent again (--fresh asks again)",
+            u.reused_calls,
+            u.saved.0 / 1_000_000,
+            u.saved.0 % 1_000_000
+        );
+    }
+
     let _ = writeln!(out, "Run: {}", result.run_id);
     out
 }
@@ -567,6 +578,14 @@ fn usage(out: &mut String, u: &UsageSummary) {
         "- known cost: {} micro-USD, attempts with unknown cost: {}, list-price estimate: {} micro-USD",
         u.cost.known.0, u.cost.unknown_cost_attempts, u.cost.reference_estimate.0
     );
+    if u.reused_calls > 0 {
+        let _ = writeln!(
+            out,
+            "- reused answers of an earlier run: {}, which cost {} micro-USD when made",
+            u.reused_calls, u.saved.0
+        );
+    }
+
     for route in &u.routes {
         let _ = write!(
             out,
