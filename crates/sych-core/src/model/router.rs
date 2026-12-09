@@ -17,7 +17,7 @@ use super::{
     AttemptRecord, Checkpoint, CheckpointDeps, Denied, ErrorKind, Gateway, Ledger, Limits,
     ModelProvider, PriceCard, Prompt, Purpose, Route, TaskFailure,
 };
-use crate::config::{FallbackTrigger, FixedFee, Models, Role};
+use crate::config::{BillingKind, FallbackTrigger, FixedFee, Models, Role};
 use crate::{MicroUsd, Redactor, RunId, SchemaVersion, Sha256Digest, Timestamp, canonical_sha256};
 
 /// Ordered profiles per role, primary first; fixed for the whole run.
@@ -140,12 +140,15 @@ pub struct RoutedOutcome<T> {
     pub unkept: Option<String>,
 }
 
-/// What a task's attempts cost: settled charges, else list-price estimates; none when neither
-/// is known.
+/// What a task's attempts cost in money: settled charges, else the list-price estimate of a
+/// metered call; included subscription quota is not money. None when nothing is known.
 fn answer_cost(attempts: &[AttemptRecord]) -> Option<MicroUsd> {
     attempts
         .iter()
-        .filter_map(|a| a.charge.or(a.reference))
+        .filter_map(|a| match a.billing {
+            BillingKind::ApiUsage => a.charge.or(a.reference),
+            BillingKind::SubscriptionQuota => a.charge,
+        })
         .map(|m| m.0)
         .reduce(u64::saturating_add)
         .map(MicroUsd)

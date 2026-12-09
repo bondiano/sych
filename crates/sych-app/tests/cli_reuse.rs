@@ -149,6 +149,9 @@ fn a_second_review_of_the_same_branch_reuses_every_answer() {
     let second = reviewed(dir.path(), &[]);
     assert_eq!(model.calls().len(), calls, "no model call the second time");
     assert_eq!(usage(&second), (0, calls as u64));
+    // The reused answers cost money when they were made: the list price of the metered route.
+    let saved = &second["review_result"]["usage_summary"]["saved"];
+    assert!(saved.as_u64().is_some_and(|m| m > 0), "{saved}");
     assert_eq!(findings(&second), findings(&first));
 
     // --fresh asks again, and reuses nothing.

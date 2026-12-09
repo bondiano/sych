@@ -96,7 +96,7 @@ impl Request {
             waivers: Vec::new(),
             run_mode: RunMode::PersonalLocal,
             deep: false,
-            parent: Parent::Latest,
+            parent: Parent::None,
             replay: None,
             intent_file: None,
             intent: None,
@@ -116,7 +116,8 @@ impl Request {
 /// The earlier run whose model answers a review may reuse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Parent {
-    /// A local CLI review's default: the latest completed run of its change; none elsewhere.
+    /// The latest completed run of the change: `sych review` without `--parent` or `--fresh`.
+    /// Only a local CLI review looks it up; elsewhere it names none.
     Latest,
     /// `--fresh`: none.
     None,
