@@ -62,6 +62,10 @@ pub struct ServerConfig {
     /// Model selector for a CLI review without `--models`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_models: Option<String>,
+    /// A CLI review on a terminal whose money ceiling is over this asks before the first paid
+    /// call; 100 000 (10 cents) when unset. Left out of the config hash while unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm_above_micro_usd: Option<MicroUsd>,
     #[serde(default)]
     pub budgets: Budgets,
     #[serde(default)]

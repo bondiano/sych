@@ -1,4 +1,4 @@
-use std::io::{self, IsTerminal};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -8,7 +8,7 @@ use anyhow::Context;
 use sych_adapters::git::capture_local_head;
 use sych_core::config::{Mode, RunMode, ServerConfig};
 use sych_core::scm::ScmErrorKind;
-use sych_core::{SnapshotHeadKind, redact};
+use sych_core::{MicroUsd, SnapshotHeadKind, redact};
 use sych_storage::Storage;
 use tokio::time;
 
@@ -68,7 +68,18 @@ pub fn run_with_tty(args: &ReviewArguments, stdout_is_tty: bool) -> anyhow::Resu
 
         None
     };
-    let report = review::run_local_cli(request, local_head)?;
+    request.gate = gate(args)?;
+    let report = match review::run_local_cli(request, local_head)? {
+        review::Reviewed::Report(report) => report,
+        review::Reviewed::Estimate(estimate) => {
+            let text = match args.out.format {
+                Some(ReportFormat::Json) => render::json(&estimate)? + "\n",
+                _ => review::estimate_text(&estimate),
+            };
+            io::stdout().write_all(text.as_bytes())?;
+            return Ok(ExitCode::SUCCESS);
+        }
+    };
     let r = &report.review_result;
     // The result is saved before it is written; `sych show` can still print it.
     emit_report_with_source_repo(
@@ -81,6 +92,41 @@ pub fn run_with_tty(args: &ReviewArguments, stdout_is_tty: bool) -> anyhow::Resu
     )?;
     tracing::info!(run = %r.run_id, recommendation = ?r.recommendation, coverage = ?r.coverage, "review saved");
     Ok(review::exit_code(args.exit_policy, r))
+}
+
+/// A review over this many micro-USD asks first on a terminal unless the config says otherwise.
+const CONFIRM_ABOVE: MicroUsd = MicroUsd(100_000);
+
+/// `--estimate` stops before the first model call; a run on a terminal whose upper bound is over
+/// `confirm_above_micro_usd` asks first, unless `--yes`; without a terminal it never asks.
+fn gate(args: &ReviewArguments) -> anyhow::Result<review::Gate> {
+    if args.cost.estimate {
+        return Ok(review::Gate::Estimate);
+    }
+
+    if args.cost.yes || !io::stdin().is_terminal() || !io::stderr().is_terminal() {
+        return Ok(review::Gate::Run);
+    }
+
+    let path = config::local_path(args.config.as_deref())?;
+    let above = config::server(path.as_deref())?
+        .confirm_above_micro_usd
+        .unwrap_or(CONFIRM_ABOVE);
+    Ok(review::Gate::Confirm { above, ask })
+}
+
+/// Shows the estimate on the terminal and reads a yes.
+fn ask(estimate: &review::Estimate) -> bool {
+    let mut err = io::stderr();
+    let _ = write!(
+        err,
+        "{}Run the review? [y/N] ",
+        review::estimate_text(estimate)
+    );
+    let _ = err.flush();
+    let mut answer = String::new();
+    io::stdin().lock().read_line(&mut answer).is_ok()
+        && matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 
 fn terminal_summary(out: &ReportOutput, stdout_is_tty: bool) -> bool {

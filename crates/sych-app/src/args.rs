@@ -267,6 +267,8 @@ pub struct ReviewArguments {
     pub exit_policy: ExitPolicy,
     #[command(flatten)]
     pub out: ReportOutput,
+    #[command(flatten)]
+    pub cost: CostArguments,
     /// The author's description of the change, instead of its commit messages
     #[arg(long, value_name = "PATH")]
     pub intent_file: Option<PathBuf>,
@@ -279,6 +281,18 @@ pub struct ReviewArguments {
     /// Explicit application model manifest JSON for schema linting during this local review
     #[arg(long, value_name = "FILE")]
     pub db_model_manifest: Option<PathBuf>,
+}
+
+/// What a review may spend, asked before the first paid call.
+#[derive(clap::Args)]
+pub struct CostArguments {
+    /// Print the upper bound of the review's model use (calls, tokens, money) and stop before the
+    /// first model call; nothing is stored. JSON with --format json
+    #[arg(long, conflicts_with_all = ["output", "out_dir", "open", "fixes_patch", "change"])]
+    pub estimate: bool,
+    /// Run without asking when the upper bound is over `confirm_above_micro_usd`
+    #[arg(long, conflicts_with = "estimate")]
+    pub yes: bool,
 }
 
 #[derive(clap::Args)]

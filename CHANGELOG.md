@@ -21,6 +21,12 @@ change CLI flags, JSON schemas, or the database schema.
   by their pinned target and head refs, so each branch is its own change and
   existing local stores start new changes.
 
+- **Cost preview.** `sych review --estimate` plans the review and prints its
+  upper bound of calls, tokens and money, then stops before the first model
+  call with nothing stored. On a terminal, a review whose money ceiling is over
+  `confirm_above_micro_usd` (ten cents by default) asks first; `--yes` skips
+  the question, and without a terminal it never asks.
+
 ### Fixed
 
 - **A long PR summary is split, not cut.** A summary over GitHub's comment

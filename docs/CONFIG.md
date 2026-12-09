@@ -18,6 +18,9 @@ Set the top-level `default_models` in the personal config to a profile name, `ro
 This setting applies to local reviews that omit `--models`. Without it, Sych uses `fake`, makes
 zero model calls, and prints a setup hint to stderr.
 
+The top-level `confirm_above_micro_usd` is the money ceiling over which a review on a terminal asks before its first
+model call (100 000, ten cents, when unset; [cost preview](MODELS.md#cost-preview)).
+
 Working examples: [`examples/personal/`](../examples/personal/). Secrets are not stored in the configuration:
 `*_env` holds only the environment variable name (`UPPER_SNAKE_CASE`); a secret value in that position
 is rejected without printing the value itself.

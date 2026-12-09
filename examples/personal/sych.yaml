@@ -116,6 +116,9 @@ models:
     wait_for_usage_reset: false
   price_catalog_file: "config/prices.json"
 
+# A review on a terminal whose money ceiling is over this asks before its first model call.
+confirm_above_micro_usd: 100000
+
 budgets:
   analysis:
     max_cost_micro_usd: 600000
