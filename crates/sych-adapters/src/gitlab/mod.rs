@@ -146,9 +146,10 @@ impl GitlabReader {
             .filter(|s| !s.is_empty())
             .ok_or_else(|| missing_field("target_branch"))?
             .to_owned();
+        // `locked` is an open merge request GitLab is merging right now.
         let status = match v["state"].as_str() {
             Some("merged") => PullRequestStatus::Merged,
-            Some("opened") => PullRequestStatus::Open,
+            Some("opened" | "locked") => PullRequestStatus::Open,
             _ => PullRequestStatus::Closed,
         };
         // A deleted source project has `source_project_id = null`, which is still a fork head.

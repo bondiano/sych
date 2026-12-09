@@ -240,6 +240,8 @@ fn gitlab_reader_resolves_branches_compares_and_fork_merge_requests_anonymously(
     closed_deleted_fork["iid"] = json!(12);
     let mut no_diff = merge_request(&fixture, "opened", Some(101));
     no_diff["diff_refs"] = Value::Null;
+    let mut locked = merge_request(&fixture, "locked", Some(101));
+    locked["iid"] = json!(14);
     let state: SharedState = Arc::new(Mutex::new(MockState {
         git_root: fixture_git_root(&fixture),
         default_branch: "main".into(),
@@ -253,6 +255,7 @@ fn gitlab_reader_resolves_branches_compares_and_fork_merge_requests_anonymously(
             (11, merged),
             (12, closed_deleted_fork),
             (13, no_diff),
+            (14, locked),
         ]
         .into(),
         ..MockState::default()
@@ -311,6 +314,11 @@ fn gitlab_reader_resolves_branches_compares_and_fork_merge_requests_anonymously(
     assert_eq!(
         resolve("merge_requests/11").expect("merged").pull_status,
         Some(PullRequestStatus::Merged)
+    );
+    assert_eq!(
+        resolve("merge_requests/14").expect("locked").pull_status,
+        Some(PullRequestStatus::Open),
+        "a locked merge request is being merged, not closed"
     );
     let deleted_fork = resolve("merge_requests/12").expect("closed");
     assert_eq!(
