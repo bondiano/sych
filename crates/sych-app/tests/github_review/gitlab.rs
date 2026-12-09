@@ -2,6 +2,7 @@
 //! and the `oauth2` fetch user, MR description intent, GitLab blob links, fork provenance across a
 //! fork network, and zero token leaks under `SYCH_LOG=debug`.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::{env, fs};
@@ -229,19 +230,31 @@ fn glab_mr_review_stores_intent_links_gitlab_blobs_and_leaks_no_token_under_debu
     verify_no_secret_leaks_anywhere(&out, &show, &cfg_dir, &data_home, &out_dir);
 }
 
+/// Merge requests by IID: a fork's (9), merged (11), closed from a deleted fork (12), without
+/// `diff_refs` yet (13), locked while merging (14) and without `state` (15).
+fn odd_merge_requests(fixture: &RepoFixture) -> BTreeMap<u64, Value> {
+    let with = |state: &str, source: Option<u64>, iid: u64| {
+        let mut mr = merge_request(fixture, state, source);
+        mr["iid"] = json!(iid);
+        mr
+    };
+    let mut no_diff = with("opened", Some(101), 13);
+    no_diff["diff_refs"] = Value::Null;
+    let mut stateless = with("opened", Some(101), 15);
+    stateless.as_object_mut().expect("object").remove("state");
+    BTreeMap::from([
+        (9, with("opened", Some(202), 9)),
+        (11, with("merged", Some(101), 11)),
+        (12, with("closed", None, 12)),
+        (13, no_diff),
+        (14, with("locked", Some(101), 14)),
+        (15, stateless),
+    ])
+}
+
 #[test]
 fn gitlab_reader_resolves_branches_compares_and_fork_merge_requests_anonymously() {
     let fixture = create_repo_fixture();
-    let mut fork_mr = merge_request(&fixture, "opened", Some(202));
-    fork_mr["iid"] = json!(9);
-    let mut merged = merge_request(&fixture, "merged", Some(101));
-    merged["iid"] = json!(11);
-    let mut closed_deleted_fork = merge_request(&fixture, "closed", None);
-    closed_deleted_fork["iid"] = json!(12);
-    let mut no_diff = merge_request(&fixture, "opened", Some(101));
-    no_diff["diff_refs"] = Value::Null;
-    let mut locked = merge_request(&fixture, "locked", Some(101));
-    locked["iid"] = json!(14);
     let state: SharedState = Arc::new(Mutex::new(MockState {
         git_root: fixture_git_root(&fixture),
         default_branch: "main".into(),
@@ -250,14 +263,7 @@ fn gitlab_reader_resolves_branches_compares_and_fork_merge_requests_anonymously(
             ("feat/nested/branch".to_owned(), fixture.head_sha.clone()),
         ]
         .into(),
-        merge_requests: [
-            (9, fork_mr),
-            (11, merged),
-            (12, closed_deleted_fork),
-            (13, no_diff),
-            (14, locked),
-        ]
-        .into(),
+        merge_requests: odd_merge_requests(&fixture),
         ..MockState::default()
     }));
     let server = spawn_mock_server(&state);
@@ -320,6 +326,8 @@ fn gitlab_reader_resolves_branches_compares_and_fork_merge_requests_anonymously(
         Some(PullRequestStatus::Open),
         "a locked merge request is being merged, not closed"
     );
+    let stateless = resolve("merge_requests/15").expect_err("no state");
+    assert!(stateless.contains("state"), "{stateless}");
     let deleted_fork = resolve("merge_requests/12").expect("closed");
     assert_eq!(
         (deleted_fork.fork, deleted_fork.pull_status),

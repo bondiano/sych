@@ -118,13 +118,14 @@ impl GitlabReader {
             ))
             .await?;
         let sha = checked_oid(&v, "/id", "id")?;
-        let own = self
+        // A failed probe is an error, never a quiet "not the project's own".
+        let refs = self
             .api
             .get(&format!(
                 "/projects/{project}/repository/commits/{sha}/refs?type=all"
             ))
-            .await
-            .is_ok_and(|refs| refs.as_array().is_some_and(|a| !a.is_empty()));
+            .await?;
+        let own = refs.as_array().is_some_and(|a| !a.is_empty());
         Ok((sha, own))
     }
 
@@ -147,9 +148,9 @@ impl GitlabReader {
             .ok_or_else(|| missing_field("target_branch"))?
             .to_owned();
         // `locked` is an open merge request GitLab is merging right now.
-        let status = match v["state"].as_str() {
-            Some("merged") => PullRequestStatus::Merged,
-            Some("opened" | "locked") => PullRequestStatus::Open,
+        let status = match v["state"].as_str().ok_or_else(|| missing_field("state"))? {
+            "merged" => PullRequestStatus::Merged,
+            "opened" | "locked" => PullRequestStatus::Open,
             _ => PullRequestStatus::Closed,
         };
         // A deleted source project has `source_project_id = null`, which is still a fork head.

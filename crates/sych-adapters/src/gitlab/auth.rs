@@ -32,6 +32,8 @@ fn glab_token(host: &str) -> Option<Secret> {
         .env_remove("GITLAB_TOKEN")
         .env_remove("GITLAB_ACCESS_TOKEN")
         .env_remove("OAUTH_TOKEN")
+        // glab authenticates with a CI job token too, which cannot read merge requests.
+        .env_remove("CI_JOB_TOKEN")
         .env_remove("GITLAB_HOST")
         .env_remove("GL_HOST")
         .env("NO_PROMPT", "1")
@@ -40,7 +42,7 @@ fn glab_token(host: &str) -> Option<Secret> {
 }
 
 /// Resolves a host-scoped GitLab credential: `GITLAB_TOKEN` (for gitlab.com, or the host
-/// `GITLAB_HOST` names), the token `glab` keeps for `host`, or `None` for anonymous access to
+/// `GITLAB_HOST`, `GL_HOST` or `CI_SERVER_HOST` names), the token `glab` keeps for `host`, or `None` for anonymous access to
 /// public projects. `CI_JOB_TOKEN` is not used: a job token cannot read merge requests through
 /// the API.
 pub fn resolve_gitlab_token(host: &str) -> Option<Secret> {

@@ -24,7 +24,8 @@ fn split_owner_repo(path: &str) -> Option<(String, String)> {
     let trimmed = trimmed.strip_suffix(".git").unwrap_or(trimmed);
     // `owner/repo`, or a GitLab `group/subgroup/project` whose owner is the group path.
     let (owner, repo) = trimmed.rsplit_once('/')?;
-    if repo.is_empty() || owner.split('/').any(str::is_empty) {
+    let bad = |segment: &str| matches!(segment, "" | "." | "..");
+    if bad(repo) || owner.split('/').any(bad) {
         return None;
     }
 
@@ -411,6 +412,7 @@ mod tests {
             })
         );
         assert_eq!(parse_remote_repo("https://gitlab.com/acme//shop.git"), None);
+        assert_eq!(parse_remote_repo("git@host:../../../etc"), None);
         assert_eq!(parse_remote_repo("/local/path/repo"), None);
         assert_eq!(parse_remote_repo("C:\\Users\\repo"), None);
     }
