@@ -58,6 +58,13 @@ pub(super) fn usage(record: &AnalysisRecord) -> UsageSummary {
         })
         .collect();
     usage.by_rule = rule_usage(record);
+    let reused = record.passes.iter().filter(|p| p.reused_from.is_some());
+    usage.reused_calls = count(reused.clone().count());
+    usage.saved = MicroUsd(
+        reused
+            .filter_map(|p| p.saved)
+            .fold(0, |sum, m| sum.saturating_add(m.0)),
+    );
     usage
 }
 

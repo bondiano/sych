@@ -31,6 +31,7 @@ fn checkpoint(run: RunId, template: &str) -> Checkpoint {
         profile: "cheap".into(),
         run_id: run,
         output: serde_json::json!({"candidates": []}),
+        cost: None,
     }
 }
 

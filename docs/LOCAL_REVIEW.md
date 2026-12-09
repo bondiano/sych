@@ -115,6 +115,13 @@ sych explain --run RUN_ID --obligation EFFECT-01 --format markdown
 - A committed review warns when the working tree is dirty. Every run reads the pinned snapshot.
 - Model selection follows [the personal configuration](CONFIG.md#files). Pass `--models fake` to force
   a review with zero model calls, or `--models PROFILE` to select a model ([ANALYSIS.md](ANALYSIS.md)).
+- A review again of the same branch is cheap. A local review takes the latest completed run of its change in the same
+  store as its parent, and a model task whose input did not change (the same prompt, schema and model config) takes
+  that run's answer without a call. The change is the target and head refs as pinned: each branch is its own change,
+  and `--staged` and `--worktree` heads belong to the branch they sit on. Changed spans and a changed intent are asked
+  again. The intent differs between a committed head and an uncommitted one, which adds a note about the missing
+  commit message. The summary and reports show how many answers were reused and what they cost when they were made.
+  `--fresh` reuses nothing, and `--parent RUN` names another run of the same repository in the store.
 - A changed file is not read, but stays in scope as excluded `GENERATED`, when the target tip's `.gitattributes`
   sets `linguist-generated` or `linguist-vendored` for it (third-party code, fixtures defective on purpose), or its `BASE` version's first kilobyte already carried a marker (`@generated`,
   `DO NOT EDIT`, `Code generated`). As with policy, a change's own `.gitattributes` does not count. A marker only

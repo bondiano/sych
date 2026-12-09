@@ -23,7 +23,7 @@ use super::ci::{Collected, Head};
 use super::engine::{Conn, Engine};
 use super::mirrors;
 use crate::args::Comparison;
-use crate::review::{self, Request};
+use crate::review::{self, Parent, Request};
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -53,8 +53,11 @@ impl Engine {
             run_mode: self.review.mode,
             deep: matches!(claim.inputs.trigger, Trigger::Manual { deep: true, .. }),
             parent: match &claim.inputs.trigger {
-                Trigger::Successor { parent, .. } => parent.parse().ok().map(sych_core::RunId),
-                _ => None,
+                Trigger::Successor { parent, .. } => parent
+                    .parse()
+                    .ok()
+                    .map_or(Parent::None, |id| Parent::Run(sych_core::RunId(id))),
+                _ => Parent::None,
             },
             repository_full_name: Some(full_name.to_owned()),
             ..Request::new(comparison, Some(self.review.models.clone()))

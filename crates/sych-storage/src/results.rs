@@ -5,7 +5,7 @@ use sych_core::publication::DismissedFinding;
 use sych_core::{ResultId, ReviewResult, RunId};
 
 use crate::lineage::category;
-use crate::{Storage, StorageError};
+use crate::{Partition, Storage, StorageError};
 
 impl Storage {
     /// The run that saved `result` for this tenant, if any.
@@ -52,6 +52,49 @@ impl Storage {
             .map(RunId)
             .map_err(|_| StorageError::Corrupt(format!("run id {id}")))?;
         self.load_result(tenant_id, run).await.map(Some)
+    }
+
+    /// The newest completed review run of the change `change_key` in `partition`: the run a
+    /// local review of the same change reuses answers from.
+    pub async fn latest_completed_run(
+        &self,
+        partition: &Partition,
+        change_key: &str,
+    ) -> Result<Option<RunId>, StorageError> {
+        let id: Option<String> = sqlx::query_scalar(
+            "SELECT r.id FROM runs r JOIN changes c ON c.id = r.change_id
+             WHERE c.tenant_id = $1 AND c.access_scope = $2 AND c.change_key = $3
+                 AND r.mode = 'REVIEW' AND r.state = 'COMPLETED'
+             ORDER BY r.generation DESC LIMIT 1",
+        )
+        .bind(&partition.tenant_id)
+        .bind(&partition.access_scope)
+        .bind(change_key)
+        .fetch_optional(&self.pool)
+        .await?;
+        id.map(|id| {
+            id.parse()
+                .map(RunId)
+                .map_err(|_| StorageError::Corrupt(format!("run id {id}")))
+        })
+        .transpose()
+    }
+
+    /// Whether `run` is a run of `partition`.
+    pub async fn run_in_partition(
+        &self,
+        partition: &Partition,
+        run: RunId,
+    ) -> Result<bool, StorageError> {
+        let found: Option<i64> = sqlx::query_scalar(
+            "SELECT 1 FROM runs WHERE id = $1 AND tenant_id = $2 AND access_scope = $3",
+        )
+        .bind(run.to_string())
+        .bind(&partition.tenant_id)
+        .bind(&partition.access_scope)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(found.is_some())
     }
 
     /// Dismissed findings of `change_id`, each with its primary anchor span and latest dismissal

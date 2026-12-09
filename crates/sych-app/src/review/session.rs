@@ -12,7 +12,7 @@ use sych_core::db_schema::DbSchemaConfig;
 use sych_core::rule_checks::RuleChecksOutput;
 use sych_core::{
     Candidate, Evidence, EvidenceManifest, ExternalInputManifest, PolicySnapshot, ReviewPlan,
-    ReviewResult, ReviewTarget, RunFacts, SchemaVersion, Sha256Digest, Timestamp,
+    ReviewResult, ReviewTarget, RunFacts, SchemaVersion, Sha256Digest, SourceSnapshot, Timestamp,
 };
 use sych_storage::{
     ArtifactKind, LocalHeadPin, Partition, RunHandle, Storage, StorageError, StoreConfig,
@@ -20,7 +20,7 @@ use sych_storage::{
 };
 use tokio::{signal, time};
 
-use super::Target;
+use super::{Parent, Target};
 use crate::analysis::DiscoveryScope;
 use crate::backend::Routing;
 use crate::fake::Scripted;
@@ -77,7 +77,7 @@ pub(super) struct Session<'a> {
     /// Expected CI reports that are not evidence; each is a task gap.
     pub(super) ci_gaps: &'a [String],
     /// The parent run whose checkpoints may answer this run's tasks.
-    pub(super) parent: Option<sych_core::RunId>,
+    pub(super) parent: Parent,
     /// `review.language` of the trusted policy.
     pub(super) language: sych_core::ReviewLanguage,
     pub(super) fixture_paths: &'a [String],
@@ -98,6 +98,21 @@ pub(super) struct Session<'a> {
     pub(super) now: Timestamp,
 }
 
+/// A local comparison's change: its target and head refs as pinned, so each branch is its own
+/// change and an uncommitted head belongs to the branch it sits on; a detached head is its
+/// commit.
+fn local_change_key(snapshot: &SourceSnapshot) -> String {
+    let target = snapshot
+        .target_ref
+        .as_deref()
+        .unwrap_or_else(|| snapshot.target_tip.hex());
+    let head = snapshot
+        .head_ref
+        .as_deref()
+        .unwrap_or_else(|| snapshot.head.hex());
+    format!("{target}...{head}")
+}
+
 impl Session<'_> {
     pub(super) fn evidence(&self) -> impl Iterator<Item = &Evidence> {
         self.script
@@ -107,12 +122,49 @@ impl Session<'_> {
             .chain(&self.external)
     }
 
+    /// The run a local review reuses answers from: `--parent`, which must be a run of this
+    /// repository's store; else, unless `--fresh`, the latest completed run of the change.
+    async fn local_parent(
+        &self,
+        storage: &Storage,
+        partition: &Partition,
+        change_key: &str,
+    ) -> Result<Parent, Stopped> {
+        let failed = |e: &dyn Display| Stopped::Failed(e.to_string());
+        match self.parent {
+            Parent::Run(parent) => {
+                let known = storage
+                    .run_in_partition(partition, parent)
+                    .await
+                    .map_err(|e| failed(&e))?;
+                if !known {
+                    return Err(Stopped::Failed(format!(
+                        "--parent {parent} is not a run of this repository in the store"
+                    )));
+                }
+
+                Ok(Parent::Run(parent))
+            }
+            Parent::None => Ok(Parent::None),
+            Parent::Latest => storage
+                .latest_completed_run(partition, change_key)
+                .await
+                .map(|run| run.map_or(Parent::None, Parent::Run))
+                .map_err(|e| failed(&e)),
+        }
+    }
+
     /// One runtime for the whole storage session; a failed or cancelled run never becomes
     /// COMPLETED. A claimed server run is already recorded; it stops when `cancel` flips and
     /// every write it makes carries its fence.
-    pub(super) async fn save(self, store: &StoreConfig, target: Target) -> Result<Saved, Stopped> {
+    pub(super) async fn save(
+        mut self,
+        store: &StoreConfig,
+        target: Target,
+    ) -> Result<Saved, Stopped> {
         let failed = |e: &dyn Display| Stopped::Failed(e.to_string());
-        let storage = if target.is_local_cli() {
+        let local_cli = target.is_local_cli();
+        let storage = if local_cli {
             Storage::open_local(store).await
         } else {
             Storage::open(store).await
@@ -128,6 +180,12 @@ impl Session<'_> {
                     tenant_id: TENANT_LOCAL.into(),
                     access_scope: self.snap.snapshot.repository.clone(),
                 };
+                let change_key =
+                    change_key.unwrap_or_else(|| local_change_key(&self.snap.snapshot));
+                if local_cli {
+                    self.parent = self.local_parent(&storage, &partition, &change_key).await?;
+                }
+
                 let pin = local_head
                     .as_ref()
                     .map(|head| -> Result<LocalHeadPin<'_>, Stopped> {
@@ -217,7 +275,7 @@ impl Session<'_> {
             None => None,
         };
         // A parent that never completed has no result to link; reuse still read its checkpoints.
-        let parent = match self.parent {
+        let parent = match self.parent.run() {
             Some(id) => storage.load_result(&run.partition.tenant_id, id).await.ok(),
             None => None,
         };

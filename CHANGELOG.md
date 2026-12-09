@@ -14,6 +14,13 @@ change CLI flags, JSON schemas, or the database schema.
   intent, fork heads never run, and reports link excerpts to GitLab blobs and
   name the request `!N` (`GROUP/PROJECT!N` in the HTML report).
 
+- **Cheap re-review.** A local review reuses the model answers of the latest
+  completed run of the same branch for every task whose input did not change,
+  and shows the reused answers and the money not spent again; `--fresh`
+  reuses nothing and `--parent RUN` picks the run. Local changes are now keyed
+  by their pinned target and head refs, so each branch is its own change and
+  existing local stores start new changes.
+
 ### Fixed
 
 - **A long PR summary is split, not cut.** A summary over GitHub's comment

@@ -273,4 +273,15 @@ describe('ReportApp', () => {
     const blobHref = `https://gitlab.com/acme/platform/shop/-/blob/${'1'.repeat(40)}/src/orders.rs#L2`
     expect(wrapper.find(`a[href="${blobHref}"]`).exists()).toBe(true)
   })
+
+  it('shows model answers reused from an earlier run and the money not spent again', () => {
+    const plain = mount(ReportApp, { props: { view: sampleView('en') } })
+    expect(plain.get('[data-section="lead"]').text()).not.toContain('reused from an earlier run')
+    const view = sampleView('en')
+    view.header.usage.reused_calls = 3
+    view.header.usage.saved = 12_000
+    const lead = mount(ReportApp, { props: { view } }).get('[data-section="lead"]').text()
+    expect(lead).toContain('+3 reused from an earlier run')
+    expect(lead).toContain('not spent again')
+  })
 })

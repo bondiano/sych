@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
+use sych_core::RunId;
 use sych_core::config::CheckRequest;
 
 use crate::render::{Format, ReportFormat};
@@ -214,6 +215,8 @@ pub struct ReviewArguments {
             "schema_lint",
             "db_dsn",
             "db_model_manifest",
+            "parent",
+            "fresh",
         ]
     )]
     pub change: Option<String>,
@@ -227,6 +230,13 @@ pub struct ReviewArguments {
     /// Real profiles make paid or quota-counted calls within the budgets
     #[arg(long, value_parser = ModelSelection::parse)]
     pub models: Option<ModelSelection>,
+    /// Reuse the model answers of this earlier run of the same repository, instead of the
+    /// latest completed run of this branch
+    #[arg(long, value_name = "RUN", value_parser = run_id, conflicts_with = "fresh")]
+    pub parent: Option<RunId>,
+    /// Reuse no model answers from earlier runs: every model call is made again
+    #[arg(long)]
+    pub fresh: bool,
     /// Scripted evidence and assessments for the fake adapter; without it obligations stay
     /// honestly unassessed
     #[arg(long)]
@@ -475,4 +485,10 @@ pub enum ExitPolicy {
     /// Advisory findings never fail the CLI
     Operational,
     Strict,
+}
+
+fn run_id(text: &str) -> Result<RunId, String> {
+    text.parse()
+        .map(RunId)
+        .map_err(|_| format!("`{text}` is not a run id"))
 }

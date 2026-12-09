@@ -17,8 +17,8 @@ use super::{
     AttemptRecord, Checkpoint, CheckpointDeps, Denied, ErrorKind, Gateway, Ledger, Limits,
     ModelProvider, PriceCard, Prompt, Purpose, Route, TaskFailure,
 };
-use crate::config::{FallbackTrigger, FixedFee, Models, Role};
-use crate::{Redactor, RunId, SchemaVersion, Sha256Digest, Timestamp, canonical_sha256};
+use crate::config::{BillingKind, FallbackTrigger, FixedFee, Models, Role};
+use crate::{MicroUsd, Redactor, RunId, SchemaVersion, Sha256Digest, Timestamp, canonical_sha256};
 
 /// Ordered profiles per role, primary first; fixed for the whole run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,8 +134,24 @@ pub struct RoutedOutcome<T> {
     pub hops: Vec<HopRecord>,
     /// The run whose checkpoint answered this task.
     pub reused_from: Option<RunId>,
+    /// What the reused answer's call cost when it was made, when known.
+    pub saved: Option<MicroUsd>,
     /// Why the answer could not be checkpointed; a successor will ask again.
     pub unkept: Option<String>,
+}
+
+/// What a task's attempts cost in money: settled charges, else the list-price estimate of a
+/// metered call; included subscription quota is not money. None when nothing is known.
+fn answer_cost(attempts: &[AttemptRecord]) -> Option<MicroUsd> {
+    attempts
+        .iter()
+        .filter_map(|a| match a.billing {
+            BillingKind::ApiUsage => a.charge.or(a.reference),
+            BillingKind::SubscriptionQuota => a.charge,
+        })
+        .map(|m| m.0)
+        .reduce(u64::saturating_add)
+        .map(MicroUsd)
 }
 
 pub struct Router<'a, P, L> {
@@ -303,6 +319,7 @@ impl<P: ModelProvider, L: Ledger> Router<'_, P, L> {
             outcome: HopOutcome::Reused { run_id: c.run_id },
         });
         out.reused_from = Some(c.run_id);
+        out.saved = c.cost;
         out.value = Ok(value);
         out
     }
@@ -315,6 +332,7 @@ impl<P: ModelProvider, L: Ledger> Router<'_, P, L> {
         key: Option<&Sha256Digest>,
         profile: &str,
         value: &T,
+        cost: Option<MicroUsd>,
     ) -> Option<String> {
         let (Some(deps), Some(key)) = (deps, key) else {
             return Some("the task's dependencies cannot be hashed".into());
@@ -330,6 +348,7 @@ impl<P: ModelProvider, L: Ledger> Router<'_, P, L> {
             profile: profile.to_owned(),
             run_id: self.run_id,
             output,
+            cost,
         };
         self.ledger
             .checkpoint(&checkpoint)
@@ -373,6 +392,7 @@ impl<P: ModelProvider, L: Ledger> Router<'_, P, L> {
             attempts: Vec::new(),
             hops: Vec::new(),
             reused_from: None,
+            saved: None,
             unkept: None,
         };
         let Some(chain) = self.plan.chains.get(&role) else {
@@ -436,11 +456,12 @@ impl<P: ModelProvider, L: Ledger> Router<'_, P, L> {
                 retry_flat,
             };
             let task = gateway.structured::<T>(prompt, schema_name).await;
+            let cost = answer_cost(&task.attempts);
             out.attempts.extend(task.attempts);
             let failure = match task.value {
                 Ok(value) => {
                     out.unkept = self
-                        .keep(deps.as_ref(), key.as_ref(), profile, &value)
+                        .keep(deps.as_ref(), key.as_ref(), profile, &value, cost)
                         .await;
                     out.hops.push(hop(HopOutcome::Answered));
                     out.value = Ok(value);

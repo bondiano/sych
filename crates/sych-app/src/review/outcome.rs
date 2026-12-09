@@ -106,7 +106,7 @@ impl Session<'_> {
             .active_deadline_seconds
             .and_then(|s| self.now.checked_add(Duration::from_secs(s.into())).ok());
         let evidence: Vec<Evidence> = self.evidence().chain(&packet_evidence).cloned().collect();
-        let reuse = checkpoints::parent(storage, run, self.parent).await;
+        let reuse = checkpoints::parent(storage, run, self.parent.run()).await;
         tracing::info!(reusable = reuse.len(), "parent checkpoints read");
         let ledger = RunLedger::new(storage, run, Timestamp::now);
         // The reviewer's primary profile bounds what one discovery call shows.

@@ -300,7 +300,13 @@ const adapters = computed(() => props.view.header.provenance.model_adapters.map(
         </div>
         <div>
           <dt>{{ t.modelCalls }}</dt>
-          <dd class="tabular-nums">{{ view.header.usage.model_attempts }}</dd>
+          <dd class="tabular-nums">
+            {{ view.header.usage.model_attempts }}
+            <template v-if="view.header.usage.reused_calls">
+              (+{{ view.header.usage.reused_calls }} {{ t.reusedCalls }},
+              {{ formatMicroUsd(view.header.usage.saved ?? 0) }} {{ t.notSpent }})
+            </template>
+          </dd>
         </div>
         <div>
           <dt>{{ t.tokensInOut }}</dt>

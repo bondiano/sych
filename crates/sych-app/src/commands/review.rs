@@ -116,6 +116,11 @@ fn request(args: &ReviewArguments, resolved: target::ResolvedTarget) -> review::
         schema_lint: args.schema_lint,
         db_dsn: args.db_dsn.clone(),
         db_model_manifest: args.db_model_manifest.clone(),
+        parent: match (args.parent, args.fresh) {
+            (Some(run), _) => review::Parent::Run(run),
+            (None, true) => review::Parent::None,
+            (None, false) => review::Parent::Latest,
+        },
         ..review::Request::new(resolved.comparison, args.models.clone())
     }
 }
