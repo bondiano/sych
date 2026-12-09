@@ -263,6 +263,7 @@ impl ServerConfig {
             workers: super::Workers::default(),
             models: super::Models::default(),
             default_models: None,
+            confirm_above_micro_usd: None,
             budgets: super::Budgets::default(),
             execution: super::Execution::default(),
             tooling: super::Tooling::default(),

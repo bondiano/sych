@@ -6,6 +6,7 @@ use sych_core::analysis::{Discovered, PriorRevisionContext};
 use sych_core::config::{CheckRequest, Execution, RuleException, RunMode};
 use sych_core::{ReviewTarget, RunId, SnapshotHeadKind};
 
+use super::Gate;
 use crate::args::{Comparison, ModelSelection, Switch};
 
 pub struct Request {
@@ -45,6 +46,8 @@ pub struct Request {
     pub deep: bool,
     /// The run whose checkpoints may be reused.
     pub parent: Parent,
+    /// What the review does once planned, before the first model call.
+    pub gate: Gate,
     /// `eval measure --replay`: discoveries of an earlier run to verify again, instead of a
     /// new search.
     pub replay: Option<Vec<Discovered>>,
@@ -97,6 +100,7 @@ impl Request {
             run_mode: RunMode::PersonalLocal,
             deep: false,
             parent: Parent::None,
+            gate: Gate::Run,
             replay: None,
             intent_file: None,
             intent: None,

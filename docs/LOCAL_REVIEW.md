@@ -113,6 +113,9 @@ sych explain --run RUN_ID --obligation EFFECT-01 --format markdown
 - `--base` names the target tip for policy and computes the diff from the merge base. `--diff-base` uses
   an exact two-dot comparison.
 - A committed review warns when the working tree is dirty. Every run reads the pinned snapshot.
+- `--estimate` prints what the review may cost (calls, tokens, money, as an upper bound) and stops before the first
+  model call. On a terminal, a run over `confirm_above_micro_usd` asks first, and `--yes` skips the question
+  ([MODELS.md](MODELS.md#cost-preview)).
 - Model selection follows [the personal configuration](CONFIG.md#files). Pass `--models fake` to force
   a review with zero model calls, or `--models PROFILE` to select a model ([ANALYSIS.md](ANALYSIS.md)).
 - A review again of the same branch is cheap. A local review takes the latest completed run of its change in the same

@@ -61,6 +61,21 @@ For each attempt, before sending:
 
 Invariant: settled charges + held reservations + unknown charges ≤ cap.
 
+### Cost preview
+
+`sych review --estimate` pins the snapshot, collects facts and plans the review, then stops before the first model
+call. No run is stored and the ledger is unchanged. It prints the units, the files left out of the models and why,
+the planned calls (discovery up to one per unit, rule review up to one per obligation, verification, expansion and
+repair within the attempt cap), and the ceilings: attempts, input and output tokens, and money. The money ceiling is
+the lower of `budgets.analysis.max_cost_micro_usd` and the dearest metered route's price card applied to every token
+the caps allow. The ledger enforces the same caps, so a real run's reservations never add up to more. Subscription
+routes show attempts on included quota instead of money. `--format json` prints the same as JSON. Routing is resolved
+as for a real run, so the estimate needs the same credentials.
+
+On a terminal, a review whose money ceiling is over `confirm_above_micro_usd` (personal config; 100 000, ten cents,
+when unset) shows the estimate and asks before the first call. `--yes` skips the question. A review without a
+terminal never asks and stays within its budgets.
+
 ## Settlement
 
 | Outcome | State | Money |

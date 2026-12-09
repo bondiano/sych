@@ -34,12 +34,14 @@ use crate::{ci, config, semantic, snapshot, storage};
 
 mod checkpoints;
 mod db_schema;
+mod estimate;
 mod outcome;
 mod request;
 mod schema;
 mod session;
 mod usage;
 
+pub use estimate::{Estimate, Gate, text as estimate_text};
 pub use request::{Parent, Request};
 use session::{Session, Stopped};
 
@@ -386,8 +388,29 @@ fn waive(effective: &mut EffectiveConfig, waivers: &[(String, RuleException)]) {
     }
 }
 
-/// Reviews and saves a new run in the local CLI store.
-pub fn run_local_cli(mut args: Request, local_head: Option<LocalHead>) -> anyhow::Result<Report> {
+/// What a review returns: its report, or with [`Gate::Estimate`] the estimate alone.
+pub enum Reviewed {
+    Report(Box<Report>),
+    Estimate(Estimate),
+}
+
+/// The output of a review that was asked to run.
+fn ran(reviewed: Outcome) -> anyhow::Result<(Report, Vec<Candidate>, Vec<usize>)> {
+    match reviewed {
+        Outcome::Ran(report, candidates, searched) => Ok((*report, candidates, searched)),
+        Outcome::Estimated(_) => anyhow::bail!("an estimate came back where a review was asked"),
+    }
+}
+
+/// What [`execute`] returns.
+enum Outcome {
+    Ran(Box<Report>, Vec<Candidate>, Vec<usize>),
+    Estimated(Estimate),
+}
+
+/// Reviews and saves a new run in the local CLI store, or with [`Gate::Estimate`] stops before
+/// the first model call and returns the estimate.
+pub fn run_local_cli(mut args: Request, local_head: Option<LocalHead>) -> anyhow::Result<Reviewed> {
     let kind = if args.config.is_some() {
         LocalRun::ConfiguredCli
     } else {
@@ -399,7 +422,10 @@ pub fn run_local_cli(mut args: Request, local_head: Option<LocalHead>) -> anyhow
     }
 
     let target = Target::local(&args, kind, local_head);
-    execute(&args, None, target).map(|(report, ..)| report)
+    Ok(match execute(&args, None, target)? {
+        Outcome::Ran(report, ..) => Reviewed::Report(report),
+        Outcome::Estimated(estimate) => Reviewed::Estimate(estimate),
+    })
 }
 
 /// Runs an evaluation, returning all candidates and the packets a finished discovery searched.
@@ -407,7 +433,11 @@ pub fn run_with_candidates(
     args: &Request,
     store: Option<StoreConfig>,
 ) -> anyhow::Result<(Report, Vec<Candidate>, Vec<usize>)> {
-    execute(args, store, Target::local(args, LocalRun::Evaluation, None))
+    ran(execute(
+        args,
+        store,
+        Target::local(args, LocalRun::Evaluation, None),
+    )?)
 }
 
 /// Reviews into an existing server run under its lease.
@@ -417,16 +447,12 @@ pub fn run_claimed(
     run: RunHandle,
     cancel: watch::Receiver<bool>,
 ) -> anyhow::Result<Report> {
-    execute(args, Some(store), Target::Claimed { run, cancel }).map(|(report, ..)| report)
+    ran(execute(args, Some(store), Target::Claimed { run, cancel })?).map(|(report, ..)| report)
 }
 
 #[tracing::instrument(name = "review", skip_all, fields(base = %args.comparison.base, head = %args.comparison.head))]
 #[allow(clippy::too_many_lines)] // one review in order: pin, facts, plan, analysis, save
-fn execute(
-    args: &Request,
-    store: Option<StoreConfig>,
-    target: Target,
-) -> anyhow::Result<(Report, Vec<Candidate>, Vec<usize>)> {
+fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow::Result<Outcome> {
     let invalid_fake = |err: String| Failure::invalid(format!("invalid fake responses: {err}"));
     let fake = args
         .fake_responses
@@ -484,6 +510,11 @@ fn execute(
         &effective.repository,
         &facts,
     );
+    let budget = &effective.server.budgets.analysis;
+    if let Some(estimate) = estimate::check(args.gate, &plan, model.as_ref(), budget)? {
+        return Ok(Outcome::Estimated(estimate));
+    }
+
     let mut deterministic = evaluate_rule_checks(&RuleChecksInput {
         snapshot: &snap.snapshot,
         manifest: &snap.manifest,
@@ -597,5 +628,9 @@ fn execute(
         context_packets: saved.packets,
         review_result: saved.result,
     };
-    Ok((report, saved.candidates, saved.searched))
+    Ok(Outcome::Ran(
+        Box::new(report),
+        saved.candidates,
+        saved.searched,
+    ))
 }
