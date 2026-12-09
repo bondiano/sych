@@ -46,7 +46,9 @@ fn reopen_at(saved: &SourceSnapshot, repo: &Path) -> Result<LocalSnapshot, Snaps
 }
 
 fn mirror_for_snapshot(saved: &SourceSnapshot, config: Option<&Path>) -> Option<PathBuf> {
-    let rest = saved.repository.strip_prefix("github:")?;
+    let rest = ["github:", "gitlab:"]
+        .into_iter()
+        .find_map(|provider| saved.repository.strip_prefix(provider))?;
     let (connection, full_name) = rest.split_once(':')?;
     if !full_name.contains('/') {
         return None;

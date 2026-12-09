@@ -105,9 +105,14 @@ pub fn summary(result: &ReviewResult, head_kind: SnapshotHeadKind) -> String {
     let mut out = String::new();
     if let Some(target) = &result.target {
         let _ = write!(out, "Target: {}", terminal_line(&target.url));
+        let noun = target.request_noun();
         match target.pull_request_status {
-            Some(PullRequestStatus::Closed) => out.push_str(" (closed pull request)"),
-            Some(PullRequestStatus::Merged) => out.push_str(" (merged pull request)"),
+            Some(PullRequestStatus::Closed) => {
+                let _ = write!(out, " (closed {noun})");
+            }
+            Some(PullRequestStatus::Merged) => {
+                let _ = write!(out, " (merged {noun})");
+            }
             _ => {}
         }
         out.push('\n');
@@ -428,9 +433,15 @@ fn write_markdown_target(out: &mut String, target: Option<&ReviewTarget>) {
             None => "unknown",
         };
         let fork_note = if target.fork { ", fork head" } else { "" };
+        // `!` opens Markdown image syntax only before `[`.
+        let sigil = match target.request_sigil() {
+            '#' => "\\#",
+            _ => "!",
+        };
         let _ = writeln!(
             out,
-            "- pull request: \\#{pr} (**{status_label}**{fork_note})"
+            "- {}: {sigil}{pr} (**{status_label}**{fork_note})",
+            target.request_noun()
         );
     }
 }

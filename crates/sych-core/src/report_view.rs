@@ -76,6 +76,24 @@ pub struct ReviewTarget {
     pub intent: Option<String>,
 }
 
+impl ReviewTarget {
+    /// What the provider calls a request: GitHub's pull request, GitLab's merge request.
+    pub const fn request_noun(&self) -> &'static str {
+        match self.provider {
+            ReportCodeProvider::Github => "pull request",
+            ReportCodeProvider::Gitlab => "merge request",
+        }
+    }
+
+    /// What precedes the request number: `#7` on GitHub, `!7` on GitLab, where `#7` is an issue.
+    pub const fn request_sigil(&self) -> char {
+        match self.provider {
+            ReportCodeProvider::Github => '#',
+            ReportCodeProvider::Gitlab => '!',
+        }
+    }
+}
+
 /// Provider blob link coordinates when the run is bound to a remote repository.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReportCodeLinks {

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use sych_adapters::git::{SnapshotError, fetch_commits};
-use sych_adapters::github::{Secret, TokenScope};
+use sych_adapters::github::{self, Secret, TokenScope};
 use sych_core::analysis::{DismissedFindingSummary, PriorFindingSummary, PriorRevisionContext};
 use sych_core::config::{ExpectedReport, RuleException};
 use sych_core::publication::matches_dismissed;
@@ -484,7 +484,13 @@ async fn fetch(
     let (mirror, token) = (mirror.to_owned(), token.expose().to_owned());
     blocking(move || {
         let commits: Vec<&str> = commits.iter().map(String::as_str).collect();
-        fetch_commits(&mirror, &url, Some(&token), &commits, FETCH_TIMEOUT)
+        fetch_commits(
+            &mirror,
+            &url,
+            Some((github::FETCH_USER, &token)),
+            &commits,
+            FETCH_TIMEOUT,
+        )
     })
     .await
 }

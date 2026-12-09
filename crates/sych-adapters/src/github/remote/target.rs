@@ -4,6 +4,11 @@ use std::fmt::Write as _;
 
 use url::Url;
 
+use crate::remote::{
+    self, Origin, decode_percent, decode_ref_segments, encode_segment, parse_positive_u64,
+    split_compare, valid_repo_segment,
+};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GithubTargetKind {
     Pull {
@@ -40,26 +45,6 @@ pub struct GithubTarget {
     pub kind: GithubTargetKind,
 }
 
-fn valid_repo_segment(segment: &str) -> bool {
-    !segment.is_empty()
-        && !matches!(segment, "." | "..")
-        && segment
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-}
-
-pub(super) fn encode_segment(segment: &str) -> String {
-    let mut out = String::with_capacity(segment.len());
-    for byte in segment.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            let _ = write!(out, "%{byte:02X}");
-        }
-    }
-    out
-}
-
 pub(super) fn encode_compare_side(spec: &str) -> String {
     let mut out = String::with_capacity(spec.len());
     for byte in spec.bytes() {
@@ -79,96 +64,6 @@ fn encode_ref_for_web_url(spec: &str) -> String {
         .join("/")
 }
 
-fn decode_percent(raw: &str) -> Result<String, String> {
-    let bytes = raw.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hi = bytes
-                .get(i + 1)
-                .and_then(|b| char::from(*b).to_digit(16))
-                .ok_or_else(|| "malformed percent-encoding in target URL".to_owned())?;
-            let lo = bytes
-                .get(i + 2)
-                .and_then(|b| char::from(*b).to_digit(16))
-                .ok_or_else(|| "malformed percent-encoding in target URL".to_owned())?;
-            let decoded = u8::try_from((hi << 4) | lo).expect("two hex nibbles always fit into u8");
-            out.push(decoded);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    let decoded = String::from_utf8(out).map_err(|_| "target URL path is not UTF-8".to_owned())?;
-    if decoded.chars().any(char::is_control) {
-        return Err("target URL must not contain control characters".into());
-    }
-
-    Ok(decoded)
-}
-
-fn decode_ref_segments(tail: &str) -> Result<String, String> {
-    if tail.is_empty() {
-        return Err("missing ref in target URL".into());
-    }
-
-    let mut parts = Vec::new();
-    for raw_seg in tail.split('/') {
-        if raw_seg.is_empty() {
-            return Err("empty path segment in target URL".into());
-        }
-
-        let seg = decode_percent(raw_seg)?;
-        if seg.is_empty() || matches!(seg.as_str(), "." | "..") {
-            return Err("invalid ref segment in target URL".into());
-        }
-
-        parts.push(seg);
-    }
-    Ok(parts.join("/"))
-}
-
-fn parse_positive_u64(raw: &str) -> Option<u64> {
-    if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-
-    raw.parse::<u64>().ok().filter(|&n| n >= 1)
-}
-
-fn sanitize_connection(host: &str, port: Option<u16>) -> String {
-    let raw = match port {
-        Some(p) => format!("{host}_{p}"),
-        None => host.to_owned(),
-    };
-    let sanitized: String = raw
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
-                c.to_ascii_lowercase()
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let trimmed = sanitized.trim_matches('.');
-    if trimmed.is_empty() {
-        "github".into()
-    } else {
-        trimmed.to_owned()
-    }
-}
-
-struct ParsedOrigin {
-    host: String,
-    http_port: Option<u16>,
-    connection: String,
-    base_url: String,
-    api_base: String,
-}
-
 fn uses_api_subdomain(host: &str) -> bool {
     host == "github.com"
         || host == "github.localhost"
@@ -177,61 +72,22 @@ fn uses_api_subdomain(host: &str) -> bool {
             && !host.starts_with("api."))
 }
 
+struct ParsedOrigin {
+    origin: Origin,
+    api_base: String,
+}
+
 fn parse_origin(parsed: &Url) -> Result<ParsedOrigin, String> {
-    if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err("target URL must not contain credentials".into());
-    }
-
-    if parsed.query().is_some() {
-        return Err("target URL must not contain query parameters".into());
-    }
-
-    if parsed.fragment().is_some() {
-        return Err("target URL must not contain a URL fragment".into());
-    }
-
-    let host_raw = parsed
-        .host_str()
-        .filter(|h| !h.is_empty())
-        .ok_or_else(|| "target URL has no host".to_owned())?
-        .to_ascii_lowercase();
-    match parsed.scheme() {
-        "https" => {}
-        "http"
-            if matches!(
-                host_raw.as_str(),
-                "127.0.0.1" | "[::1]" | "::1" | "localhost" | "github.localhost"
-            ) => {}
-        "http" => return Err("remote GitHub targets require https://".into()),
-        _ => return Err("unsupported URL scheme for review target".into()),
-    }
-
-    let http_port = parsed.port();
-    let base_url = match http_port {
-        Some(p) => format!("{}://{host_raw}:{p}", parsed.scheme()),
-        None => format!("{}://{host_raw}", parsed.scheme()),
-    };
-    let host = host_raw
-        .strip_prefix('[')
-        .and_then(|h| h.strip_suffix(']'))
-        .unwrap_or(&host_raw)
-        .to_owned();
-    let api_base = if uses_api_subdomain(&host) {
-        match http_port {
-            Some(p) => format!("{}://api.{host}:{p}", parsed.scheme()),
-            None => format!("{}://api.{host}", parsed.scheme()),
+    let origin = remote::parse_origin(parsed, "GitHub")?;
+    let api_base = if uses_api_subdomain(&origin.host) {
+        match origin.http_port {
+            Some(p) => format!("{}://api.{}:{p}", parsed.scheme(), origin.host),
+            None => format!("{}://api.{}", parsed.scheme(), origin.host),
         }
     } else {
-        format!("{base_url}/api/v3")
+        format!("{}/api/v3", origin.base_url)
     };
-    let connection = sanitize_connection(&host, http_port);
-    Ok(ParsedOrigin {
-        host,
-        http_port,
-        connection,
-        base_url,
-        api_base,
-    })
+    Ok(ParsedOrigin { origin, api_base })
 }
 
 fn parse_action(
@@ -271,17 +127,8 @@ fn parse_action(
         }
         "compare" => {
             let spec = decode_ref_segments(tail)?;
-            let Some((base, range)) = spec.split_once("..") else {
-                return Err("compare URL must use A..B or A...B".into());
-            };
-            let (head, three_dot) = range
-                .strip_prefix('.')
-                .map_or((range, false), |h| (h, true));
-            if base.is_empty() || head.is_empty() || head.starts_with('.') || head.contains("..") {
-                return Err("compare URL must use A..B or A...B".into());
-            }
-
-            let dots = if three_dot { "..." } else { ".." };
+            let (base, head, two_dot) = split_compare(&spec)?;
+            let dots = if two_dot { ".." } else { "..." };
             let url = format!(
                 "{base_url}/{enc_owner}/{enc_repo}/compare/{}{dots}{}",
                 encode_ref_for_web_url(base),
@@ -292,7 +139,7 @@ fn parse_action(
                 GithubTargetKind::Compare {
                     base: base.to_owned(),
                     head: head.to_owned(),
-                    two_dot: !three_dot,
+                    two_dot,
                 },
             ))
         }
@@ -305,7 +152,7 @@ fn parse_action(
 
 fn parse_url_target(raw: &str) -> Result<GithubTarget, String> {
     let parsed = Url::parse(raw).map_err(|_| "invalid GitHub target URL".to_owned())?;
-    let origin = parse_origin(&parsed)?;
+    let ParsedOrigin { origin, api_base } = parse_origin(&parsed)?;
     let path = parsed.path().trim_matches('/');
     let (owner_raw, rest) = path
         .split_once('/')
@@ -335,7 +182,7 @@ fn parse_url_target(raw: &str) -> Result<GithubTarget, String> {
         http_port: origin.http_port,
         connection: origin.connection,
         base_url: origin.base_url,
-        api_base: origin.api_base,
+        api_base,
         clone_url,
         owner,
         repo,

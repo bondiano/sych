@@ -1,6 +1,9 @@
 //! Fetching pinned commits into a local bare mirror: exact object ids, no tags,
 //! hooks, redirects or lazy fetches; the token travels in origin-scoped `GIT_CONFIG_*`
 //! environment, never in argv or the URL. Nothing is checked out or executed.
+//!
+//! `auth` is the HTTP Basic `(user, token)` of a fetch: GitHub takes `x-access-token`, GitLab
+//! `oauth2`.
 
 use std::path::Path;
 use std::process::Output;
@@ -62,7 +65,7 @@ fn http_origin_extra_header_key(url: &str) -> Result<String, SnapshotError> {
 fn run_git_fetch(
     mirror: &Path,
     url: &str,
-    token: Option<&str>,
+    auth: Option<(&str, &str)>,
     refspecs: &[String],
     timeout: Duration,
 ) -> Result<(), SnapshotError> {
@@ -81,9 +84,9 @@ fn run_git_fetch(
 
     let mut fetch = command();
     let mut basic_secret = None;
-    if let Some(token) = token.filter(|_| https || loopback_http) {
+    if let Some((user, token)) = auth.filter(|_| https || loopback_http) {
         let key = http_origin_extra_header_key(url)?;
-        let basic = STANDARD.encode(format!("x-access-token:{token}"));
+        let basic = STANDARD.encode(format!("{user}:{token}"));
         fetch
             .env("GIT_CONFIG_COUNT", "1")
             .env("GIT_CONFIG_KEY_0", key)
@@ -129,7 +132,7 @@ fn run_git_fetch(
 pub fn fetch_commits(
     mirror: &Path,
     url: &str,
-    token: Option<&str>,
+    auth: Option<(&str, &str)>,
     commits: &[&str],
     timeout: Duration,
 ) -> Result<(), SnapshotError> {
@@ -143,16 +146,17 @@ pub fn fetch_commits(
         .iter()
         .map(|c| format!("+{c}:refs/sych/{c}"))
         .collect();
-    run_git_fetch(mirror, url, token, &refspecs, timeout)
+    run_git_fetch(mirror, url, auth, &refspecs, timeout)
 }
 
-/// Fallback for servers that advertise `refs/pull/<number>/head` without allowing direct OID wants:
-/// fetches the PR ref into a temporary ref and verifies its commit OID matches `expected_head_sha`.
-pub fn fetch_pull_head_commit(
+/// Fallback for servers that advertise a request's head ref (`refs/pull/N/head`,
+/// `refs/merge-requests/N/head`) without allowing direct OID wants: fetches `source_ref` into a
+/// temporary ref and verifies its commit OID matches `expected_head_sha`.
+pub fn fetch_ref_commit(
     mirror: &Path,
     url: &str,
-    token: Option<&str>,
-    pull_number: u64,
+    auth: Option<(&str, &str)>,
+    source_ref: &str,
     expected_head_sha: &str,
     timeout: Duration,
 ) -> Result<(), SnapshotError> {
@@ -162,9 +166,15 @@ pub fn fetch_pull_head_commit(
         ));
     }
 
-    let temp_ref = format!("refs/sych/pull-{pull_number}-tmp");
-    let refspecs = [format!("+refs/pull/{pull_number}/head:{temp_ref}")];
-    run_git_fetch(mirror, url, token, &refspecs, timeout)?;
+    if !source_ref.starts_with("refs/") || source_ref.contains(['.', ':', ' ', '^', '~', '*']) {
+        return Err(SnapshotError::InvalidInput(format!(
+            "unexpected source ref `{source_ref}`"
+        )));
+    }
+
+    let temp_ref = format!("refs/sych/tmp-{expected_head_sha}");
+    let refspecs = [format!("+{source_ref}:{temp_ref}")];
+    run_git_fetch(mirror, url, auth, &refspecs, timeout)?;
 
     let git = Git::open(mirror)?;
     let resolved = git.stdout(["rev-parse", "--verify", &format!("{temp_ref}^{{commit}}")]);
@@ -173,7 +183,7 @@ pub fn fetch_pull_head_commit(
     let actual = String::from_utf8_lossy(&bytes).trim().to_owned();
     if !actual.eq_ignore_ascii_case(expected_head_sha) {
         return Err(SnapshotError::Git(format!(
-            "pull request #{pull_number} head moved during fetch (expected {expected_head_sha}, got {actual})"
+            "{source_ref} moved during fetch (expected {expected_head_sha}, got {actual})"
         )));
     }
 

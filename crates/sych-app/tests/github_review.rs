@@ -2,7 +2,8 @@
 //! App (`sych review <URL | OWNER/REPO#N>`): credential resolution (`GH_TOKEN`, `GITHUB_TOKEN`,
 //! `gh auth token`, anonymous), local clone alternates reuse with zero clone writes or redundant
 //! object fetches, PR intent redaction/isolation, fork execution refusal, closed/merged PR
-//! reporting, GitHub blob links, and zero token leaks under `SYCH_LOG=debug`.
+//! reporting, GitHub blob links, and zero token leaks under `SYCH_LOG=debug`; GitLab targets share
+//! the harness (`github_review/gitlab.rs`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,6 +26,8 @@ use server::{
 
 #[path = "github_review/fixture.rs"]
 mod fixture;
+#[path = "github_review/gitlab.rs"]
+mod gitlab;
 #[path = "github_review/regressions.rs"]
 mod regressions;
 #[path = "github_review/server.rs"]
@@ -143,9 +146,11 @@ fn verify_no_secret_leaks_anywhere(
     out_dir: &Path,
 ) {
     let basic_encoded = base64_encode(format!("x-access-token:{CANARY_TOKEN}").as_bytes());
+    let gitlab_basic = base64_encode(format!("oauth2:{CANARY_TOKEN}").as_bytes());
     let secrets = [
         CANARY_TOKEN,
         basic_encoded.as_str(),
+        gitlab_basic.as_str(),
         INLINE_BODY_SECRET,
         "ghp_BoundaryCut",
     ];

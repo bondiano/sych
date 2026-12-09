@@ -14,6 +14,9 @@ export interface ReportStrings {
   openPullRequest: string
   closedPullRequest: string
   mergedPullRequest: string
+  openMergeRequest: string
+  closedMergeRequest: string
+  mergedMergeRequest: string
   forkHead: string
   snapshotExpired: string
   costKnown: string
@@ -92,6 +95,9 @@ const EN: ReportStrings = {
   openPullRequest: 'open pull request',
   closedPullRequest: 'closed pull request',
   mergedPullRequest: 'merged pull request',
+  openMergeRequest: 'open merge request',
+  closedMergeRequest: 'closed merge request',
+  mergedMergeRequest: 'merged merge request',
   forkHead: 'fork head',
   snapshotExpired: 'Source snapshot expired; findings remain from the saved result.',
   costKnown: 'known',
@@ -170,6 +176,9 @@ const RU: ReportStrings = {
   openPullRequest: 'открытый пул-реквест',
   closedPullRequest: 'закрытый пул-реквест',
   mergedPullRequest: 'слитый пул-реквест',
+  openMergeRequest: 'открытый мерж-реквест',
+  closedMergeRequest: 'закрытый мерж-реквест',
+  mergedMergeRequest: 'слитый мерж-реквест',
   forkHead: 'голова из форка',
   snapshotExpired: 'Срок хранения исходного кода истёк. Замечания доступны в сохранённом отчёте.',
   costKnown: 'учтено',

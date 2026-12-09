@@ -148,7 +148,7 @@ fn git_fetch_refuses_cross_origin_redirects_without_leaking_auth() {
     let res = fetch_commits(
         &mirror,
         &format!("http://127.0.0.1:{redirect_port}/acme/shop.git"),
-        Some(CANARY_TOKEN),
+        Some(("x-access-token", CANARY_TOKEN)),
         &["1111111111111111111111111111111111111111"],
         Duration::from_secs(10),
     );

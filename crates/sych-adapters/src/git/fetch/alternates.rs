@@ -22,8 +22,9 @@ struct RemoteRepo {
 fn split_owner_repo(path: &str) -> Option<(String, String)> {
     let trimmed = path.trim_matches('/');
     let trimmed = trimmed.strip_suffix(".git").unwrap_or(trimmed);
-    let (owner, repo) = trimmed.split_once('/')?;
-    if owner.is_empty() || repo.is_empty() || repo.contains('/') {
+    // `owner/repo`, or a GitLab `group/subgroup/project` whose owner is the group path.
+    let (owner, repo) = trimmed.rsplit_once('/')?;
+    if repo.is_empty() || owner.split('/').any(str::is_empty) {
         return None;
     }
 
@@ -400,6 +401,16 @@ mod tests {
                 repo: "shop".into(),
             })
         );
+        assert_eq!(
+            parse_remote_repo("git@gitlab.example:acme/platform/shop.git"),
+            Some(RemoteRepo {
+                host: "gitlab.example".into(),
+                http_port: None,
+                owner: "acme/platform".into(),
+                repo: "shop".into(),
+            })
+        );
+        assert_eq!(parse_remote_repo("https://gitlab.com/acme//shop.git"), None);
         assert_eq!(parse_remote_repo("/local/path/repo"), None);
         assert_eq!(parse_remote_repo("C:\\Users\\repo"), None);
     }

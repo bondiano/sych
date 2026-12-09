@@ -94,6 +94,22 @@ sych explain --run RUN_ID --obligation EFFECT-01 --format markdown
     description (first 8000 characters, redacted, never shown to the verifier or risk audit). A fork head
     sets `Comparison.fork`, refusing targeted execution profiles just like a server fork run. The run records
     the provider URL so HTML, Markdown and `handoff@2` reports link excerpts to GitHub blobs.
+- A positional GitLab target (gitlab.com or a self-managed host, nested groups included; recognised by the `/-/`
+  in its URL) reviews a merge request, branch or comparison the same way:
+  - `https://HOST/GROUP/PROJECT/-/merge_requests/N` reads `GET /api/v4/projects/:id/merge_requests/:iid`: the
+    target branch tip the diff was made against (`diff_refs.start_sha`) for policy, the diff from
+    `diff_refs.base_sha` to `diff_refs.head_sha`, the title and description as intent, the state, and a fork when the
+    source project is another one. The HTML report names it `GROUP/PROJECT!N`, the Markdown report `!N`.
+  - `https://HOST/GROUP/PROJECT/-/tree/BRANCH` (also with the browser's `?ref_type=heads`) compares `BRANCH` with the
+    default branch; `.../-/compare/A...B` and `.../-/compare/A..B` resolve each side as a branch, tag or commit of the
+    project. A head no branch or tag of the project contains is treated as a fork's: GitLab serves a fork's commits
+    through its parent.
+  - Credentials: `GITLAB_TOKEN` for the host `GITLAB_HOST` (or `GL_HOST`) names, else the GitLab CI instance
+    (`CI_SERVER_HOST`), else gitlab.com; then `glab config get token --host HOST`, then anonymous access for public projects. Git fetches authenticate as
+    `oauth2`. A CI job token is not used: it cannot read merge requests through the API, so in GitLab CI pass a
+    project access token as `GITLAB_TOKEN`.
+  - Mirrors, local clone reuse, intent rules, fork refusal and blob links follow the GitHub target. An instance
+    under a relative URL root (`https://HOST/gitlab/...`) is not supported.
 - `--base` names the target tip for policy and computes the diff from the merge base. `--diff-base` uses
   an exact two-dot comparison.
 - A committed review warns when the working tree is dirty. Every run reads the pinned snapshot.

@@ -247,4 +247,30 @@ describe('ReportApp', () => {
     const mergedWrapper = mount(ReportApp, { props: { view } })
     expect(mergedWrapper.text()).toContain('merged pull request')
   })
+
+  it('names a GitLab merge request group/project!N and links excerpts to GitLab blobs', () => {
+    const view = sampleView('en')
+    view.header.target = {
+      provider: 'gitlab',
+      base_url: 'https://gitlab.com',
+      repository: 'acme/platform/shop',
+      url: 'https://gitlab.com/acme/platform/shop/-/merge_requests/7',
+      pull_request: 7,
+      pull_request_status: 'OPEN',
+    }
+    view.header.code_links = {
+      provider: 'gitlab',
+      base_url: 'https://gitlab.com',
+      repo: 'acme/platform/shop',
+      head: '1'.repeat(40),
+      base: '1'.repeat(40),
+    }
+
+    const wrapper = mount(ReportApp, { props: { view } })
+    expect(wrapper.text()).toContain('acme/platform/shop!7')
+    expect(wrapper.text()).toContain('open merge request')
+    expect(wrapper.text()).not.toContain('pull request')
+    const blobHref = `https://gitlab.com/acme/platform/shop/-/blob/${'1'.repeat(40)}/src/orders.rs#L2`
+    expect(wrapper.find(`a[href="${blobHref}"]`).exists()).toBe(true)
+  })
 })

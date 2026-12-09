@@ -132,7 +132,10 @@ impl Storage {
         .await?;
         for row in &local_rows {
             let scope: String = row.get(0);
-            if let Some(rest) = scope.strip_prefix("github:")
+            // A local run of a remote target keeps its `<provider>:<connection>:<repo>` mirror.
+            if let Some(rest) = ["github:", "gitlab:"]
+                .into_iter()
+                .find_map(|provider| scope.strip_prefix(provider))
                 && let Some((connection, full_name)) = rest.split_once(':')
                 && full_name.contains('/')
             {
