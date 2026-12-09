@@ -4,6 +4,16 @@ All notable changes to Sych are recorded here. The project follows
 [Semantic Versioning](https://semver.org/); before 1.0 a minor release may
 change CLI flags, JSON schemas, or the database schema.
 
+## Unreleased
+
+### Added
+
+- **GitLab targets.** `sych review` takes a GitLab merge request, branch or
+  comparison URL (gitlab.com or self-managed, nested groups included) with
+  `GITLAB_TOKEN`, `glab` or anonymous access; the MR description becomes the
+  intent, fork heads never run, and reports link excerpts to GitLab blobs and
+  name the request `!N` (`GROUP/PROJECT!N` in the HTML report).
+
 ## 0.3.0 — 2026-12-02
 
 The second public release: zero-flag local and remote GitHub CLI reviews, an

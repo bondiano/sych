@@ -255,9 +255,9 @@ pub fn markdown(h: &Handoff) -> String {
     );
     if let Some(target) = &h.target {
         let state_note = match target.pull_request_status {
-            Some(PullRequestStatus::Closed) => " (closed pull request)",
-            Some(PullRequestStatus::Merged) => " (merged pull request)",
-            _ => "",
+            Some(PullRequestStatus::Closed) => format!(" (closed {})", target.request_noun()),
+            Some(PullRequestStatus::Merged) => format!(" (merged {})", target.request_noun()),
+            _ => String::new(),
         };
         match safe_http_url(&target.url) {
             Some(url) => {

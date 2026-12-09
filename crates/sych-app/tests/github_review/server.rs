@@ -1,4 +1,5 @@
-//! Mock GitHub REST API, Git Smart HTTP (`git http-backend`) and `OpenRouter` SSE model server.
+//! Mock GitHub REST API, GitLab REST v4 API, Git Smart HTTP (`git http-backend`) and `OpenRouter`
+//! SSE model server.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -20,6 +21,9 @@ use tokio::net::TcpListener;
 use tokio::runtime::Builder;
 use tokio::sync::oneshot;
 
+#[path = "gitlab_api.rs"]
+mod gitlab_api;
+
 pub const CANARY_TOKEN: &str = "ghp_CanarySecretToken214XYZ9876543210";
 pub const INLINE_BODY_SECRET: &str = "sk-live-InlineBodySecret9999999999999999";
 
@@ -28,6 +32,9 @@ pub struct MockState {
     pub git_root: PathBuf,
     pub expected_token: Option<String>,
     pub pulls: BTreeMap<u64, Value>,
+    pub merge_requests: BTreeMap<u64, Value>,
+    /// HTTP Basic user git fetches authenticate as; `x-access-token` when unset.
+    pub git_user: Option<String>,
     pub branches: BTreeMap<String, String>,
     pub default_branch: String,
     pub compares: BTreeMap<String, Value>,
@@ -74,11 +81,12 @@ pub fn base64_encode(input: &[u8]) -> String {
     out
 }
 
-fn check_git_basic(headers: &HeaderMap, expected: Option<&str>) -> bool {
+fn check_git_basic(headers: &HeaderMap, user: Option<&str>, expected: Option<&str>) -> bool {
     let actual = headers.get("authorization").and_then(|v| v.to_str().ok());
     match expected {
         Some(tok) => {
-            let encoded = base64_encode(format!("x-access-token:{tok}").as_bytes());
+            let user = user.unwrap_or("x-access-token");
+            let encoded = base64_encode(format!("{user}:{tok}").as_bytes());
             actual == Some(&format!("Basic {encoded}"))
         }
         None => actual.is_none(),
@@ -266,7 +274,7 @@ async fn git_smart_http(
 ) -> Response {
     let git_root = {
         let mut s = state.lock().expect("mock lock");
-        if !check_git_basic(&headers, s.expected_token.as_deref()) {
+        if !check_git_basic(&headers, s.git_user.as_deref(), s.expected_token.as_deref()) {
             return (
                 StatusCode::UNAUTHORIZED,
                 [("www-authenticate", "Basic realm=\"GitHub\"")],
@@ -558,6 +566,7 @@ pub fn spawn_mock_server(state: &SharedState) -> MockServer {
                 )
                 .route("/{owner}/{repo_dot_git}/{*git_tail}", any(git_smart_http))
                 .route("/chat/completions", post(mock_completions))
+                .merge(gitlab_api::routes())
                 .with_state(server_state);
             axum::serve(listener, app)
                 .with_graceful_shutdown(async move {

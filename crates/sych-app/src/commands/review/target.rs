@@ -1,16 +1,22 @@
-//! Resolving the review target (local refs or direct GitHub URLs / shorthand) before pinning
-//! its snapshot.
+//! Resolving the review target (local refs, or GitHub and GitLab URLs / shorthand) before
+//! pinning its snapshot.
 
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use sych_adapters::git::{Git, fetch_commits, fetch_pull_head_commit, prepare_mirror_commits};
+use sych_adapters::git::{Git, fetch_commits, fetch_ref_commit, prepare_mirror_commits};
 use sych_adapters::github::{
-    GithubReader, GithubTarget, GithubTargetKind, Secret, parse_github_target, resolve_github_token,
+    self, GithubReader, GithubTarget, GithubTargetKind, Secret, parse_github_target,
+    resolve_github_token,
 };
+use sych_adapters::gitlab::{
+    self, GitlabReader, GitlabTarget, GitlabTargetKind, parse_gitlab_target, resolve_gitlab_token,
+};
+use sych_adapters::remote::RemoteChange;
 use sych_core::scm::{ScmError, ScmErrorKind};
 use sych_core::{ReportCodeProvider, ReviewTarget, Timestamp};
+use sych_storage::StoreConfig;
 
 use crate::args::{Comparison, ReviewArguments};
 use crate::errors::Failure;
@@ -32,11 +38,99 @@ pub(super) struct ResolvedTarget {
     pub remote: Option<RemoteReview>,
 }
 
+/// Where a remote target's commits come from, GitHub and GitLab alike.
+struct Source<'a> {
+    provider: ReportCodeProvider,
+    host: &'a str,
+    http_port: Option<u16>,
+    connection: &'a str,
+    base_url: &'a str,
+    clone_url: &'a str,
+    /// The owner (or group path) and the repository (or project), as a local clone's remote
+    /// names them.
+    owner: &'a str,
+    repo: &'a str,
+    url: &'a str,
+    /// HTTP Basic user of git fetches with the token.
+    fetch_user: &'static str,
+    /// The provider's ref of a pull or merge request head, fetched when the server does not
+    /// serve the head's object id directly.
+    request_ref: Option<String>,
+}
+
+impl<'a> Source<'a> {
+    fn github(t: &'a GithubTarget) -> Self {
+        Self {
+            provider: ReportCodeProvider::Github,
+            host: &t.host,
+            http_port: t.http_port,
+            connection: &t.connection,
+            base_url: &t.base_url,
+            clone_url: &t.clone_url,
+            owner: &t.owner,
+            repo: &t.repo,
+            url: &t.url,
+            fetch_user: github::FETCH_USER,
+            request_ref: match t.kind {
+                GithubTargetKind::Pull { number } => Some(format!("refs/pull/{number}/head")),
+                _ => None,
+            },
+        }
+    }
+
+    fn gitlab(t: &'a GitlabTarget) -> Self {
+        let (owner, repo) = t.group_and_project();
+        Self {
+            provider: ReportCodeProvider::Gitlab,
+            host: &t.host,
+            http_port: t.http_port,
+            connection: &t.connection,
+            base_url: &t.base_url,
+            clone_url: &t.clone_url,
+            owner,
+            repo,
+            url: &t.url,
+            fetch_user: gitlab::FETCH_USER,
+            request_ref: match t.kind {
+                GitlabTargetKind::MergeRequest { iid } => {
+                    Some(format!("refs/merge-requests/{iid}/head"))
+                }
+                _ => None,
+            },
+        }
+    }
+}
+
 pub(super) fn resolve(args: &ReviewArguments) -> anyhow::Result<ResolvedTarget> {
     if let Some(raw) = args.target.as_deref() {
-        let parsed = parse_github_target(raw).map_err(Failure::invalid)?;
-        if let Some(gh_target) = parsed {
-            return resolve_remote(args, &gh_target);
+        if let Some(target) = parse_gitlab_target(raw).map_err(Failure::invalid)? {
+            let store = remote_store(args)?;
+            let token = resolve_gitlab_token(&target.host);
+            let change = block_on({
+                let (target, token) = (target.clone(), token.clone());
+                async move {
+                    GitlabReader::new(&target.api_base, token)?
+                        .resolve(&target)
+                        .await
+                }
+            })?
+            .map_err(|e| map_scm_error(&e))?;
+            return fetch_remote(&store, &Source::gitlab(&target), token.as_ref(), change);
+        }
+
+        if let Some(target) = parse_github_target(raw).map_err(Failure::invalid)? {
+            let store = remote_store(args)?;
+            let token = resolve_github_token(&target.host);
+            let change = block_on({
+                let (target, token) = (target.clone(), token.clone());
+                async move {
+                    GithubReader::new(&target.api_base, token)?
+                        .resolve(&target)
+                        .await
+                }
+            })?
+            .map_err(|e| map_scm_error(&e))?;
+            return fetch_remote(&store, &Source::github(&target), token.as_ref(), change);
         }
     }
 
@@ -57,6 +151,8 @@ fn map_scm_error(err: &ScmError) -> Failure {
     }
 }
 
+/// The lowercase mirror key: the provider's canonical `owner/repo` or `group/subgroup/project`,
+/// else the target's own.
 fn canonical_repo_key(full_name: &str, fallback_owner: &str, fallback_repo: &str) -> String {
     let valid_part = |s: &str| {
         !s.is_empty()
@@ -64,16 +160,8 @@ fn canonical_repo_key(full_name: &str, fallback_owner: &str, fallback_repo: &str
             && s.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
     };
-    if let Some((owner, repo)) = full_name.split_once('/')
-        && !repo.contains('/')
-        && valid_part(owner)
-        && valid_part(repo)
-    {
-        return format!(
-            "{}/{}",
-            owner.to_ascii_lowercase(),
-            repo.to_ascii_lowercase()
-        );
+    if full_name.contains('/') && full_name.split('/').all(valid_part) {
+        return full_name.to_ascii_lowercase();
     }
 
     format!(
@@ -84,10 +172,10 @@ fn canonical_repo_key(full_name: &str, fallback_owner: &str, fallback_repo: &str
 }
 
 fn fetch_missing_commits(
-    gh_target: &GithubTarget,
+    source: &Source<'_>,
     head_sha: &str,
     mirror: &Path,
-    token_str: Option<&str>,
+    auth: Option<(&str, &str)>,
     missing: &[String],
 ) -> anyhow::Result<()> {
     if missing.is_empty() {
@@ -95,17 +183,13 @@ fn fetch_missing_commits(
     }
 
     let missing_refs: Vec<&str> = missing.iter().map(String::as_str).collect();
-    let Err(first_err) = fetch_commits(
-        mirror,
-        &gh_target.clone_url,
-        token_str,
-        &missing_refs,
-        FETCH_TIMEOUT,
-    ) else {
+    let Err(first_err) =
+        fetch_commits(mirror, source.clone_url, auth, &missing_refs, FETCH_TIMEOUT)
+    else {
         return Ok(());
     };
 
-    if let GithubTargetKind::Pull { number } = gh_target.kind
+    if let Some(request_ref) = &source.request_ref
         && missing.iter().any(|sha| sha.eq_ignore_ascii_case(head_sha))
     {
         let others: Vec<&str> = missing
@@ -114,20 +198,14 @@ fn fetch_missing_commits(
             .map(String::as_str)
             .collect();
         if !others.is_empty() {
-            fetch_commits(
-                mirror,
-                &gh_target.clone_url,
-                token_str,
-                &others,
-                FETCH_TIMEOUT,
-            )?;
+            fetch_commits(mirror, source.clone_url, auth, &others, FETCH_TIMEOUT)?;
         }
 
-        fetch_pull_head_commit(
+        fetch_ref_commit(
             mirror,
-            &gh_target.clone_url,
-            token_str,
-            number,
+            source.clone_url,
+            auth,
+            request_ref,
             head_sha,
             FETCH_TIMEOUT,
         )
@@ -138,36 +216,30 @@ fn fetch_missing_commits(
     }
 }
 
-fn resolve_remote(
-    args: &ReviewArguments,
-    gh_target: &GithubTarget,
-) -> anyhow::Result<ResolvedTarget> {
+/// Refuses the local-only flags of a remote target and opens the local store config.
+fn remote_store(args: &ReviewArguments) -> anyhow::Result<StoreConfig> {
     if args.staged || args.worktree {
         return Err(Failure::invalid(
-            "--staged and --worktree cannot be used with a remote GitHub target",
+            "--staged and --worktree cannot be used with a remote target",
         )
         .into());
     }
 
     if args.comparison.repo != Path::new(".") {
-        return Err(Failure::invalid("--repo cannot be used with a remote GitHub target").into());
+        return Err(Failure::invalid("--repo cannot be used with a remote target").into());
     }
 
-    let store = load_local_store_config(args.config.as_deref())?;
-    let token = resolve_github_token(&gh_target.host);
-    let resolved = block_on({
-        let api_base = gh_target.api_base.clone();
-        let token = token.clone();
-        let gh_target = gh_target.clone();
-        async move {
-            let reader = GithubReader::new(&api_base, token)?;
-            reader.resolve(&gh_target).await
-        }
-    })?
-    .map_err(|e| map_scm_error(&e))?;
+    load_local_store_config(args.config.as_deref())
+}
 
-    let repo_key = canonical_repo_key(&resolved.full_name, &gh_target.owner, &gh_target.repo);
-    let mirror = mirrors::path(&store.artifacts, &gh_target.connection, &repo_key);
+fn fetch_remote(
+    store: &StoreConfig,
+    source: &Source<'_>,
+    token: Option<&Secret>,
+    resolved: RemoteChange,
+) -> anyhow::Result<ResolvedTarget> {
+    let repo_key = canonical_repo_key(&resolved.full_name, source.owner, source.repo);
+    let mirror = mirrors::path(&store.artifacts, source.connection, &repo_key);
     if let Some(parent) = mirror.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)
             .map_err(|e| Failure::no_result(format!("cannot create mirror directory: {e}")))?;
@@ -180,26 +252,25 @@ fn resolve_remote(
 
     let missing = prepare_mirror_commits(
         Path::new("."),
-        &gh_target.host,
-        gh_target.http_port,
-        &gh_target.owner,
-        &gh_target.repo,
+        source.host,
+        source.http_port,
+        source.owner,
+        source.repo,
         &mirror,
         &commit_list,
         FETCH_TIMEOUT,
     )?;
-    fetch_missing_commits(
-        gh_target,
-        &resolved.head_sha,
-        &mirror,
-        token.as_ref().map(Secret::expose),
-        &missing,
-    )?;
+    let auth = token.map(|t| (source.fetch_user, t.expose()));
+    fetch_missing_commits(source, &resolved.head_sha, &mirror, auth, &missing)?;
 
     if let Err(err) = mirrors::touch(&mirror, Timestamp::now().as_second()) {
         tracing::warn!(error = %err, "cannot record the mirror's use");
     }
 
+    let provider = match source.provider {
+        ReportCodeProvider::Github => "github",
+        ReportCodeProvider::Gitlab => "gitlab",
+    };
     let comparison = Comparison {
         repo: mirror,
         base: resolved.base_sha,
@@ -209,16 +280,16 @@ fn resolve_remote(
     };
     let remote = RemoteReview {
         target: ReviewTarget {
-            provider: ReportCodeProvider::Github,
-            base_url: gh_target.base_url.clone(),
+            provider: source.provider,
+            base_url: source.base_url.to_owned(),
             repository: resolved.full_name,
-            url: gh_target.url.clone(),
+            url: source.url.to_owned(),
             pull_request: resolved.pull_number,
             pull_request_status: resolved.pull_status,
             fork: resolved.fork,
             intent: None,
         },
-        repository: format!("github:{}:{repo_key}", gh_target.connection),
+        repository: format!("{provider}:{}:{repo_key}", source.connection),
         target_ref: resolved.base_ref,
         head_ref: resolved.head_ref,
         intent: resolved.intent,

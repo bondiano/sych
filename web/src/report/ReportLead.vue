@@ -29,21 +29,31 @@ const targetHref = computed(() =>
   remoteTarget.value ? safeHttpUrl(remoteTarget.value.url) : undefined,
 )
 
+const gitlab = computed(() => remoteTarget.value?.provider === 'gitlab')
 const pullStatusLabel = computed(() => {
   const status = remoteTarget.value?.pull_request_status
   if (status === 'CLOSED') {
-    return t.value.closedPullRequest
+    return gitlab.value ? t.value.closedMergeRequest : t.value.closedPullRequest
   }
 
   if (status === 'MERGED') {
-    return t.value.mergedPullRequest
+    return gitlab.value ? t.value.mergedMergeRequest : t.value.mergedPullRequest
   }
 
   if (status === 'OPEN') {
-    return t.value.openPullRequest
+    return gitlab.value ? t.value.openMergeRequest : t.value.openPullRequest
   }
 
   return undefined
+})
+/** `owner/repo#7` on GitHub, `group/project!7` on GitLab, where `#7` names an issue. */
+const requestRef = computed(() => {
+  const target = remoteTarget.value
+  if (!target?.pull_request) {
+    return undefined
+  }
+
+  return `${safeText(target.repository)}${gitlab.value ? '!' : '#'}${target.pull_request}`
 })
 
 const openFindings = computed(() => props.view.findings.filter((f) => f.lifecycle === 'OPEN'))
@@ -206,17 +216,9 @@ const adapters = computed(() => props.view.header.provenance.model_adapters.map(
               target="_blank"
               rel="noopener noreferrer"
               class="underline decoration-muted-foreground/40 underline-offset-2 hover:decoration-current"
-              >{{
-                remoteTarget.pull_request
-                  ? `${safeText(remoteTarget.repository)}#${remoteTarget.pull_request}`
-                  : safeText(remoteTarget.url)
-              }}</a
+              >{{ requestRef ?? safeText(remoteTarget.url) }}</a
             >
-            <template v-else>{{
-              remoteTarget.pull_request
-                ? `${safeText(remoteTarget.repository)}#${remoteTarget.pull_request}`
-                : safeText(remoteTarget.url)
-            }}</template>
+            <template v-else>{{ requestRef ?? safeText(remoteTarget.url) }}</template>
             <template v-if="pullStatusLabel"> / {{ pullStatusLabel }}</template>
             <template v-if="remoteTarget.fork"> / {{ t.forkHead }}</template>
           </template>

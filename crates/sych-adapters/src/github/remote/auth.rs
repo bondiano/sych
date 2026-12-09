@@ -1,39 +1,11 @@
 //! Host-scoped GitHub credential resolution (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`,
 //! `GITHUB_ENTERPRISE_TOKEN`, and `gh auth token --hostname`).
 
-use std::io::Read;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
-use std::{env, thread};
-
-use url::Url;
+use std::env;
+use std::process::Command;
 
 use super::super::Secret;
-
-const GH_TOKEN_TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_GH_TOKEN_BYTES: u64 = 4096;
-
-fn canonical_host(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
-        return None;
-    }
-
-    let host_part = if trimmed.contains("://") {
-        Url::parse(trimmed).ok()?.host_str()?.to_owned()
-    } else {
-        trimmed.trim_end_matches('/').to_owned()
-    };
-    let unbracketed = host_part
-        .strip_prefix('[')
-        .and_then(|s| s.strip_suffix(']'))
-        .unwrap_or(&host_part);
-    if unbracketed.is_empty() || unbracketed.contains('/') {
-        return None;
-    }
-
-    Some(unbracketed.to_ascii_lowercase())
-}
+use crate::remote::{canonical_host, cli_token};
 
 fn is_default_github_host(norm_host: &str) -> bool {
     norm_host == "github.com"
@@ -88,52 +60,8 @@ fn gh_cli_token(host: &str) -> Option<Secret> {
         .env_remove("GITHUB_ENTERPRISE_TOKEN")
         .env_remove("GH_HOST")
         .env("GH_PROMPT_DISABLED", "1")
-        .env("NO_COLOR", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-
-    let mut child = cmd.spawn().ok()?;
-    let stdout = child.stdout.take()?;
-    let reader = thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stdout.take(MAX_GH_TOKEN_BYTES).read_to_end(&mut buf);
-        buf
-    });
-
-    let started = Instant::now();
-    let status = loop {
-        if started.elapsed() >= GH_TOKEN_TIMEOUT {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = reader.join();
-            return None;
-        }
-
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => thread::sleep(Duration::from_millis(10)),
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = reader.join();
-                return None;
-            }
-        }
-    };
-
-    let bytes = reader.join().ok()?;
-    if !status.success() {
-        return None;
-    }
-
-    let text = String::from_utf8(bytes).ok()?;
-    let trimmed = text.trim();
-    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
-        None
-    } else {
-        Some(Secret::new(trimmed.to_owned()))
-    }
+        .env("NO_COLOR", "1");
+    cli_token(cmd)
 }
 
 /// Resolves a host-scoped GitHub credential: `GH_TOKEN` / `GITHUB_TOKEN` (for `github.com`,

@@ -8,7 +8,7 @@ use std::time::Duration;
 use sych_adapters::ci::archive::{self, Limits};
 use sych_adapters::ci::import_as;
 use sych_adapters::git::{Git, LocalSnapshot, fetch_commits};
-use sych_adapters::github::{Artifact, Job, Secret, WorkflowRun};
+use sych_adapters::github::{self, Artifact, Job, Secret, WorkflowRun};
 use sych_core::config::{CiReportSelector, ExpectedReport, ReportFormat};
 use sych_core::scm::ScmError;
 use sych_core::{CiBindingKind, CiFacts, CiFormat, CiGap, CiManifest, CiOrigin, sha256};
@@ -325,7 +325,13 @@ impl Head<'_> {
         );
         super::worker::blocking(move || {
             if tested != head {
-                let _ = fetch_commits(&mirror, &url, Some(&token), &[&tested], FETCH_TIMEOUT);
+                let _ = fetch_commits(
+                    &mirror,
+                    &url,
+                    Some((github::FETCH_USER, &token)),
+                    &[&tested],
+                    FETCH_TIMEOUT,
+                );
             }
 
             binding(&mirror, &tested, &head)

@@ -18,10 +18,12 @@ pub use app::{AppKey, InstallationToken, Secret, TokenCache, TokenScope};
 pub use client::{Github, Installation};
 pub use comments::{Comment, MAX_COMMENTS, own_comment};
 pub use remote::{
-    GithubReader, GithubTarget, GithubTargetKind, ResolvedGithubTarget, parse_github_target,
-    resolve_github_token,
+    GithubReader, GithubTarget, GithubTargetKind, parse_github_target, resolve_github_token,
 };
 pub use reviews::{CheckOutput, CheckRun};
+
+/// HTTP Basic user of a git fetch with an installation or personal token.
+pub const FETCH_USER: &str = "x-access-token";
 
 /// GitHub lists at most this many files of a pull request.
 pub const MAX_PR_FILES: usize = 3000;
