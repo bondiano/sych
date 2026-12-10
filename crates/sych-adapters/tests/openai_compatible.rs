@@ -55,14 +55,14 @@ fn a_bounded_request_carries_max_tokens_and_no_native_schema() {
 
 #[test]
 fn an_empty_model_id_is_refused() {
-    assert!(OpenaiCompatible::new("http://127.0.0.1:1/v1", "k".into(), " ").is_err());
+    assert!(OpenaiCompatible::new("http://127.0.0.1:1/v1", Some("k".into()), " ").is_err());
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn sends_to_the_owners_endpoint_with_the_key() {
     let (endpoint, server) = common::serve_once("/llm/v1", "200 OK", REPLY).await;
     let adapter =
-        OpenaiCompatible::new(&endpoint, "vpc-key".into(), "qwen3-coder").expect("adapter");
+        OpenaiCompatible::new(&endpoint, Some("vpc-key".into()), "qwen3-coder").expect("adapter");
     let reply = adapter.complete(&request(Some(300))).await.expect("reply");
     assert_eq!(reply.usage.input_tokens, Some(90));
     assert_eq!(
@@ -78,4 +78,14 @@ async fn sends_to_the_owners_endpoint_with_the_key() {
     let body: Value =
         serde_json::from_str(raw.split_once("\r\n\r\n").expect("body").1).expect("json");
     assert_eq!(body["max_tokens"], 300);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_server_without_a_key_gets_no_authorization_header() {
+    let (endpoint, server) = common::serve_once("/v1", "200 OK", REPLY).await;
+    let adapter = OpenaiCompatible::new(&endpoint, None, "qwen3-coder").expect("adapter");
+    adapter.complete(&request(Some(300))).await.expect("reply");
+    let raw = server.await.expect("server").to_ascii_lowercase();
+    assert!(raw.starts_with("post /v1/chat/completions "), "{raw}");
+    assert!(!raw.contains("authorization:"), "{raw}");
 }

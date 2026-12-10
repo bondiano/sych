@@ -113,6 +113,8 @@ Prices are micro-USD per million tokens, reasoning is billed as output; the key 
 If a profile lists several upstreams, the price of the most expensive one is used. `sych doctor` parses the
 catalog and prints the revision; the operator enters prices from the current rates, Sych does not guess them. An example is
 [examples/personal/config/prices.json](../examples/personal/config/prices.json); its prices are a snapshot of one revision.
+`sych setup` writes a catalog for its one profile: the example's card for a model the example prices, the prices you
+enter for another, and a zero card for a local server.
 
 ## OpenRouter
 
@@ -171,7 +173,8 @@ sych doctor --config sych.yaml --repo . --probe-model cheap_api
 Makes one small paid structured request (echo) through the gateway and ledger and prints JSON: route
 (profile, model, upstreams, billing, enforcement, price revision), `valid`, `failure` and attempts (reserved,
 charge, charge state, tokens, resolved model, upstream, generation id). The run is stored in the ledger under access scope
-`model-probe` and closed without a review result. Exit 0 means a valid reply, 4 means no key or `AUTH`,
+`model-probe` and closed without a review result: with the personal config, in the store a bare `sych review` uses, and
+a SQLite store is migrated on first use, as for a local review. Exit 0 means a valid reply, 4 means no key or `AUTH`,
 3 means another error, 2 means configuration.
 
 ## OpenCode Go
@@ -212,7 +215,9 @@ This is the only route a `corporate` config can use.
 - **Endpoint and key.**
   - `endpoint` is the base URL. Like every provider endpoint, it is part of the egress allowlist.
   - `api_key_env` is sent as `Authorization: Bearer`, with `User-Agent: sych/<version>`.
-  - An endpoint without auth still needs `api_key_env`: set the variable to any value.
+  - Only a loopback `http://` endpoint, such as a local Ollama, may leave out `api_key_env`; then no `Authorization`
+    header is sent. Any other endpoint needs it: for one without auth, set the variable to any value.
+    `sych setup --provider local` writes such a provider with a zero price card ([CONFIG.md](CONFIG.md#first-run-setup)).
 - **Money.** The profile is `api_usage` / `api_hard`, so its model needs a card in `price_catalog_file`.
   - Every request carries `max_tokens`, so the card bounds a call before it is sent. With no card the call is refused
     as `NO_PRICE_BOUND`.
@@ -224,7 +229,8 @@ This is the only route a `corporate` config can use.
 - **Not covered.** No vendor routing fields, reasoning controls or extra headers. A gateway that requires its own header
   (OpenCode Go wants `x-opencode-session`) needs its dedicated adapter.
 
-Fixtures: `crates/sych-adapters/tests/openai_compatible.rs` (path, key, `max_tokens`, no schema, reported cost ignored).
+Fixtures: `crates/sych-adapters/tests/openai_compatible.rs` (path, key, no key, `max_tokens`, no schema, reported cost
+ignored); `crates/sych-app/tests/setup.rs` (a keyless local server through setup and the probe).
 
 ## GLM Coding Plan via Pi
 
@@ -283,7 +289,7 @@ A regular OpenAI API key is not this subscription: a provider with `api_key_env`
   with loopback redirect `http://127.0.0.1:1455/auth/callback`, dynamic registration (`client_id=dynamic_agent_client`,
   `agent_name_hint=Sych`), scope `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`,
   `resource=https://api.openai.com/v1`. `ext_agent_host_id` is a random `urn:uuid`, chosen once (file
-  `<token file>.host`) and reused together with the issued `client_id`. The callback checks `state` and the issued
+  `<token file>.host`, `0600`) and reused together with the issued `client_id`. The callback checks `state` and the issued
   client id; the ID token, received directly from the token endpoint over TLS, is checked by `iss` (from
   `/.well-known/openid-configuration`), `aud`, `exp` and `nonce` (OIDC Core §3.1.3.7 instead of a signature). Without a granted
   `chatgpt.tokens.use.direct` the sign-in is not saved. A different `sub` does not overwrite an existing account's file.

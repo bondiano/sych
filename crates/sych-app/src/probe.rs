@@ -14,7 +14,7 @@ use sych_storage::{Partition, Storage, StorageError, TENANT_LOCAL};
 
 use crate::backend::{ResolveError, resolve};
 use crate::errors::{EXIT_NO_RESULT, EXIT_PERMISSION, Failure};
-use crate::storage::{block_on, store_config};
+use crate::storage::{block_on, review_store_config};
 
 const PROBE_WORD: &str = "owl-probe";
 
@@ -58,9 +58,10 @@ pub fn probe(config: &Path, server: &ServerConfig, name: &str) -> anyhow::Result
             ResolveError::Credentials(e) => Failure::permission(e),
         })?;
     let redactor = server.redaction.redactor().map_err(Failure::invalid)?;
-    let store = store_config(Some(config), server)?;
+    let store = review_store_config(config, server)?;
     let outcome = block_on(async {
-        let storage = Storage::open(&store).await?;
+        // Like a local review, a probe migrates a `SQLite` store it is the first to use.
+        let storage = Storage::open_local(&store).await?;
         let partition = Partition {
             tenant_id: TENANT_LOCAL.into(),
             access_scope: "model-probe".into(),

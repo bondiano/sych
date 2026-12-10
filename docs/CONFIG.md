@@ -25,6 +25,31 @@ Working examples: [`examples/personal/`](../examples/personal/). Secrets are not
 `*_env` holds only the environment variable name (`UPPER_SNAKE_CASE`); a secret value in that position
 is rejected without printing the value itself.
 
+## First-run setup
+
+`sych setup` writes the personal config above for one model: one provider and one profile of the same name on every
+role, `default_models` set to that profile, and, for a metered profile, the price catalog `prices.json` next to it. On
+a terminal it asks for what the flags leave out; without one, a missing answer is exit 2.
+
+| `--provider` | Writes | Needs |
+|---|---|---|
+| `openrouter` | adapter `openrouter`; DeepSeek V4.1 Flash with the example's upstreams and price card unless `--model` | the `--key-env` variable (default `SYCH_OPENROUTER_API_KEY`); `--upstream` and `--input-price`/`--output-price` for a model the example does not price |
+| `opencode-go` | adapter `opencode_go`, DeepSeek V4.1 Flash | `SYCH_OPENCODE_GO_KEY`, `--monthly-fee`, confirmation that extra usage is off |
+| `chatgpt` | adapter `chatgpt_subscription` | `--model`, `--monthly-fee`; `SYCH_CHATGPT_CONNECTION` holds the token file path, and on a terminal it signs in with `sych auth chatgpt` |
+| `glm` | adapter `glm_coding_plan` through Pi | `--model`, `--monthly-fee`, `SYCH_GLM_CODING_PLAN_KEY` and `SYCH_PI_BINARY`, confirmation that extra usage is off |
+| `local` | adapter `openai_compatible` to a loopback `http://` `--endpoint` (Ollama, LM Studio, llama.cpp) with a zero price card: the code stays on this machine | `--model`; `--key-env` only if the server wants a key |
+
+- Prices and the fee are micro-USD (`1000000` is $1); prices are per million tokens. A plan's whole fee is allocated
+  to the model pool, at most the default `budgets.tenant_monthly` cap. Like the example, the config raises
+  `budgets.analysis.max_output_tokens_per_request` to 4 000.
+- `--yes` answers yes: that extra usage is off for an OpenCode Go or GLM plan (written as `overage_disabled: true`),
+  and to the closing model check.
+- Only variable names are written. An existing config or catalog is replaced only with `--force`, which first copies
+  it to `<file>.bak-<unix seconds>`.
+- Once every variable is set, it says that the check costs one model call, asks (`--yes` skips the question, and
+  without a terminal the check is skipped), sends one structured request through `sych doctor --probe-model` and
+  prints the next command, `sych review`.
+
 ## Parsing rules
 
 - An unknown key is an error with the exact path: `sych.yaml: models.providers.openrouter.endpont: unknown field …`.
@@ -320,6 +345,7 @@ An expired exception is not applied and is recorded in limitations.
 ## Commands
 
 ```sh
+sych setup --provider openrouter            # writes the personal config for one model (first-run setup)
 sych config init --personal                 # writes ./sych.yaml, leaves an existing file untouched (exit 2)
 sych config validate --config sych.yaml --repo .
 sych doctor --config sych.yaml --repo .
@@ -330,8 +356,8 @@ sych review --repo . --base main --head HEAD --config sych.yaml --models fake
   `.sych/` from the **working tree** (for authoring) and prints the effective config as JSON. Errors go to stderr, exit 2.
 - `doctor` additionally checks the Git repository, the presence of environment variables (only «set/not set»),
   write access to the artifact store and parsing of the price catalog (format — [MODELS.md](MODELS.md)). It does not deploy, does not publish a comment, and
-  calls a model only with `--probe-model PROFILE` (see [MODELS.md](MODELS.md)). Exit 0 on `ok/warn`,
-  4 on `FAIL`, 2 on an invalid configuration.
+  calls a model only with `--probe-model PROFILE` (see [MODELS.md](MODELS.md)). With the personal config it checks
+  and probes the store a bare `sych review` uses. Exit 0 on `ok/warn`, 4 on `FAIL`, 2 on an invalid configuration.
 - `doctor --scm-smoke CONNECTION --pr N` is the one explicit write: through the connection's first repository it
   creates a comment marked `<!-- sych:smoke:<uuid> -->`, reads it back by id, updates it, reads it again, finds it by
   marker as the App's own and deletes it, then prints a JSON report (installation id, permissions, capabilities,

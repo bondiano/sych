@@ -78,6 +78,15 @@ pub struct Provider {
     pub overage_disabled: bool,
 }
 
+impl Provider {
+    /// The endpoint is plain `http://` to this machine: a local server, which may take no key.
+    pub fn is_loopback_http(&self) -> bool {
+        self.endpoint
+            .as_deref()
+            .is_some_and(super::endpoint::is_loopback_http)
+    }
+}
+
 /// Subscription fee per calendar month (UTC) and the share charged to the model pool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

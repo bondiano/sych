@@ -28,27 +28,27 @@ Install Sych from the main branch of https://github.com/bondiano/sych and run a 
 ### 2. Real model review
 
 This one makes paid calls through [OpenRouter](https://openrouter.ai/), capped by the budgets in
-`sych.yaml`.
+`sych.yaml`. On a terminal, `sych setup` asks for each answer itself and also sets up OpenCode Go, a ChatGPT or GLM
+Coding Plan subscription, or a local server that keeps the code on your machine
+([first-run setup](CONFIG.md#first-run-setup)).
 
 ```text
-Set up Sych 0.3.0 for real model reviews through OpenRouter. The `sych` CLI must be installed;
-if `sych --version` does not print `sych 0.3.0`, install it first as described in
-https://bondiano.github.io/sych/install/.
+Set up Sych for real model reviews through OpenRouter. The `sych` CLI must be installed; if
+`sych setup --help` fails, install it from main:
+  cargo install --git https://github.com/bondiano/sych --branch main --locked sych-app
 
-1. Create the personal config outside the repository:
-     mkdir -p ~/.config/sych/config && cd ~/.config/sych
-     sych config init --personal
-     curl -fsSL -o config/prices.json https://raw.githubusercontent.com/bondiano/sych/v0.3.0/examples/personal/config/prices.json
-   `config init` does not write the price catalog, and metered profiles refuse to run without it.
-2. The config names its secrets by environment variable. Add these to my shell profile:
-     export SYCH_DATABASE_URL=sqlite:.sych-data/sych.db   # relative to sych.yaml
+1. Ask me for the OpenRouter key and add it to my shell profile:
      export SYCH_OPENROUTER_API_KEY=...
-   Ask me for the OpenRouter key. Never write it into the repository, a commit or a log.
-3. Run `sych db migrate --config ~/.config/sych/sych.yaml`, then
-   `sych doctor --config ~/.config/sych/sych.yaml`. The `cheap_api` profile needs only the
-   database and OpenRouter variables; the other providers may be reported as unset.
-4. Ask me before the first paid call. Then, in the repository:
-     sych review --config ~/.config/sych/sych.yaml --models cheap_api --base origin/main --format markdown
+   Never write it into the repository, a commit or a log.
+2. Write my personal config outside the repository:
+     sych setup --provider openrouter --key-env SYCH_OPENROUTER_API_KEY
+   It writes the config with one profile for every role, names the key variable only, adds the
+   price catalog next to it and prints the config path. If a config already exists, ask me
+   before adding --force; the old file is kept as a backup.
+3. Ask me before the first paid call. Then check the model with one small call:
+     sych doctor --config <the config path> --probe-model openrouter
+4. In the repository:
+     sych review --base origin/main --format markdown
 5. Summarize the findings, the UNKNOWN obligations and the coverage. Do not edit code yet.
 ```
 
@@ -56,13 +56,13 @@ https://bondiano.github.io/sych/install/.
 
 ```text
 Add a Sych review step to this repository's agent instructions: AGENTS.md, or CLAUDE.md if the
-repository uses that; create AGENTS.md if neither exists. Assume `sych` and
-~/.config/sych/sych.yaml are set up as in https://bondiano.github.io/sych/install/. Append this
-section, with the repository's default branch as the base:
+repository uses that; create AGENTS.md if neither exists. Assume `sych` and its personal
+config are set up with `sych setup` as in https://bondiano.github.io/sych/install/. Append
+this section, with the repository's default branch as the base:
 
 ## Review with Sych before every push
 
-1. Run `sych review --config ~/.config/sych/sych.yaml --models cheap_api --base origin/main --format markdown`.
+1. Run `sych review --base origin/main --format markdown`.
 2. Go through every finding and every UNKNOWN obligation:
    - a real problem: fix it and run the review again;
    - a false positive: do not bend the code to the reviewer; explain why in the pull request;
@@ -161,6 +161,9 @@ Run this in your repository:
 ```sh
 sych review
 ```
+
+It makes no model calls until a model is set up: `sych setup` writes the personal config for one model
+([first-run setup](CONFIG.md#first-run-setup)).
 
 [Local review](LOCAL_REVIEW.md) explains the output, formats and exit codes. [Configuration](CONFIG.md)
 covers `sych.yaml` and the repository policy in `.sych/`, and [Models](MODELS.md) covers providers,

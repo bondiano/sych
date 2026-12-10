@@ -214,7 +214,13 @@ fn transport(
         }
         Adapter::OpenaiCompatible => {
             let base = endpoint(server, provider, provider_name, "/chat/completions")?;
-            let p = OpenaiCompatible::new(base, key()?, model).map_err(invalid)?;
+            // A local server may run without a key; any other endpoint is called with one.
+            let key = if provider.api_key_env.is_none() && provider.is_loopback_http() {
+                None
+            } else {
+                Some(key()?)
+            };
+            let p = OpenaiCompatible::new(base, key, model).map_err(invalid)?;
             (
                 "openai_compatible",
                 openai_compatible::CAPABILITIES,

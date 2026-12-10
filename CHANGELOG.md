@@ -8,6 +8,15 @@ change CLI flags, JSON schemas, or the database schema.
 
 ### Added
 
+- **First-run setup.** `sych setup` writes the personal config for one model
+  (OpenRouter, OpenCode Go, a ChatGPT or GLM Coding Plan subscription, or a
+  local OpenAI-compatible server with a zero price card) with one profile on
+  every role and as `default_models`, plus the price catalog it needs. It asks
+  on a terminal and takes flags for scripts, writes only variable names, keeps
+  an existing file unless `--force` (then with a backup), and ends with a
+  one-call model check after saying what it costs. An `openai_compatible`
+  provider on a loopback `http://` endpoint may now leave out `api_key_env`.
+
 - **GitLab targets.** `sych review` takes a GitLab merge request, branch or
   comparison URL (gitlab.com or self-managed, nested groups included) with
   `GITLAB_TOKEN`, `glab` or anonymous access; the MR description becomes the
@@ -28,6 +37,11 @@ change CLI flags, JSON schemas, or the database schema.
   the question, and without a terminal it never asks.
 
 ### Fixed
+
+- **The model probe writes to the review store.** With the personal config,
+  `sych doctor` and `--probe-model` use the store a bare `sych review` uses
+  instead of a `.sych-data` directory next to the config; the ChatGPT
+  sign-in's `.host` file is now owner-only (`0600`) like the token file.
 
 - **A long PR summary is split, not cut.** A summary over GitHub's comment
   limit continues in further comments (`part i/N`, each with its own marker)
