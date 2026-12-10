@@ -1,6 +1,7 @@
 //! Looking up saved results and dismissed findings across revisions of a change.
 
 use sqlx::Row;
+use sqlx::any::AnyRow;
 use sych_core::publication::DismissedFinding;
 use sych_core::{ResultId, ReviewResult, RunId};
 
@@ -117,22 +118,54 @@ impl Storage {
         .bind(change_id)
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows
-            .iter()
-            .map(|r| DismissedFinding {
-                fingerprint: r.get(0),
-                category: category(&r.get::<String, _>(1)),
-                rule_id: r.get(2),
-                path: r.get(3),
-                start_line: r
-                    .get::<Option<i64>, _>(4)
-                    .and_then(|n| u32::try_from(n).ok()),
-                end_line: r
-                    .get::<Option<i64>, _>(5)
-                    .and_then(|n| u32::try_from(n).ok()),
-                title: r.get(6),
-                rationale: r.get(7),
-            })
-            .collect())
+        Ok(rows.iter().map(dismissed).collect())
+    }
+
+    /// The newest `limit` findings of other merged changes of `change_id`'s repository whose
+    /// latest dismissal, recorded at `since` or later, is `FALSE_POSITIVE` with a rationale and a
+    /// path. A `WONT_FIX` ("not now") on one change says nothing about the next.
+    pub async fn repository_dismissals(
+        &self,
+        change_id: i64,
+        since: i64,
+        limit: i64,
+    ) -> Result<Vec<DismissedFinding>, StorageError> {
+        let rows = sqlx::query(
+            "SELECT f.fingerprint, f.category, f.rule_id, f.path, f.start_line, f.end_line,
+                    f.title, fb.rationale
+             FROM changes this
+             JOIN changes c ON c.repository_id = this.repository_id
+                 AND c.tenant_id = this.tenant_id AND c.id <> this.id
+             JOIN findings f ON f.change_id = c.id
+             JOIN feedback fb ON fb.id = (SELECT max(n.id) FROM feedback n
+                 WHERE n.finding_id = f.id AND n.judgement IN ('FALSE_POSITIVE', 'WONT_FIX'))
+             WHERE this.id = $1 AND c.scm_state = 'MERGED' AND f.state = 'DISMISSED'
+                 AND f.path IS NOT NULL AND fb.judgement = 'FALSE_POSITIVE' AND fb.at >= $2
+                 AND TRIM(fb.rationale) <> ''
+             ORDER BY fb.at DESC, fb.id DESC LIMIT $3",
+        )
+        .bind(change_id)
+        .bind(since)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(dismissed).collect())
+    }
+}
+
+fn dismissed(r: &AnyRow) -> DismissedFinding {
+    DismissedFinding {
+        fingerprint: r.get(0),
+        category: category(&r.get::<String, _>(1)),
+        rule_id: r.get(2),
+        path: r.get(3),
+        start_line: r
+            .get::<Option<i64>, _>(4)
+            .and_then(|n| u32::try_from(n).ok()),
+        end_line: r
+            .get::<Option<i64>, _>(5)
+            .and_then(|n| u32::try_from(n).ok()),
+        title: r.get(6),
+        rationale: r.get(7),
     }
 }

@@ -17,6 +17,7 @@ use crate::{
 
 pub use body::{GONE_MARKER, fence, gone_body, inline_body};
 pub use dismiss::{DISMISS_LINE_WINDOW, DismissedFinding, dismiss, matches_dismissed};
+pub(crate) use dismiss::{count_shared, informative_tokens};
 pub use revisit::{Posted, revisit};
 pub use summary::{
     SummaryContext, problems, render_summary, render_summary_parts, summary_part_gone,

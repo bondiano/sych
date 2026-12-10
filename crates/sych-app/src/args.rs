@@ -8,11 +8,13 @@ use sych_core::config::CheckRequest;
 
 use crate::render::{Format, ReportFormat};
 
+mod config;
 mod eval;
 mod schema;
 mod setup;
 mod tour;
 
+pub use config::ConfigLearnArguments;
 pub use eval::{
     EvalAutoJudgeArguments, EvalCommands, EvalCompareArguments, EvalJudgeArguments,
     EvalMeasureArguments, EvalRunArguments, EvalValidateArguments, PipelineVariant,
@@ -102,6 +104,8 @@ pub enum ConfigCommands {
     Init(ConfigInitArguments),
     /// Validate config and print the effective config with hashes and provenance
     Validate(ConfigValidateArguments),
+    /// Propose `.sych/` rules and effects from recurring settled findings without a rule
+    Learn(ConfigLearnArguments),
 }
 
 #[derive(Subcommand)]

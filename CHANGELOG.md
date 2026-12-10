@@ -8,6 +8,20 @@ change CLI flags, JSON schemas, or the database schema.
 
 ### Added
 
+- **Dismissal memory across pull requests and `sych config learn`.** The
+  server's review of a change now also sees the repository's recent false
+  positives: findings of other merged changes dismissed as `FALSE_POSITIVE`
+  with a rationale in the last 30 days, on the files a unit reviews, as
+  low-trust prompt data checked against HEAD. They never dismiss or unblock a
+  finding, `WONT_FIX` stays with its change, and other units keep their prompt
+  hashes. `sych config learn` groups a repository's settled findings without
+  a rule (resolved, or dismissed with a rationale) by category, directory and
+  title words; a cluster seen at least `--min-occurrences` times on two changes
+  or more gets one model call under the new `budgets.config_learn`, which
+  proposes rules or effects citing their findings. Each proposal is checked
+  by the `.sych/` validators and printed as a diff with its provenance;
+  `--write` appends it. Below the threshold no model is called.
+
 - **Project ast-grep rules and Python model-loading shapes.** When the target
   branch has an `sgconfig.yml`, the pinned ast-grep runs its rules on the
   changed files; the rules are read from the target branch only, so a change
