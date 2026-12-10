@@ -19,7 +19,8 @@ tool's repository was archived or moved, has had no push for 90 days or no relea
 stable release. Dependabot cannot read these manifests. Flags go to the run summary and to one
 `Pinned tool freshness report` issue, which closes itself when every tool is current again.
 `node .github/scripts/freshness.mjs --dry-run` prints the same table locally. A finished tool that is meant to stay
-quiet gets `"stable_exception": "<reason>"` in its manifest entry.
+quiet gets `"stable_exception": "<reason>"` in its manifest entry. Files pinned to a repository commit, such as the
+Kubernetes schemas, are checked for their repository's health only.
 
 | Language | Server | Version selection | Platforms |
 |---|---|---|---|

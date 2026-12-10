@@ -37,6 +37,12 @@ export function source(tool) {
     return { kind: 'github', repo, tag, prefix: tagPrefix(tag, tool.version) }
   }
 
+  // Files pinned to a repository commit (kubernetes-schemas): the repository's health only.
+  const raw = url.match(/^https:\/\/raw\.githubusercontent\.com\/([^/]+\/[^/]+)\/[0-9a-f]{40}\//)
+  if (raw) {
+    return { kind: 'github-raw', repo: raw[1] }
+  }
+
   const npm = url.match(/^https:\/\/registry\.npmjs\.org\/((?:@[^/]+\/)?[^/]+)\/-\//)
   if (npm) {
     return { kind: 'npm', package: npm[1] }
@@ -195,6 +201,8 @@ async function upstreamOf(get, tool) {
         repo: await githubRepo(get, from.repo),
       }
     }
+    case 'github-raw':
+      return { latest: null, repo: await githubRepo(get, from.repo) }
     case 'npm': {
       const meta = await get(`https://registry.npmjs.org/${from.package.replace('/', '%2F')}`)
       // `latest` can lag behind a release line (pnpm's platform packages): the newest stable wins.
