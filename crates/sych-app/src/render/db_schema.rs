@@ -68,6 +68,19 @@ pub(super) fn db_schema(out: &mut String, facts: &[DbSchemaFacts]) {
                 md(&stale.reason)
             );
         }
+        for expired in &target.expired_exclusions {
+            let _ = writeln!(
+                out,
+                "  - EXPIRED EXCLUSION {} on {} at {}: {}",
+                md(&expired.rule),
+                md(&expired.object),
+                expired
+                    .expires_at
+                    .map(|t| t.to_string())
+                    .unwrap_or_default(),
+                md(&expired.reason)
+            );
+        }
         for w in &target.warnings {
             let _ = writeln!(out, "  - warning: {}", md(w));
         }

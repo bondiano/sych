@@ -9,7 +9,8 @@ use sych_core::db_schema::{DEFAULT_INSPECT_TIMEOUT_SECONDS, ModelExtractorKind, 
 #[derive(Subcommand)]
 pub enum SchemaCommands {
     /// Check a database schema (live read-only DB, CI snapshot or static SQL) against rules and
-    /// an optional application model (exit 0 clean, 1 findings/stale exclusions, 2 invalid input)
+    /// an optional application model (exit 0 clean, 1 findings/stale or expired exclusions,
+    /// 2 invalid input)
     Check(Box<SchemaCheckArguments>),
     /// Append current findings as exact exclusions with a baseline reason to the schema-lint config
     Baseline(Box<SchemaBaselineArguments>),

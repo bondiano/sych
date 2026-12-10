@@ -7,6 +7,13 @@
     "dialect": {
       "$ref": "#/$defs/SqlDialect"
     },
+    "expired_exclusions": {
+      "description": "Exclusions past their `expires_at`: they no longer hide findings.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DbSchemaExclusion"
+      }
+    },
     "findings": {
       "type": "array",
       "items": {
@@ -51,6 +58,14 @@
       "description": "Exact exclusion silencing one rule on one database object, with a mandatory reason.",
       "type": "object",
       "properties": {
+        "expires_at": {
+          "description": "Optional review date: from this instant the exclusion no longer applies and is\nreported as expired until it is removed or given a new date.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
         "object": {
           "type": "string"
         },

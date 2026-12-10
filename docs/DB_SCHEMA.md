@@ -44,8 +44,8 @@ sych schema manifest-schema
 
 | Code | When |
 |---:|---|
-| 0 | Check passed with zero findings and zero stale exclusions (or non-check command succeeded) |
-| 1 | `sych schema check` reported one or more findings or stale exclusions |
+| 0 | Check passed with zero findings and zero stale or expired exclusions (or non-check command succeeded) |
+| 1 | `sych schema check` reported one or more findings, stale exclusions or expired exclusions |
 | 2 | Invalid CLI flags, configuration, DSN, SQL parse options or unknown rule |
 | 3 | Live database inspection failure, external adapter failure or I/O error |
 
@@ -102,7 +102,9 @@ sych schema manifest-schema
 | `enum-not-enforced` | `DB-ENUM-NOT-ENFORCED` | model | pg, mysql, sqlite | on | medium | Model enum values are not enforced by a DB enum type or `CHECK` constraint |
 
 A stale exclusion that no longer matches any active finding fails standalone checks and emits `DB-STALE-EXCLUSION` in
-review mode so resolved tech debt is cleaned up rather than silently masking regressions.
+review mode so resolved tech debt is cleaned up rather than silently masking regressions. An exclusion past its
+`expires_at` review date no longer applies: the finding it hid comes back, standalone checks fail and review mode emits
+`DB-EXPIRED-EXCLUSION` naming the rule, object, reason and date.
 
 ## Configuration and exclusions
 
@@ -132,10 +134,14 @@ exclusions:
   - rule: fk-without-index
     object: public.events.fk_events_user_id
     reason: "Legacy backfill table; index scheduled in #412"
+    expires_at: 2027-03-01T00:00:00Z   # optional review date (RFC 3339)
 ```
 
-Every exclusion names an exact `(rule, object)` pair and a non-empty `reason`. Use `sych schema baseline` to record
-existing findings when adopting the linter on an established database.
+Every exclusion names an exact `(rule, object)` pair and a non-empty `reason`. An optional `expires_at` sets a review
+date: from that instant on the exclusion stops applying and is reported as expired (`DB-EXPIRED-EXCLUSION`) until it is
+removed or given a new date; an exclusion without it never expires. Use `sych schema baseline` to record existing
+findings when adopting the linter on an established database; it adds undated exclusions and never re-adds an object
+that already has one, expired or not.
 
 ## Review pipeline integration
 
@@ -176,10 +182,10 @@ Database source resolution order during a review:
 
 ### Blocking and waivers
 
-Every finding carries `rule_id: DB-<UPPER_KEBAB>` (or `DB-STALE-EXCLUSION`) so `review.block_on` works natively
-(including globs such as `DB-*`). Active exceptions on that rule id in `.sych/rules.yaml` or server waivers recorded
-via `POST /v1/waivers` lower the finding to `IMPROVEMENT` at `LOW` and clear blocking while keeping the finding and its
-waiver reason visible.
+Every finding carries `rule_id: DB-<UPPER_KEBAB>` (or `DB-STALE-EXCLUSION`, `DB-EXPIRED-EXCLUSION`) so
+`review.block_on` works natively (including globs such as `DB-*`). Active exceptions on that rule id in
+`.sych/rules.yaml` or server waivers recorded via `POST /v1/waivers` lower the finding to `IMPROVEMENT` at `LOW` and
+clear blocking while keeping the finding and its waiver reason visible.
 
 ### Server-side read-only connections
 

@@ -2,7 +2,7 @@
 //!
 //! Compares a normalized database schema snapshot (PostgreSQL, MySQL or SQLite)
 //! against structural database rules and an optional application model manifest,
-//! with exact exclusions, stale-exclusion detection, idempotent baseline
+//! with exact exclusions, stale- and expired-exclusion detection, idempotent baseline
 //! generation and review-pipeline `DB-*` findings.
 
 mod baseline;
@@ -23,7 +23,7 @@ pub use facts::{
     DbSchemaChange, DbSchemaFactFinding, DbSchemaFacts, FixedDbSchemaFinding, diff_findings,
     finding_key,
 };
-pub use findings::{STALE_EXCLUSION_RULE, findings, gaps};
+pub use findings::{EXPIRED_EXCLUSION_RULE, STALE_EXCLUSION_RULE, findings, gaps};
 pub use manifest::{
     DbModelColumn, DbModelManifest, DbModelRelation, DbModelTable, DbModelTableRef, DbModelUnique,
     MODEL_MANIFEST_VERSION, ModelManifestError,

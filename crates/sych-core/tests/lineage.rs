@@ -382,6 +382,7 @@ fn db_and_arch_rules_resolve_when_ready_and_stay_open_when_disabled_or_unavailab
         findings: Vec::new(),
         fixed: Vec::new(),
         unmatched_exclusions: Vec::new(),
+        expired_exclusions: Vec::new(),
         warnings: Vec::new(),
         skipped_rules: Vec::new(),
         limitations: Vec::new(),

@@ -14,6 +14,9 @@ use crate::{
 /// Review rule id emitted when a configured schema exclusion matches nothing.
 pub const STALE_EXCLUSION_RULE: &str = "DB-STALE-EXCLUSION";
 
+/// Review rule id emitted when a configured schema exclusion is past its `expires_at`.
+pub const EXPIRED_EXCLUSION_RULE: &str = "DB-EXPIRED-EXCLUSION";
+
 /// Task gaps for schema targets that could not be checked or had unmapped model
 /// tables: silence is never mistaken for a clean check.
 pub fn gaps(facts: &[DbSchemaFacts]) -> Vec<String> {
@@ -79,9 +82,11 @@ pub fn findings(
                 ));
             }
         }
-        for stale in &doc.unmatched_exclusions {
-            out.push(stale_exclusion_finding(
-                doc, stale, repo_rules, waivers, language, now,
+        let stale = doc.unmatched_exclusions.iter().map(|e| (e, false));
+        let expired = doc.expired_exclusions.iter().map(|e| (e, true));
+        for (ex, expired) in stale.chain(expired) {
+            out.push(exclusion_finding(
+                doc, ex, expired, repo_rules, waivers, language, now,
             ));
         }
     }
@@ -195,24 +200,30 @@ fn build_finding(
     }
 }
 
-fn stale_exclusion_finding(
+fn exclusion_finding(
     doc: &DbSchemaFacts,
-    stale: &DbSchemaExclusion,
+    ex: &DbSchemaExclusion,
+    expired: bool,
     repo_rules: &[Rule],
     waivers: &[(String, RuleException)],
     l: ReviewLanguage,
     now: Timestamp,
 ) -> Finding {
-    let repo_rule = repo_rules.iter().find(|r| r.id == STALE_EXCLUSION_RULE);
-    let waiver = active_waiver(repo_rule, waivers, STALE_EXCLUSION_RULE, None, now);
+    let rule_id = if expired {
+        EXPIRED_EXCLUSION_RULE
+    } else {
+        STALE_EXCLUSION_RULE
+    };
+    let repo_rule = repo_rules.iter().find(|r| r.id == rule_id);
+    let waiver = active_waiver(repo_rule, waivers, rule_id, None, now);
     let (category, severity, rule_link, limitations) = match waiver {
-        Some(ex) => (
+        Some(w) => (
             FindingCategory::Improvement,
             Severity::Low,
             None,
             vec![format!(
-                "{STALE_EXCLUSION_RULE}: waived by {} ({}); the finding is kept",
-                ex.owner, ex.reason
+                "{rule_id}: waived by {} ({}); the finding is kept",
+                w.owner, w.reason
             )],
         ),
         None => (
@@ -220,58 +231,111 @@ fn stale_exclusion_finding(
             repo_rule
                 .and_then(|r| r.severity_on_violation)
                 .map_or(Severity::Medium, Severity::from),
-            Some(STALE_EXCLUSION_RULE.to_owned()),
+            Some(rule_id.to_owned()),
             Vec::new(),
         ),
     };
-    let key = format!("{}\0{}", stale.rule, stale.object);
+    let key = format!("{}\0{}", ex.rule, ex.object);
+    let (slug, title, explanation, consequence, suggested_action, validation) =
+        exclusion_texts(ex, expired, l);
     Finding {
-        id: FindingId(derived_uuid(&["finding", "db_schema", "stale_exclusion", &key])),
+        id: FindingId(derived_uuid(&[
+            "finding",
+            "db_schema",
+            &format!("{slug}_exclusion"),
+            &key,
+        ])),
         category,
         severity,
         support: Support::ExplicitRule,
-        title: format!(
-            "{}: {} on {}",
-            tr(
-                l,
-                "Stale database schema exclusion",
-                "Устаревшее исключение линтера схемы БД"
-            ),
-            stale.rule,
-            stale.object
-        ),
-        explanation: format!(
-            "Configured exclusion for rule `{}` on `{}` (reason: {}) matched no finding.",
-            stale.rule, stale.object, stale.reason
-        ),
+        title: format!("{title}: {} on {}", ex.rule, ex.object),
+        explanation,
         triggering_conditions: Vec::new(),
-        consequence: tr(
-            l,
-            "A stale exclusion left in configuration silently hides future regressions on the same database object.",
-            "Оставленное в конфиге устаревшее исключение может молча скрыть будущую регрессию на том же объекте БД.",
-        )
-        .to_owned(),
+        consequence: consequence.to_owned(),
         anchors: Vec::new(),
         evidence_ids: vec![doc.evidence_id()],
         rule_id: rule_link,
         obligation_ids: Vec::new(),
-        suggested_action: format!(
-            "Remove the stale exclusion for `{}` on `{}` from schema linter configuration or update its object name.",
-            stale.rule, stale.object
-        ),
-        validation_expectation: tr(
-            l,
-            "Every configured schema exclusion matches an active finding.",
-            "Каждое настроенное исключение схемы соответствует активной находке.",
-        )
-        .to_owned(),
-        fingerprint: sha256(format!("db-schema\0stale-exclusion\0{key}").as_bytes()),
+        suggested_action,
+        validation_expectation: validation.to_owned(),
+        fingerprint: sha256(format!("db-schema\0{slug}-exclusion\0{key}").as_bytes()),
         predecessor_finding_id: None,
         lifecycle: Lifecycle::Open,
         scope: doc.target.clone(),
         limitations,
         suggested_change: None,
         also: Vec::new(),
+    }
+}
+
+/// `(slug, title, explanation, consequence, suggested action, validation)` of an exclusion finding.
+fn exclusion_texts(
+    ex: &DbSchemaExclusion,
+    expired: bool,
+    l: ReviewLanguage,
+) -> (
+    &'static str,
+    &'static str,
+    String,
+    &'static str,
+    String,
+    &'static str,
+) {
+    if expired {
+        let at = ex.expires_at.map(|t| t.to_string()).unwrap_or_default();
+        (
+            "expired",
+            tr(
+                l,
+                "Expired database schema exclusion",
+                "Истекшее исключение линтера схемы БД",
+            ),
+            format!(
+                "Configured exclusion for rule `{}` on `{}` (reason: {}) expired at {at}; it no longer hides findings.",
+                ex.rule, ex.object, ex.reason
+            ),
+            tr(
+                l,
+                "The review date of this exclusion has passed: the finding it hid is reported again until someone decides anew whether the exception still holds.",
+                "Срок пересмотра исключения прошел: скрытая им находка снова выводится, пока кто-то заново не решит, действует ли исключение.",
+            ),
+            format!(
+                "Fix the `{}` finding on `{}` and remove the exclusion, or review it and set a new `expires_at` in schema linter configuration.",
+                ex.rule, ex.object
+            ),
+            tr(
+                l,
+                "No configured schema exclusion is past its review date.",
+                "Ни у одного настроенного исключения схемы срок пересмотра не истек.",
+            ),
+        )
+    } else {
+        (
+            "stale",
+            tr(
+                l,
+                "Stale database schema exclusion",
+                "Устаревшее исключение линтера схемы БД",
+            ),
+            format!(
+                "Configured exclusion for rule `{}` on `{}` (reason: {}) matched no finding.",
+                ex.rule, ex.object, ex.reason
+            ),
+            tr(
+                l,
+                "A stale exclusion left in configuration silently hides future regressions on the same database object.",
+                "Оставленное в конфиге устаревшее исключение может молча скрыть будущую регрессию на том же объекте БД.",
+            ),
+            format!(
+                "Remove the stale exclusion for `{}` on `{}` from schema linter configuration or update its object name.",
+                ex.rule, ex.object
+            ),
+            tr(
+                l,
+                "Every configured schema exclusion matches an active finding.",
+                "Каждое настроенное исключение схемы соответствует активной находке.",
+            ),
+        )
     }
 }
 

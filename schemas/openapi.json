@@ -1789,6 +1789,14 @@
         "additionalProperties": false,
         "description": "Exact exclusion silencing one rule on one database object, with a mandatory reason.",
         "properties": {
+          "expires_at": {
+            "description": "Optional review date: from this instant the exclusion no longer applies and is\nreported as expired until it is removed or given a new date.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "object": {
             "type": "string"
           },
@@ -1901,6 +1909,13 @@
         "properties": {
           "dialect": {
             "$ref": "#/components/schemas/SqlDialect"
+          },
+          "expired_exclusions": {
+            "description": "Exclusions past their `expires_at`: they no longer hide findings.",
+            "items": {
+              "$ref": "#/components/schemas/DbSchemaExclusion"
+            },
+            "type": "array"
           },
           "findings": {
             "items": {

@@ -11,6 +11,7 @@ use sych_adapters::db_schema::DbSchemaError;
 use sych_adapters::db_schema::extract::{SourceTree, extract_models, run_external_adapter};
 use sych_adapters::db_schema::inspect::{InspectOptions, inspect_dsn};
 use sych_adapters::db_schema::sql_parse::{discover_sql_targets, parse_sql_files};
+use sych_core::Timestamp;
 use sych_core::db_schema::rules::{ALL_RULES, evaluate, lookup, run_raw};
 use sych_core::db_schema::{
     DEFAULT_SCHEMA_LINT_FILE, DbModelManifest, DbSchemaConfig, DbSchemaReport, DbSchemaSnapshot,
@@ -34,7 +35,7 @@ pub fn check(args: &SchemaCheckArguments) -> anyhow::Result<ExitCode> {
     let config = load_config(args.config.as_deref(), &args.source.repo)?;
     let snapshot = load_snapshot(&args.source)?;
     let manifest = load_manifest(&args.source, &config)?;
-    let report = evaluate(&snapshot, manifest.as_ref(), &config);
+    let report = evaluate(&snapshot, manifest.as_ref(), &config, Timestamp::now());
 
     let out = args.output.as_deref();
     match args.format {
@@ -302,6 +303,7 @@ pub fn evaluate_stateless(
     snapshot: &DbSchemaSnapshot,
     manifest: Option<&DbModelManifest>,
     config: Option<&DbSchemaConfig>,
+    now: Timestamp,
 ) -> Result<DbSchemaReport, String> {
     if let Some(m) = manifest {
         m.validate().map_err(|e| e.to_string())?;
@@ -320,5 +322,5 @@ pub fn evaluate_stateless(
         }
         None => DbSchemaConfig::default(),
     };
-    Ok(evaluate(snapshot, manifest, &cfg))
+    Ok(evaluate(snapshot, manifest, &cfg, now))
 }

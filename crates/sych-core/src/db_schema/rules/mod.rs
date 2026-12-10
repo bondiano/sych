@@ -18,7 +18,7 @@ use serde_json::Value;
 use super::config::{DbSchemaConfig, DbSchemaExclusion};
 use super::manifest::DbModelManifest;
 use super::model::{DbSchemaFinding, DbSchemaSnapshot, SqlDialect, sort_findings};
-use crate::{SchemaVersion, Severity};
+use crate::{SchemaVersion, Severity, Timestamp};
 
 pub use catalog::ALL_RULES;
 pub use db_rules::{
@@ -116,6 +116,9 @@ pub struct DbSchemaReport {
     pub findings: Vec<DbSchemaFinding>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unmatched_exclusions: Vec<DbSchemaExclusion>,
+    /// Exclusions past their `expires_at`: they no longer hide findings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expired_exclusions: Vec<DbSchemaExclusion>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -125,9 +128,11 @@ pub struct DbSchemaReport {
 }
 
 impl DbSchemaReport {
-    /// Clean only when there are zero findings and zero stale exclusions.
+    /// Clean only when there are zero findings, stale and expired exclusions.
     pub fn passed(&self) -> bool {
-        self.findings.is_empty() && self.unmatched_exclusions.is_empty()
+        self.findings.is_empty()
+            && self.unmatched_exclusions.is_empty()
+            && self.expired_exclusions.is_empty()
     }
 }
 
@@ -178,15 +183,17 @@ pub fn run_raw(
     findings
 }
 
-/// Full check evaluation: runs enabled rules, applies configured exclusions,
-/// and reports stale exclusions, unmapped model tables and skipped dialect rules.
+/// Full check evaluation: runs enabled rules, applies configured exclusions still
+/// valid at `now`, and reports stale and expired exclusions, unmapped model tables
+/// and skipped dialect rules.
 pub fn evaluate(
     snapshot: &DbSchemaSnapshot,
     manifest: Option<&DbModelManifest>,
     config: &DbSchemaConfig,
+    now: Timestamp,
 ) -> DbSchemaReport {
     let raw = run_raw(snapshot, manifest, config);
-    let (findings, unmatched_exclusions) = config.apply(raw);
+    let (findings, unmatched_exclusions, expired_exclusions) = config.apply(raw, now);
     let warnings = manifest
         .map(|m| unmapped_tables(m, snapshot))
         .unwrap_or_default();
@@ -204,6 +211,7 @@ pub fn evaluate(
         dialect: snapshot.dialect,
         findings,
         unmatched_exclusions,
+        expired_exclusions,
         warnings,
         skipped_rules: skipped,
         limitations,
