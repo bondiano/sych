@@ -1,0 +1,114 @@
+name: Freshness
+
+# Weekly check of the tools Sych pins by URL and SHA-256 in crates/sych-adapters/src/tools/*.json
+# (#244): Dependabot cannot read those manifests. Archived or moved upstreams, quiet ones and newer
+# stable releases are listed in the run summary and in a single tracking issue, which closes itself
+# when every tool is current again. Pull requests that change the check run it without the issue.
+on:
+  schedule:
+    - cron: "43 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/scripts/freshness.mjs"
+      - ".github/scripts/freshness.test.mjs"
+      - ".github/workflows/freshness.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  freshness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      check_exit: ${{ steps.check.outputs.exit_code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: Unit tests
+        run: node --test .github/scripts/freshness.test.mjs
+      - name: Check upstreams
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          node .github/scripts/freshness.mjs --report-file freshness-report.md
+          code=$?
+          set -e
+          echo "exit_code=${code}" >> "$GITHUB_OUTPUT"
+          if [[ -f freshness-report.md ]]; then
+            cat freshness-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # Flags are news about upstreams, not a failure of this repository; an unread upstream is.
+          if ((code >= 2)); then
+            exit "$code"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (steps.check.outputs.exit_code == '0' || steps.check.outputs.exit_code == '1')
+        with:
+          name: freshness-report
+          path: freshness-report.md
+          retention-days: 7
+
+  tracking-issue:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (needs.freshness.outputs.check_exit == '0' || needs.freshness.outputs.check_exit == '1')
+    needs: freshness
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: freshness-report
+          path: report
+      - name: Reconcile tracking issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_EXIT: ${{ needs.freshness.outputs.check_exit }}
+          HEAD_SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Pinned tool freshness report"
+          marker="<!-- sych:pinned-freshness -->"
+          existing="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues?state=all&per_page=100" \
+            --jq ".[] | select(.pull_request == null and .title == \"${title}\" and ((.body // \"\") | contains(\"${marker}\")))" \
+            | jq -s '.[0] // empty')"
+          issue_number=""
+          issue_state=""
+          if [[ -n "$existing" ]]; then
+            issue_number="$(jq -r '.number' <<<"$existing")"
+            issue_state="$(jq -r '.state' <<<"$existing")"
+          fi
+
+          if [[ "$CHECK_EXIT" == "1" ]]; then
+            {
+              echo "$marker"
+              echo "Weekly freshness check on \`${HEAD_SHA:0:12}\` ([workflow run](${RUN_URL})) flagged pinned tools."
+              echo ""
+              cat report/freshness-report.md
+            } > issue-body.md
+
+            if [[ -n "$issue_number" ]]; then
+              if [[ "$issue_state" == "closed" ]]; then
+                gh issue reopen "$issue_number" --repo "$GITHUB_REPOSITORY"
+              fi
+              gh issue edit "$issue_number" --repo "$GITHUB_REPOSITORY" --body-file issue-body.md
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file issue-body.md
+            fi
+          elif [[ "$CHECK_EXIT" == "0" && "$issue_state" == "open" ]]; then
+            gh issue close "$issue_number" --repo "$GITHUB_REPOSITORY" \
+              --comment "Every pinned tool is current on \`${HEAD_SHA:0:12}\` (${RUN_URL})."
+          fi
