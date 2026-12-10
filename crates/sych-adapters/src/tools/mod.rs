@@ -1,6 +1,7 @@
 //! Pinned language-server and linter binaries, and the data files some of them read: Sych
-//! downloads exactly the versions and URLs listed in `servers.json`, `pinned.json`, and
-//! `indexers.json`, verifies their SHA-256 and caches them; it never uses whatever is on `PATH`.
+//! downloads exactly the versions and URLs listed in `servers.json`, `pinned.json`,
+//! `custom-rules.json` and `indexers.json`, verifies their SHA-256 and caches them; it never uses
+//! whatever is on `PATH`.
 
 use std::collections::BTreeMap;
 use std::io::{self, Read};
@@ -112,10 +113,12 @@ pub enum ToolError {
 fn manifest() -> &'static [PinnedTool] {
     static MANIFEST: OnceLock<Vec<PinnedTool>> = OnceLock::new();
     MANIFEST.get_or_init(|| {
-        // Language servers and installers, pinned linters, then easement and its indexers.
+        // Language servers and installers, pinned linters, the engine of a project's own rules,
+        // then easement and its indexers.
         [
             include_str!("servers.json"),
             include_str!("pinned.json"),
+            include_str!("custom-rules.json"),
             include_str!("indexers.json"),
         ]
         .into_iter()

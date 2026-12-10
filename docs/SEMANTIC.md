@@ -9,7 +9,8 @@ same facts (`--semantic off` disables this) and passes them to the ContextBroker
 
 Server versions, URLs and SHA-256 are maintained by Sych: [`servers.json`](../crates/sych-adapters/src/tools/servers.json)
 for language servers and package installers, [`pinned.json`](../crates/sych-adapters/src/tools/pinned.json) for linters
-and contract checkers, and [`indexers.json`](../crates/sych-adapters/src/tools/indexers.json) for easement and the indexers it runs.
+and contract checkers, [`custom-rules.json`](../crates/sych-adapters/src/tools/custom-rules.json) for ast-grep, and
+[`indexers.json`](../crates/sych-adapters/src/tools/indexers.json) for easement and the indexers it runs.
 `PATH` and system-installed servers are not used. On first request a server is downloaded over HTTPS,
 verified against the pinned SHA-256, unpacked into a temporary directory and atomically renamed into
 `$SYCH_TOOLS_DIR`, otherwise `$XDG_CACHE_HOME/sych/tools`, otherwise `~/.cache/sych/tools`
@@ -32,7 +33,8 @@ Kubernetes schemas, are checked for their repository's health only.
 Linters are pinned the same way (GitHub release, SHA-256 from the release digest): ruff `0.17.2`, oxlint `1.89.0`, sqruff `0.43.0`,
 squawk `2.72.0` (raw binary), vacuum `0.43.0`, oasdiff `1.37.0`, mago `1.59.0`, jarl `0.7.1`, clj-kondo `2026.10.26`,
 jactionlint `2.6.0`, zizmor `1.31.1`, hadolint `2.15.1` (raw binary), shellcheck `0.11.0` (`.tar.xz`), kubeconform `0.8.0`,
-agnix `0.61.0` (no Intel macOS build: `UNSUPPORTED` there), easement `0.6.1` (`.tar.xz`); see [Pinned linters](#pinned-linters).
+agnix `0.61.0` (no Intel macOS build: `UNSUPPORTED` there), ast-grep `0.51.3` (zip), easement `0.6.1` (`.tar.xz`); see
+[Pinned linters](#pinned-linters).
 kubeconform validates against the standalone-strict JSON schemas of Kubernetes `1.35.12` from
 `yannh/kubernetes-json-schema` at a fixed commit, one file per kind, each pinned in a Sych-owned
 [`sha256sum` list](../crates/sych-adapters/src/tools/kubernetes-schemas.sha256) (`archive: file-list`; `sha256` is the list's). easement's indexers: Node `26.13.0` (`.tar.xz`, SHA-256 from the release `SHASUMS256.txt`),
@@ -184,7 +186,11 @@ only as `SUPPORTING` (at most 5 per file), marked as possibly being analysis art
   `async_task` (`create_task`/`ensure_future` discarded / stored, `Thread(..).start()`), `write_call`
   (`open(.., "w"|"a"|"x"|"+")`, `.write`, `.unlink`, …), `db_call` (`execute*`, `session.add/delete/merge/flush`,
   `.objects.`, `save`), `tx_boundary` (`commit/rollback/begin/atomic`), `network_call` (`requests/httpx/aiohttp/urllib`,
-  `*client`/`*session`), `swallowed_exception` (`except` with only `pass/continue/break/return`),
+  `*client`/`*session`), `swallowed_exception` (`except` with only `pass/continue/break/return`), `no_op_rethrow`
+  (the last `except` of a `try` that only re-raises what it caught: `raise` or `raise e` of `except X as e`),
+  `unsafe_model_load` (`torch.load(..)` without `weights_only=True`, Bandit B614), `unpinned_model_download`
+  (`from_pretrained`, `hf_hub_download` or `snapshot_download` without a `revision` that is a commit hash of 7 or more
+  hex digits, Bandit B615; a literal local path such as `./model` and a revision from a variable are not flagged),
   `dynamic_dispatch` (`getattr/setattr/eval/exec/import_module/__import__/globals`), `monkey_patch`
   (`module.attr = ..`, `setattr(module, ..)`), `runtime_registration` (a decorator not on the wrapper list, for example
   `@app.route`, and module-level `register/connect/subscribe`), `test_skipped` (`pytest.skip`, `@skip*`, `xfail`),
@@ -273,6 +279,7 @@ execute repository code and work without project setup:
 | agnix | `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `SKILL.md`, `.mcp.json`, `.cursorrules`, `.windsurfrules`, `.github/copilot-instructions.md`, files under `.claude/`, `.claude-plugin/`, `.cursor/`, `.codex/`, `.gemini/`, `.clinerules/`, `.github/{instructions,agents,prompts}/` | `--format sarif` | `.agnix.toml`; if its `extend` names a file outside the repository, an empty config is used instead (`-c`) with a limitation |
 | jactionlint | workflows, `action.y(a)ml`, `.github/dependabot.y(a)ml` | `--no-online --no-color --profile correctness --pyflakes= --format sarif --shellcheck=<pinned shellcheck>`: the correctness profile is what actionlint checks, plus composite actions and Dependabot; zizmor covers the security posture | the first of `.github/jactionlint.y(a)ml`, `.github/actionlint.y(a)ml`, passed with `-c` (the workspace has no `.git`, so jactionlint would not find it); one whose `extends` or `baseline` leaves the repository is not used, with a limitation |
 | zizmor | workflows, `action.y(a)ml`, `.github/dependabot.yml` | `--offline --format sarif` | `zizmor.yml`, `.github/zizmor.yml` |
+| ast-grep | files of the languages ast-grep parses by extension (Python, TS/JS, Rust, Go, Java, YAML, …), only when the target tip has an `sgconfig.yml` | `scan --format sarif --custom-languages ignore --config <scratch>/sgconfig.yml -- ./<file>…` (relative paths, so a rule's `files`/`ignores` globs match as from the project root) | the target tip's `sgconfig.yml` and the YAML files under its `ruleDirs` and `utilDirs`, never the head's: see below |
 | easement | changed `.rs`, `.go`, TS/JS and `.py` files, manifests and policy files under a directory whose head has `easement.yml` | `check --format json --no-cache` on each such project, within `tooling.indexers` (600 s and 4096 MiB resident by default) each | `easement.yml`, the files it `extends` (one level), its `baseline` (default `easement.baseline.yml`) and its `diagram` |
 
 Head is materialized from Git objects (as for language servers), and the linter runs in it with a cleared environment:
@@ -283,6 +290,16 @@ namespaces), they run with the host network and their facts carry `NOT_ISOLATED`
 repository paths; a finding gets a `CodeRef` if its line exists on head. The result is `LintFacts` in the `facts` artifact and
 in the report (`lint_facts`), derived static evidence `PARTIAL` with producer `<linter> <version>`. If the linter
 configuration file is changed in this diff, a limitation states that the rule set is the change author's choice.
+
+ast-grep runs the project's own rules ([`sgconfig.yml`](https://ast-grep.github.io/reference/sgconfig.html)), so they
+are trusted policy like `.sych/`: they are read only from the target tip, written to a scratch directory outside the
+head workspace, and passed with `--config`. A change that edits `sgconfig.yml` or a file under its rule or utility
+directories cannot loosen or replace the rules it is checked by: the limitation `this change edits the ast-grep
+configuration or rules (…): those edits were ignored, the target branch's ran` names the files, and the edits take
+effect once merged. Without an `sgconfig.yml` on the target tip ast-grep does not run, and there is no gap. A rule or
+utility directory outside the repository fails the run (`LINT_UNAVAILABLE`). Native custom languages
+(`customLanguages`, which load a library) are never loaded, nothing is rewritten, and `languageGlobs` does not widen
+the files passed.
 
 easement is an architecture gate: components and the dependencies allowed between them, judged on the imports pinned
 SCIP indexers resolve. Every directory whose head has an `easement.yml` is a project when the diff changes a source or

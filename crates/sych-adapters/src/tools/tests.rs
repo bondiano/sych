@@ -76,6 +76,7 @@ fn manifest_pins_every_tool_for_supported_hosts() {
         "kubeconform",
         "kubernetes-schemas",
         "agnix",
+        "ast-grep",
         "easement",
         "node",
         "scip-go",

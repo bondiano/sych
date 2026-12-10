@@ -77,3 +77,77 @@ fn dynamic_shapes_are_named() {
 fn syntax_error_is_refused() {
     assert!(facts("def f(:\n", &[]).is_err());
 }
+
+fn starts(raws: &[Raw], kind: SyntaxKind) -> Vec<u32> {
+    of(raws, kind).iter().map(|r| r.start).collect()
+}
+
+#[test]
+fn model_loads_and_hub_downloads_without_a_pin_are_named() {
+    let src = r#"import torch
+from transformers import AutoModel
+from huggingface_hub import hf_hub_download
+
+def load(path):
+    a = torch.load(path)
+    b = torch.load(path, weights_only=False)
+    c = torch.load(path, weights_only=True)
+    m = AutoModel.from_pretrained("org/model")
+    n = AutoModel.from_pretrained("org/model", revision="main")
+    p = AutoModel.from_pretrained("org/model", revision="0123456789abcdef0123456789abcdef01234567")
+    q = AutoModel.from_pretrained("./checkpoints/model")
+    r = hf_hub_download("org/model", "weights.bin")
+    s = AutoModel.from_pretrained("org/model", revision=REVISION)
+"#;
+    let raws = found(src);
+    assert_eq!(starts(&raws, SyntaxKind::UnsafeModelLoad), [6, 7]);
+    assert_eq!(
+        of(&raws, SyntaxKind::UnsafeModelLoad)[0].detail,
+        "torch.load(path)"
+    );
+    assert_eq!(
+        starts(&raws, SyntaxKind::UnpinnedModelDownload),
+        [9, 10, 13],
+        "a commit, a local path and a revision from a variable are not flagged"
+    );
+}
+
+#[test]
+fn only_a_last_handler_that_just_reraises_is_a_no_op() {
+    let src = r"def f():
+    try:
+        a()
+    except ValueError as e:
+        raise e
+    try:
+        a()
+    except:
+        # nothing to add
+        raise
+    try:
+        a()
+    except KeyError:
+        raise
+    except Exception:
+        log()
+    try:
+        a()
+    except OSError as e:
+        raise Wrapped() from e
+    try:
+        a()
+    except OSError as e:
+        log(e)
+        raise
+";
+    let raws = found(src);
+    assert_eq!(
+        starts(&raws, SyntaxKind::NoOpRethrow),
+        [4, 8],
+        "re-raising before a broader handler, wrapping and logging are not no-ops"
+    );
+    assert_eq!(
+        of(&raws, SyntaxKind::NoOpRethrow)[0].detail,
+        "except ValueError as e:"
+    );
+}

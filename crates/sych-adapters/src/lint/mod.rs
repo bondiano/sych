@@ -3,12 +3,14 @@
 //! `OpenAPI` and `AsyncAPI` 3 specifications, mago for PHP, jarl for R, clj-kondo for Clojure,
 //! hadolint for Dockerfiles, shellcheck for shell scripts, kubeconform for Kubernetes manifests
 //! (against pinned schemas), agnix for coding-agent configuration, jactionlint and zizmor for
-//! GitHub workflows, actions and Dependabot. Each is a single verified binary that reads source
-//! and its own config but never executes repository code: it runs on a materialized head with an
-//! empty `PATH` and `HOME`, no network options, and a time bound. `oasdiff` checks `DIFF_BASE` vs
-//! `HEAD` `OpenAPI` specifications for breaking changes (see [`oasdiff`]), and `easement` checks the
-//! architecture of each project an `easement.yml` roots (see [`easement`]).
+//! GitHub workflows, actions and Dependabot, and ast-grep with the target branch's own rules (see
+//! [`astgrep`]). Each is a single verified binary that reads source and its own config but never
+//! executes repository code: it runs on a materialized head with an empty `PATH` and `HOME`, no
+//! network options, and a time bound. `oasdiff` checks `DIFF_BASE` vs `HEAD` `OpenAPI`
+//! specifications for breaking changes (see [`oasdiff`]), and `easement` checks the architecture
+//! of each project an `easement.yml` roots (see [`easement`]).
 
+mod astgrep;
 pub(crate) mod easement;
 mod isolate;
 mod kubeconform;
@@ -43,28 +45,7 @@ const MAX_BATCH_FILES: usize = 200;
 #[tracing::instrument(level = "info", name = "lint", skip_all)]
 pub fn collect(snapshot: &LocalSnapshot, options: &Options<'_>) -> Vec<LintFacts> {
     let resolve = options.resolve;
-    let changed: Vec<&str> = snapshot
-        .manifest
-        .files
-        .iter()
-        .filter(|f| f.status != ChangeStatus::Deleted)
-        .filter_map(|f| f.new.as_ref())
-        .map(|s| s.path.as_str())
-        .collect();
-    let wanted: Vec<(&Linter, Vec<&str>)> = LINTERS
-        .iter()
-        .map(|l| {
-            (
-                l,
-                changed
-                    .iter()
-                    .copied()
-                    .filter(|p| (l.selects)(snapshot, p))
-                    .collect(),
-            )
-        })
-        .filter(|(_, files): &(_, Vec<&str>)| !files.is_empty())
-        .collect();
+    let wanted = wanted(snapshot);
     let oasdiff_pairs = oasdiff::pairs(snapshot);
     let projects = easement::projects(snapshot);
     if wanted.is_empty() && oasdiff_pairs.is_empty() && projects.is_empty() {
@@ -150,6 +131,34 @@ pub fn collect(snapshot: &LocalSnapshot, options: &Options<'_>) -> Vec<LintFacts
     out
 }
 
+/// Each linter with the changed head files it reads; ast-grep only when the target tip
+/// configures it.
+fn wanted(snapshot: &LocalSnapshot) -> Vec<(&'static Linter, Vec<&str>)> {
+    let changed: Vec<&str> = snapshot
+        .manifest
+        .files
+        .iter()
+        .filter(|f| f.status != ChangeStatus::Deleted)
+        .filter_map(|f| f.new.as_ref())
+        .map(|s| s.path.as_str())
+        .collect();
+    LINTERS
+        .iter()
+        .chain([&astgrep::LINTER])
+        .map(|l| {
+            let files: Vec<&str> = changed
+                .iter()
+                .copied()
+                .filter(|p| (l.selects)(snapshot, p))
+                .collect();
+            (l, files)
+        })
+        .filter(|(l, files)| {
+            !files.is_empty() && (l.tool != astgrep::TOOL || astgrep::configured(snapshot))
+        })
+        .collect()
+}
+
 fn lint_facts(snapshot: &LocalSnapshot, linter: &Linter, files: &[&str]) -> LintFacts {
     let version =
         tools::sole_pinned(linter.tool).map_or_else(|_| "unpinned".into(), |t| t.version.clone());
@@ -218,6 +227,20 @@ fn run_linter(
         &mut facts.config,
         &mut facts.limitations,
     ) {
+        facts.status = BackendStatus::Failed;
+        facts.limitations.push(format!("{}: {err}", linter.tool));
+        return;
+    }
+
+    if linter.tool == astgrep::TOOL
+        && let Err(err) = astgrep::trusted_config(
+            snapshot,
+            scratch,
+            &mut args,
+            &mut facts.config,
+            &mut facts.limitations,
+        )
+    {
         facts.status = BackendStatus::Failed;
         facts.limitations.push(format!("{}: {err}", linter.tool));
         return;
@@ -343,6 +366,10 @@ fn append_file_args(tool: &str, root: &Path, files: &[&str], args: &mut Vec<Stri
         // injection and `specs::escape_glob` keeps metacharacters literal.
         args.push("--".into());
         args.extend(files.iter().map(|f| specs::escape_glob(f)));
+    } else if tool == astgrep::TOOL {
+        // Relative to the root, as from the project root, so that rules' `files` globs match.
+        args.push("--".into());
+        args.extend(files.iter().map(|f| format!("./{f}")));
     } else {
         // Absolute paths: a repository file named like `--output-file=…` must never become an option.
         args.extend(files.iter().map(|f| root.join(f).display().to_string()));

@@ -10,6 +10,7 @@
 Версии серверов, URL и контрольные суммы SHA-256 поддерживает сам Sych:
 [`servers.json`](../../crates/sych-adapters/src/tools/servers.json) для языковых серверов и пакетных менеджеров,
 [`pinned.json`](../../crates/sych-adapters/src/tools/pinned.json) для линтеров и инструментов проверки контрактов,
+[`custom-rules.json`](../../crates/sych-adapters/src/tools/custom-rules.json) для ast-grep,
 [`indexers.json`](../../crates/sych-adapters/src/tools/indexers.json) для easement и запускаемых им индексаторов.
 Переменная `PATH` и установленные в системе серверы не используются. При первом обращении сервер скачивается по HTTPS,
 сверяется с закрепленным SHA-256, распаковывается во временный каталог и атомарно переименовывается в `$SYCH_TOOLS_DIR`,
@@ -33,8 +34,8 @@ issue `Pinned tool freshness report`, который закрывается са
 Линтеры закреплены по той же схеме (релиз GitHub, SHA-256 из дайджеста релиза): ruff `0.17.2`, oxlint `1.89.0`,
 sqruff `0.43.0`, squawk `2.72.0` (готовый бинарник), vacuum `0.43.0`, oasdiff `1.37.0`, mago `1.59.0`, jarl `0.7.1`,
 clj-kondo `2026.10.26`, jactionlint `2.6.0`, zizmor `1.31.1`, hadolint `2.15.1` (готовый бинарник), shellcheck `0.11.0`
-(`.tar.xz`), kubeconform `0.8.0`, agnix `0.61.0` (сборки для Intel macOS нет: там `UNSUPPORTED`), easement `0.6.1`
-(`.tar.xz`); см. раздел [Закрепленные линтеры](#закрепленные-линтеры). kubeconform проверяет манифесты по
+(`.tar.xz`), kubeconform `0.8.0`, agnix `0.61.0` (сборки для Intel macOS нет: там `UNSUPPORTED`), ast-grep `0.51.3`
+(zip), easement `0.6.1` (`.tar.xz`); см. раздел [Закрепленные линтеры](#закрепленные-линтеры). kubeconform проверяет манифесты по
 standalone-strict JSON-схемам Kubernetes `1.35.12` из `yannh/kubernetes-json-schema` на фиксированном коммите: по файлу на
 вид ресурса, каждый закреплен в собственном [списке `sha256sum`](../../crates/sych-adapters/src/tools/kubernetes-schemas.sha256)
 (`archive: file-list`; `sha256` относится к списку). Индексаторы easement: Node `26.13.0` (`.tar.xz`, SHA-256 из релизного
@@ -198,7 +199,12 @@ MSRV ≤ 1.94), `.go` и `.py/.pyi` (tree-sitter) обеих сторон вну
   (отброшенный или сохраненный `create_task`/`ensure_future`, `Thread(..).start()`), `write_call`
   (`open(.., "w"|"a"|"x"|"+")`, `.write`, `.unlink`, …), `db_call` (`execute*`, `session.add/delete/merge/flush`,
   `.objects.`, `save`), `tx_boundary` (`commit/rollback/begin/atomic`), `network_call` (`requests/httpx/aiohttp/urllib`,
-  `*client`/`*session`), `swallowed_exception` (`except` только с `pass/continue/break/return`), `dynamic_dispatch`
+  `*client`/`*session`), `swallowed_exception` (`except` только с `pass/continue/break/return`), `no_op_rethrow`
+  (последний `except` в `try`, который лишь заново выбрасывает пойманное: `raise` или `raise e` при `except X as e`),
+  `unsafe_model_load` (`torch.load(..)` без `weights_only=True`, Bandit B614), `unpinned_model_download`
+  (`from_pretrained`, `hf_hub_download` или `snapshot_download` без `revision`, равного хешу коммита из 7 и более
+  шестнадцатеричных цифр, Bandit B615; литеральный локальный путь вроде `./model` и `revision` из переменной не
+  отмечаются), `dynamic_dispatch`
   (`getattr/setattr/eval/exec/import_module/__import__/globals`), `monkey_patch` (`module.attr = ..`,
   `setattr(module, ..)`), `runtime_registration` (декоратор не из списка оберток, например `@app.route`, и вызовы уровня
   модуля `register/connect/subscribe`), `test_skipped` (`pytest.skip`, `@skip*`, `xfail`), `registered_effect_call`.
@@ -294,6 +300,7 @@ workspace через `uv`); настройки читаются из `pyproject.
 | agnix | `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `SKILL.md`, `.mcp.json`, `.cursorrules`, `.windsurfrules`, `.github/copilot-instructions.md`, файлы в `.claude/`, `.claude-plugin/`, `.cursor/`, `.codex/`, `.gemini/`, `.clinerules/`, `.github/{instructions,agents,prompts}/` | `--format sarif` | `.agnix.toml`; если его `extend` называет файл вне репозитория, вместо него берется пустой конфиг (`-c`) с ограничением |
 | jactionlint | workflow-файлы, `action.y(a)ml`, `.github/dependabot.y(a)ml` | `--no-online --no-color --profile correctness --pyflakes= --format sarif --shellcheck=<закрепленный shellcheck>`: профиль correctness проверяет то же, что actionlint, плюс составные actions и Dependabot; безопасность покрывает zizmor | первый из `.github/jactionlint.y(a)ml`, `.github/actionlint.y(a)ml`, передается через `-c` (в рабочем каталоге нет `.git`, и сам jactionlint его не найдет); конфиг, чьи `extends` или `baseline` выходят за репозиторий, не используется, с ограничением |
 | zizmor | workflow-файлы, `action.y(a)ml`, `.github/dependabot.yml` | `--offline --format sarif` | `zizmor.yml`, `.github/zizmor.yml` |
+| ast-grep | файлы языков, которые ast-grep разбирает по расширению (Python, TS/JS, Rust, Go, Java, YAML, …), только если на target tip есть `sgconfig.yml` | `scan --format sarif --custom-languages ignore --config <scratch>/sgconfig.yml -- ./<file>…` (относительные пути, чтобы маски `files`/`ignores` правил сопоставлялись как от корня проекта) | `sgconfig.yml` target tip и YAML-файлы в его `ruleDirs` и `utilDirs`, никогда не head: см. ниже |
 | easement | измененные файлы `.rs`, `.go`, TS/JS и `.py`, манифесты и файлы политики внутри каталога, содержащего на head `easement.yml` | `check --format json --no-cache` для каждого такого проекта в пределах лимитов `tooling.indexers` (по умолчанию 600 с и 4096 MiB резидентной памяти на проект) | `easement.yml`, наследуемые через `extends` файлы (один уровень), `baseline` (по умолчанию `easement.baseline.yml`) и `diagram` |
 
 Сторона head материализуется из объектов Git (так же, как для языковых серверов), и линтер запускается в ней с очищенным
@@ -306,6 +313,16 @@ workspace через `uv`); настройки читаются из `pyproject.
 (`lint_facts`), образуя производное статическое свидетельство с полнотой `PARTIAL` и производителем `<linter> <version>`.
 Если в этом же диффе менялся конфигурационный файл линтера, в ограничения добавляется запись о том, что набор правил выбран
 автором изменения.
+
+ast-grep запускает собственные правила проекта ([`sgconfig.yml`](https://ast-grep.github.io/reference/sgconfig.html)),
+поэтому они считаются доверенной политикой, как `.sych/`: читаются только с target tip, записываются во временный каталог
+вне рабочего каталога head и передаются через `--config`. Изменение, которое правит `sgconfig.yml` или файл в каталогах его
+правил и утилит, не может ослабить или подменить правила, которыми проверяется: ограничение `this change edits the ast-grep
+configuration or rules (…): those edits were ignored, the target branch's ran` называет эти файлы, а сами правки
+вступают в силу после слияния. Без `sgconfig.yml` на target tip ast-grep не запускается, и пробела нет. Каталог правил
+или утилит вне репозитория завершает запуск ошибкой (`LINT_UNAVAILABLE`). Нативные пользовательские языки
+(`customLanguages`, загружающие библиотеку) никогда не загружаются, ничего не переписывается, а `languageGlobs` не
+расширяет набор передаваемых файлов.
 
 Инструмент easement проверяет архитектурные границы: компоненты и разрешенные между ними зависимости по импортам, которые
 разрешили закрепленные SCIP-индексаторы. Каждый каталог с файлом `easement.yml` на head считается отдельным проектом, если

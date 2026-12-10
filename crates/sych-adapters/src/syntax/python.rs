@@ -1,13 +1,15 @@
 //! Python shapes from tree-sitter: the fallback without a
 //! language server. Imports, enclosing functions and classes, `with`/`finally` scopes, async
-//! tasks, writes, swallowed exceptions, and the dynamic shapes no static reading resolves:
-//! `getattr`/`eval`/`import_module`, monkey patching and import-time registration.
+//! tasks, writes, swallowed and no-op re-raised exceptions, unsafe model loads and unpinned hub
+//! downloads (Bandit B614 and B615, without running Bandit), and the dynamic shapes no static
+//! reading resolves: `getattr`/`eval`/`import_module`, monkey patching and import-time
+//! registration.
 //!
 //! Python has no declared receiver types here, so a call is matched by its name and its
 //! receiver's text; that is a shape, not a resolved callee.
 
 use std::collections::BTreeSet;
-use std::mem;
+use std::{iter, mem};
 
 use sych_core::SyntaxKind;
 use tree_sitter::Node;
@@ -77,6 +79,8 @@ const PLAIN_DECORATORS: &[&str] = &[
     "overload",
 ];
 const SKIPS: &[&str] = &["skip", "skipif", "skipIf", "skipUnless", "xfail"];
+/// Hugging Face downloads that take a `revision`.
+const HUB: &[&str] = &["from_pretrained", "hf_hub_download", "snapshot_download"];
 
 struct Visitor<'s> {
     src: &'s str,
@@ -207,9 +211,11 @@ impl Visitor<'_> {
             ) || (s.kind() == "return_statement"
                 && matches!(text(*s, self.src), "return" | "return None"))
         });
+        let head = text(node, self.src).lines().next().unwrap_or_default();
         if swallows {
-            let head = text(node, self.src).lines().next().unwrap_or_default();
             self.push(SyntaxKind::SwallowedException, node, short(head), None);
+        } else if rethrows(node, block, self.src) {
+            self.push(SyntaxKind::NoOpRethrow, node, short(head), None);
         }
     }
 
@@ -307,6 +313,14 @@ impl Visitor<'_> {
                     .any(|s| receiver.to_lowercase().ends_with(s)))
         {
             Some(SyntaxKind::NetworkCall)
+        } else if callee == "torch.load"
+            && keyword(node, "weights_only", self.src).is_none_or(|v| text(v, self.src) != "True")
+        {
+            // shortcut: an alias (`import torch as t`) is not followed; track import aliases when
+            // a project needs it.
+            Some(SyntaxKind::UnsafeModelLoad)
+        } else if HUB.contains(&name) && unpinned(node, self.src) {
+            Some(SyntaxKind::UnpinnedModelDownload)
         } else if ["register", "connect", "subscribe"].contains(&name) && self.symbols.is_empty() {
             Some(SyntaxKind::RuntimeRegistration)
         } else {
@@ -322,6 +336,67 @@ impl Visitor<'_> {
             self.push(SyntaxKind::RegisteredEffectCall, node, symbol, None);
         }
     }
+}
+
+/// The handler `node` with `block` only re-raises what it caught (`raise`, or `raise e` of
+/// `except X as e`), and no later `except` of the same `try` could take the exception instead.
+fn rethrows(node: Node<'_>, block: Node<'_>, src: &str) -> bool {
+    let body: Vec<Node<'_>> = named(block)
+        .into_iter()
+        .filter(|s| s.kind() != "comment")
+        .collect();
+    let [raise] = body[..] else {
+        return false;
+    };
+    let head = src
+        .get(node.start_byte()..block.start_byte())
+        .unwrap_or_default();
+    let alias = head
+        .trim_end()
+        .trim_end_matches(':')
+        .rsplit_once(" as ")
+        .map(|(_, alias)| alias.trim());
+    let words: Vec<&str> = text(raise, src).split_whitespace().collect();
+    let last = iter::successors(node.next_named_sibling(), Node::next_named_sibling)
+        .all(|n| n.kind() != "except_clause");
+    raise.kind() == "raise_statement"
+        && last
+        && (words == ["raise"] || alias.is_some_and(|a| words == ["raise", a]))
+}
+
+/// The value of keyword argument `name` of `call`.
+fn keyword<'t>(call: Node<'t>, name: &str, src: &str) -> Option<Node<'t>> {
+    let args = call.child_by_field_name("arguments")?;
+    named(args)
+        .into_iter()
+        .filter(|a| a.kind() == "keyword_argument")
+        .find(|a| {
+            a.child_by_field_name("name")
+                .is_some_and(|n| text(n, src) == name)
+        })
+        .and_then(|a| a.child_by_field_name("value"))
+}
+
+/// The text of a plain string literal, without its quotes.
+fn literal<'s>(node: Node<'_>, src: &'s str) -> Option<&'s str> {
+    let quoted = text(node, src);
+    (node.kind() == "string" && quoted.starts_with(['"', '\'']))
+        .then(|| quoted.trim_matches(['"', '\'']))
+}
+
+/// A hub download whose `revision` is missing or a literal that is not a commit (`"main"`, a
+/// tag). A local path (`./model`, `/models/x`) downloads nothing, and a revision from a variable
+/// is not judged.
+fn unpinned(call: Node<'_>, src: &str) -> bool {
+    let local = call
+        .child_by_field_name("arguments")
+        .and_then(|args| args.named_child(0))
+        .and_then(|first| literal(first, src))
+        .is_some_and(|path| path.starts_with(['.', '/']));
+    let commit = |r: &str| r.len() >= 7 && r.chars().all(|c| c.is_ascii_hexdigit());
+    !local
+        && keyword(call, "revision", src)
+            .is_none_or(|value| literal(value, src).is_some_and(|r| !commit(r)))
 }
 
 /// `open(path, "w")`, `open(path, mode="a")`: any mode that writes, appends or creates.

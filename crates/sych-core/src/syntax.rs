@@ -113,6 +113,15 @@ pub enum SyntaxKind {
     MonkeyPatch,
     /// A decorator or `register`/`connect` call that registers code at import time.
     RuntimeRegistration,
+    /// Python `torch.load(..)` without `weights_only=True`: unpickling the file can run code in
+    /// it (Bandit B614).
+    UnsafeModelLoad,
+    /// A Hugging Face `from_pretrained`, `hf_hub_download` or `snapshot_download` of a hub
+    /// repository without a `revision` pinned to a commit: what it fetches can change (Bandit
+    /// B615).
+    UnpinnedModelDownload,
+    /// The last `except` of a `try` that only re-raises what it caught: it handles nothing.
+    NoOpRethrow,
 }
 
 impl SyntaxKind {
@@ -133,6 +142,9 @@ impl SyntaxKind {
                 | Self::SwallowedException
                 | Self::LintSuppressed
                 | Self::TestSkipped
+                | Self::UnsafeModelLoad
+                | Self::UnpinnedModelDownload
+                | Self::NoOpRethrow
         )
     }
 

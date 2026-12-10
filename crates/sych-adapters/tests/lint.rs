@@ -1,5 +1,6 @@
 //! Pinned linters through scripted stand-ins and real pinned binaries (`squawk`, `vacuum`,
-//! `oasdiff`, and the infrastructure and agent linters in [`infra`]) on real Git snapshots: empty
+//! `oasdiff`, the infrastructure and agent linters in [`infra`], and ast-grep with the target
+//! branch's rules in [`shapes`], beside Python syntax shapes) on real Git snapshots: empty
 //! environment, absolute locations mapped to repository paths, `HEAD` `CodeRef` anchoring,
 //! `changed_config` limitations, `OpenAPI` file renames, and `LINT_UNAVAILABLE` gaps under
 //! fake/no-model review planning.
@@ -19,6 +20,8 @@ mod common;
 mod contracts;
 #[path = "lint/infra.rs"]
 mod infra;
+#[path = "lint/shapes.rs"]
+mod shapes;
 
 use contracts::{
     BASE_OPENAPI, HEAD_OPENAPI, assert_changed_configs, assert_real_oasdiff_and_packets,

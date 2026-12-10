@@ -8,6 +8,15 @@ change CLI flags, JSON schemas, or the database schema.
 
 ### Added
 
+- **Project ast-grep rules and Python model-loading shapes.** When the target
+  branch has an `sgconfig.yml`, the pinned ast-grep runs its rules on the
+  changed files; the rules are read from the target branch only, so a change
+  that edits them is checked by the old ones, with a limitation naming the
+  edited files. Python syntax facts gain `unsafe_model_load` (`torch.load`
+  without `weights_only=True`, Bandit B614), `unpinned_model_download` (a
+  Hugging Face download without a commit `revision`, B615) and `no_op_rethrow`
+  (a last `except` that only re-raises); on changed lines they refute.
+
 - **More pinned linters.** hadolint for Dockerfiles, shellcheck for shell
   scripts, kubeconform for Kubernetes manifests (offline, against pinned
   schemas of Kubernetes 1.35; a kind without a schema is a named gap), agnix

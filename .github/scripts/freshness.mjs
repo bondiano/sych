@@ -16,9 +16,12 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
-export const MANIFESTS = ['pinned.json', 'indexers.json', 'servers.json'].map(
-  (file) => `crates/sych-adapters/src/tools/${file}`,
-)
+export const MANIFESTS = [
+  'pinned.json',
+  'custom-rules.json',
+  'indexers.json',
+  'servers.json',
+].map((file) => `crates/sych-adapters/src/tools/${file}`)
 const NO_PUSH_DAYS = 90
 const NO_RELEASE_DAYS = 365
 const DAY_MS = 24 * 60 * 60 * 1000

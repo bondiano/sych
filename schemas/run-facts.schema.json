@@ -3181,6 +3181,21 @@
           "description": "A decorator or `register`/`connect` call that registers code at import time.",
           "type": "string",
           "const": "runtime_registration"
+        },
+        {
+          "description": "Python `torch.load(..)` without `weights_only=True`: unpickling the file can run code in\nit (Bandit B614).",
+          "type": "string",
+          "const": "unsafe_model_load"
+        },
+        {
+          "description": "A Hugging Face `from_pretrained`, `hf_hub_download` or `snapshot_download` of a hub\nrepository without a `revision` pinned to a commit: what it fetches can change (Bandit\nB615).",
+          "type": "string",
+          "const": "unpinned_model_download"
+        },
+        {
+          "description": "The last `except` of a `try` that only re-raises what it caught: it handles nothing.",
+          "type": "string",
+          "const": "no_op_rethrow"
         }
       ]
     },
