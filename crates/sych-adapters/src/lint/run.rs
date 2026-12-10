@@ -10,7 +10,6 @@ use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 use serde::Deserialize;
-use serde_json::Value;
 use sych_core::CiDiagnostic;
 
 use crate::sandbox::offline;
@@ -193,33 +192,6 @@ pub(super) fn oxlint_runs_code(root: &Path) -> bool {
     walk(root, 0)
 }
 
-/// `[{"message", "filepath", "line", "kind"}]`; anything else is malformed.
-pub(super) fn actionlint(text: &str) -> Result<(Vec<CiDiagnostic>, Vec<String>), String> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
-    }
-
-    let errors: Vec<Value> = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    let diagnostics = errors
-        .iter()
-        .map(|e| CiDiagnostic {
-            code_ref: None,
-            path: e["filepath"].as_str().unwrap_or_default().to_owned(),
-            line: u32::try_from(e["line"].as_u64().unwrap_or(1)).unwrap_or(u32::MAX),
-            level: "error".into(),
-            code: e["kind"].as_str().map(|k| format!("actionlint::{k}")),
-            message: e["message"]
-                .as_str()
-                .unwrap_or_default()
-                .chars()
-                .take(300)
-                .collect(),
-        })
-        .collect();
-    Ok((diagnostics, Vec::new()))
-}
-
 #[derive(Deserialize)]
 struct SquawkFinding {
     file: String,
@@ -297,6 +269,69 @@ pub(super) fn squawk(
     Ok((diagnostics, limitations))
 }
 
+#[derive(Deserialize)]
+struct ShellcheckReport {
+    comments: Vec<ShellcheckComment>,
+}
+
+#[derive(Deserialize)]
+struct ShellcheckComment {
+    file: String,
+    line: u32,
+    level: String,
+    code: u32,
+    message: String,
+}
+
+/// `shellcheck --format=json1` output (`{"comments": [{"file", "line", "level", "code",
+/// "message"}]}`). It exits 0 when clean, 1 with findings and 2 when some file could not be read;
+/// anything else is a failure. A file outside the repository (a `source` the project's
+/// `.shellcheckrc` follows) is dropped.
+pub(super) fn shellcheck(
+    text: &str,
+    exit_code: Option<i32>,
+) -> Result<(Vec<CiDiagnostic>, Vec<String>), String> {
+    if !matches!(exit_code, Some(0..=2)) {
+        return Err(format!("exit status {exit_code:?}"));
+    }
+
+    let report: ShellcheckReport = serde_json::from_str(text.trim()).map_err(|e| e.to_string())?;
+    let mut limitations = Vec::new();
+    if exit_code == Some(2) {
+        limitations.push("shellcheck could not read some files".to_owned());
+    }
+
+    let mut outside = 0usize;
+    let mut diagnostics = Vec::with_capacity(report.comments.len());
+    for c in report.comments {
+        if c.file.starts_with('/') || c.file.contains("..") {
+            outside += 1;
+            continue;
+        }
+
+        diagnostics.push(CiDiagnostic {
+            code_ref: None,
+            path: c.file,
+            line: c.line.max(1),
+            level: match c.level.as_str() {
+                "error" => "error",
+                "warning" => "warning",
+                _ => "note",
+            }
+            .into(),
+            code: Some(format!("SC{}", c.code)),
+            message: c.message.chars().take(300).collect(),
+        });
+    }
+    if outside > 0 {
+        limitations.push(format!(
+            "{outside} diagnostics outside the repository were dropped"
+        ));
+    }
+
+    Ok((diagnostics, limitations))
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -309,6 +344,29 @@ mod tests {
             .map(|dir| dir.join(program))
             .find(|p| p.is_file())
             .unwrap_or_else(|| panic!("{program} on the host PATH"))
+    }
+
+    #[test]
+    fn shellcheck_json_becomes_diagnostics_and_drops_files_outside_the_repository() {
+        let text = r#"{"comments":[{"file":"scripts/deploy","line":3,"endLine":3,"column":8,"endColumn":13,"level":"warning","code":2115,"message":"Use \"${var:?}\" to ensure this never expands to / .","fix":null},{"file":"/etc/profile","line":1,"endLine":1,"column":1,"endColumn":2,"level":"info","code":2154,"message":"x is referenced but not assigned.","fix":null}]}"#;
+        let (found, limitations) = shellcheck(text, Some(1)).expect("parses");
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            (found[0].path.as_str(), found[0].line),
+            ("scripts/deploy", 3)
+        );
+        assert_eq!(found[0].code.as_deref(), Some("SC2115"));
+        assert_eq!(found[0].level, "warning");
+        assert_eq!(
+            limitations,
+            ["1 diagnostics outside the repository were dropped"]
+        );
+        assert_eq!(
+            shellcheck(r#"{"comments":[]}"#, Some(0)).expect("clean").0,
+            [] as [CiDiagnostic; 0]
+        );
+        assert!(shellcheck("", Some(3)).is_err());
+        assert!(shellcheck("not json", Some(1)).is_err());
     }
 
     #[test]

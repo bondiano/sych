@@ -1,5 +1,5 @@
-//! Linter selection, PostgreSQL migration and API spec detection, config isolation, and JSON
-//! parsers.
+//! Linter selection, PostgreSQL migration and API spec detection, config isolation, and the
+//! squawk parser.
 
 use std::env;
 use std::process::Command;
@@ -136,9 +136,67 @@ fn each_linter_selects_its_files() {
     assert_eq!(picks("R/orders.R"), ["jarl"]);
     assert_eq!(picks("R/orders.r"), ["jarl"]);
     assert_eq!(picks("src/shop/orders.cljc"), ["clj-kondo"]);
-    assert_eq!(picks(".github/workflows/ci.yml"), ["actionlint", "zizmor"]);
-    assert_eq!(picks("tools/setup/action.yaml"), ["zizmor"]);
+    assert_eq!(picks(".github/workflows/ci.yml"), ["jactionlint", "zizmor"]);
+    assert_eq!(picks("tools/setup/action.yaml"), ["jactionlint", "zizmor"]);
     assert!(picks("README.md").is_empty() && picks("config.yml").is_empty());
+}
+
+#[test]
+fn infrastructure_and_agent_linters_select_their_files() {
+    let head = [
+        (".github/dependabot.yml", "version: 2\nupdates: []\n"),
+        ("Dockerfile", "FROM alpine\n"),
+        ("deploy/api.Dockerfile", "FROM alpine\n"),
+        ("Dockerfile.dockerignore", "target\n"),
+        ("scripts/build.sh", "echo hi\n"),
+        ("scripts/release", "#!/usr/bin/env -S bash -eu\necho hi\n"),
+        ("scripts/notes", "release notes\n"),
+        ("scripts/tool.py", "#!/bin/sh\n"),
+        (
+            "deploy/app.yaml",
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\n",
+        ),
+        (
+            "chart/templates/svc.yaml",
+            "apiVersion: v1\nkind: Service\nmetadata:\n  name: {{ .Release.Name }}\n",
+        ),
+        ("AGENTS.md", "# Agents\n"),
+        ("pkg/CLAUDE.md", "# Pkg\n"),
+        (".claude/skills/deploy/SKILL.md", "---\nname: deploy\n---\n"),
+        (".claude-plugin/plugin.json", "{}\n"),
+        (".github/prompts/review.prompt.md", "Review.\n"),
+    ];
+    let (_repo, snap) = snapshot(&[("README.md", "init\n")], &head);
+    let picks = |path: &str| -> Vec<&str> {
+        LINTERS
+            .iter()
+            .filter(|l| (l.selects)(&snap, path))
+            .map(|l| l.tool)
+            .collect()
+    };
+    assert_eq!(picks(".github/dependabot.yml"), ["jactionlint", "zizmor"]);
+    assert_eq!(picks("Dockerfile"), ["hadolint"]);
+    assert_eq!(picks("deploy/api.Dockerfile"), ["hadolint"]);
+    assert_eq!(picks("scripts/build.sh"), ["shellcheck"]);
+    assert_eq!(picks("scripts/release"), ["shellcheck"]);
+    assert_eq!(picks("scripts/tool.py"), ["ruff"]);
+    assert_eq!(picks("deploy/app.yaml"), ["kubeconform"]);
+    for agent in [
+        "AGENTS.md",
+        "pkg/CLAUDE.md",
+        ".claude/skills/deploy/SKILL.md",
+        ".claude-plugin/plugin.json",
+        ".github/prompts/review.prompt.md",
+    ] {
+        assert_eq!(picks(agent), ["agnix"], "{agent}");
+    }
+    for nothing in [
+        "Dockerfile.dockerignore",
+        "scripts/notes",
+        "chart/templates/svc.yaml",
+    ] {
+        assert_eq!(picks(nothing), [] as [&str; 0], "{nothing}");
+    }
 }
 
 #[test]
@@ -395,21 +453,6 @@ fn degraded_or_emptied_specs_fall_back_to_diff_base_classification() {
         pair_paths,
         ["api/empty.yaml", "api/stripped.yaml", "api/typo.yaml"]
     );
-}
-
-#[test]
-fn actionlint_json_becomes_diagnostics() {
-    let text = r#"[{"message":"property \"missing\" is not defined","filepath":".github/workflows/ci.yml","line":10,"column":17,"kind":"expression"}]"#;
-    let (found, _) = run::actionlint(text).expect("parses");
-    assert_eq!(found[0].path, ".github/workflows/ci.yml");
-    assert_eq!(found[0].line, 10);
-    assert_eq!(found[0].code.as_deref(), Some("actionlint::expression"));
-    assert!(
-        run::actionlint("").expect("no findings").0.is_empty(),
-        "{:?}",
-        run::actionlint("").expect("no findings").0
-    );
-    assert!(run::actionlint("not json").is_err());
 }
 
 #[test]

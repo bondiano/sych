@@ -49,6 +49,14 @@ test('sources are read off download URLs', () => {
     ),
     { kind: 'go', module: 'github.com/scip-code/scip-go', repo: 'scip-code/scip-go' },
   )
+  assert.deepEqual(
+    source(
+      tool(
+        'https://raw.githubusercontent.com/yannh/kubernetes-json-schema/8f3a9bddccbbf525cf0ec3580f752659011e1fa8/v1.35.12-standalone-strict/',
+      ),
+    ),
+    { kind: 'github-raw', repo: 'yannh/kubernetes-json-schema' },
+  )
   assert.equal(source(tool('https://nodejs.org/dist/v26.1.0/node.tar.xz')).kind, 'node')
   assert.equal(source(tool('https://go.dev/dl/go1.27.3.tar.gz')).kind, 'go-toolchain')
   assert.equal(source(tool('https://example.com/t.tar.gz')).kind, 'unknown')

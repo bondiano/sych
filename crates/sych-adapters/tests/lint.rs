@@ -1,7 +1,8 @@
 //! Pinned linters through scripted stand-ins and real pinned binaries (`squawk`, `vacuum`,
-//! `oasdiff`) on real Git snapshots: empty environment, absolute locations mapped to repository
-//! paths, `HEAD` `CodeRef` anchoring, `changed_config` limitations, `OpenAPI` file renames, and
-//! `LINT_UNAVAILABLE` gaps under fake/no-model review planning.
+//! `oasdiff`, and the infrastructure and agent linters in [`infra`]) on real Git snapshots: empty
+//! environment, absolute locations mapped to repository paths, `HEAD` `CodeRef` anchoring,
+//! `changed_config` limitations, `OpenAPI` file renames, and `LINT_UNAVAILABLE` gaps under
+//! fake/no-model review planning.
 
 use std::fs;
 
@@ -16,6 +17,8 @@ use sych_core::{
 mod common;
 #[path = "lint/contracts.rs"]
 mod contracts;
+#[path = "lint/infra.rs"]
+mod infra;
 
 use contracts::{
     BASE_OPENAPI, HEAD_OPENAPI, assert_changed_configs, assert_real_oasdiff_and_packets,
@@ -23,17 +26,22 @@ use contracts::{
     packets_for,
 };
 
-/// Answers like `actionlint` when given `-shellcheck=`, like `squawk` when given `--reporter`,
-/// like `oasdiff` when given `breaking`, else with SARIF citing line 2 of its last argument.
-/// Like Ruff, it writes its report to the file an `--output-file=` argument names.
+/// Answers like `shellcheck` when given `--format=json1`, like `kubeconform` when given
+/// `-output json`, like `squawk` when given `--reporter`, like `oasdiff` when given `breaking`,
+/// else with SARIF citing line 2 of its last argument. Like Ruff, it writes its report to the
+/// file an `--output-file=` argument names.
 const STAND_IN: &str = r#"
 for f in "$@"; do
   case "$f" in --output-file=*) echo owned > "${f#--output-file=}" ;; esac
   last="$f"
 done
 case " $* " in
-  *" -shellcheck= "*)
-    printf '[{"message":"bad","filepath":"%s","line":2,"kind":"expression"}]' "$last" ;;
+  *" --format=json1 "*)
+    printf '{"comments":[{"file":"%s","line":2,"level":"warning","code":2086,"message":"PATH=[%s] HOME=%s"}]}' "$last" "$PATH" "$HOME"
+    exit 1 ;;
+  *" -output json "*)
+    printf '{"resources":[{"filename":"%s","kind":"Deployment","name":"web","version":"apps/v1","status":"statusInvalid","validationErrors":[{"path":"/spec/replicas","msg":"ARGS=[%s]"}]}]}' "$last" "$*"
+    exit 1 ;;
   *" --reporter json "*)
     printf '[{"file":"%s","line":1,"column":0,"level":"Warning","message":"PATH=[%s] HOME=%s","note":null,"help":"use concurrently","rule_name":"require-concurrent-index-creation"}]' "$last" "$PATH" "$HOME"
     exit 1 ;;
@@ -87,7 +95,7 @@ fn linters_run_on_changed_files_in_an_empty_environment() {
             "mago",
             "jarl",
             "clj-kondo",
-            "actionlint",
+            "jactionlint",
             "zizmor"
         ]
     );
@@ -132,9 +140,14 @@ fn linters_run_on_changed_files_in_an_empty_environment() {
             .any(|l| l.contains("configuration changed"))
     );
 
-    let actionlint = &facts[6];
-    assert_eq!(actionlint.diagnostics[0].path, ".github/workflows/ci.yml");
-    assert!(actionlint.diagnostics[0].code_ref.is_some());
+    // The stand-in answers both with rule X1 on line 2: one report, zizmor's.
+    assert!(
+        facts[6].diagnostics.is_empty(),
+        "{:?}",
+        facts[6].diagnostics
+    );
+    assert_eq!(facts[7].diagnostics[0].path, ".github/workflows/ci.yml");
+    assert!(facts[7].diagnostics[0].code_ref.is_some());
 }
 
 #[test]

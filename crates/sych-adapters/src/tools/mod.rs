@@ -1,6 +1,6 @@
-//! Pinned language-server and linter binaries: Sych downloads exactly the versions and URLs listed
-//! in `servers.json`, `pinned.json`, and `indexers.json`, verifies their SHA-256 and caches them;
-//! it never uses whatever is on `PATH`.
+//! Pinned language-server and linter binaries, and the data files some of them read: Sych
+//! downloads exactly the versions and URLs listed in `servers.json`, `pinned.json`, and
+//! `indexers.json`, verifies their SHA-256 and caches them; it never uses whatever is on `PATH`.
 
 use std::collections::BTreeMap;
 use std::io::{self, Read};
@@ -20,6 +20,7 @@ use tokio::time;
 
 use crate::ci::archive::{Limits, read_entry};
 
+mod files;
 mod go;
 mod npm;
 
@@ -49,6 +50,9 @@ pub enum ArchiveKind {
     /// pinned pnpm with scripts off: `sha256` is the lockfile's, and the lockfile holds the
     /// integrity of every package.
     PnpmLock,
+    /// Files a Sych-owned `sha256sum` list pins one by one (`<tool>.sha256`), each fetched from
+    /// `url` followed by its name: `sha256` is the list's, and `binary` is the list written last.
+    FileList,
 }
 
 #[derive(Debug, Deserialize)]
@@ -228,7 +232,8 @@ impl ToolCache {
             | ArchiveKind::Gzip
             | ArchiveKind::TarGzip
             | ArchiveKind::TarXz
-            | ArchiveKind::Zip => None,
+            | ArchiveKind::Zip
+            | ArchiveKind::FileList => None,
         };
 
         let lock = install_lock(&dir);
@@ -255,10 +260,14 @@ impl ToolCache {
         tracing::info!(tool = %tool.name, version = %tool.version, url = %artifact.url, "downloading pinned tool");
         let mut attempt = 1;
         loop {
-            match fetch(artifact.url.clone())
-                .await
-                .and_then(|bytes| install(&bytes, tool, artifact, &dir))
-            {
+            let installed = if tool.archive == ArchiveKind::FileList {
+                files::install(tool, artifact, &dir, &mut fetch).await
+            } else {
+                fetch(artifact.url.clone())
+                    .await
+                    .and_then(|bytes| install(&bytes, tool, artifact, &dir))
+            };
+            match installed {
                 Ok(()) => break,
                 Err(err @ (ToolError::Download(_) | ToolError::Checksum { .. }))
                     if attempt < DOWNLOAD_ATTEMPTS =>
@@ -375,9 +384,9 @@ fn install(
             fs::write(&path, contents)?;
             make_executable(&path)?;
         }
-        ArchiveKind::GoModule | ArchiveKind::PnpmLock => {
+        ArchiveKind::GoModule | ArchiveKind::PnpmLock | ArchiveKind::FileList => {
             return Err(ToolError::Unsupported(format!(
-                "{} is built, not unpacked",
+                "{} is built or listed, not unpacked",
                 tool.name
             )));
         }
