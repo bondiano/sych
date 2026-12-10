@@ -202,6 +202,8 @@ pub struct ReviewArguments {
     /// Review staged, unstaged and untracked files on top of HEAD (excluding ignored files)
     #[arg(long, conflicts_with_all = ["change", "head"])]
     pub worktree: bool,
+    #[command(flatten)]
+    pub project: ProjectArguments,
     /// Review a provider change at its current state instead of local refs; never publishes
     #[arg(
         long,
@@ -285,6 +287,18 @@ pub struct ReviewArguments {
     /// Explicit application model manifest JSON for schema linting during this local review
     #[arg(long, value_name = "FILE")]
     pub db_model_manifest: Option<PathBuf>,
+}
+
+/// `review --project`: the whole head instead of a change.
+#[derive(clap::Args)]
+pub struct ProjectArguments {
+    /// Review the whole project at the head instead of a change: free checks only, with
+    /// `--models fake` until project review with models lands
+    #[arg(long, conflicts_with_all = ["target", "base", "diff_base", "change"])]
+    pub project: bool,
+    /// Narrow `--project` to files this glob matches (repeatable)
+    #[arg(long = "path", value_name = "GLOB", requires = "project")]
+    pub paths: Vec<String>,
 }
 
 /// What a review may spend, asked before the first paid call.

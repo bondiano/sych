@@ -337,6 +337,11 @@ fn intent(args: &Request, snap: &LocalSnapshot) -> anyhow::Result<Option<String>
         return Ok(Some(description.to_owned()));
     }
 
+    // A project review describes no change.
+    if args.project.is_some() {
+        return Ok(None);
+    }
+
     let messages = snap.commit_messages(MAX_INTENT_COMMITS).ok();
     if args.head_kind == SnapshotHeadKind::Committed {
         return Ok(messages.map(|m| m.join("\n\n")));
@@ -352,8 +357,11 @@ fn intent(args: &Request, snap: &LocalSnapshot) -> anyhow::Result<Option<String>
 
 /// Pins the comparison and reads the trusted policy at its target tip.
 pub fn pin(args: &Request) -> anyhow::Result<Pinned> {
-    let mut snap = snapshot::capture_with_kind(&args.comparison, args.head_kind)
-        .context("cannot pin the comparison")?;
+    let mut snap = match &args.project {
+        Some(paths) => snapshot::capture_project(&args.comparison, args.head_kind, paths),
+        None => snapshot::capture_with_kind(&args.comparison, args.head_kind),
+    }
+    .context("cannot pin the comparison")?;
     if let Some(repository) = &args.remote_repository {
         snap = snap
             .with_remote(
@@ -504,12 +512,19 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         external_evidence = external.len(),
         "facts collected"
     );
-    let plan = plan(
+    let mut plan = plan(
         &snap.snapshot.id,
         &snap.manifest,
         &effective.repository,
         &facts,
     );
+    // Generic and repository rules are written for changes: a project review applies none.
+    if args.project.is_some() {
+        plan.obligations.clear();
+        plan.preferences.clear();
+        plan.scope.required_obligation_ids.clear();
+    }
+
     let budget = &effective.server.budgets.analysis;
     if let Some(estimate) = estimate::check(args.gate, &plan, model.as_ref(), budget)? {
         return Ok(Outcome::Estimated(estimate));
@@ -592,12 +607,13 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         parent: args.parent,
         language: effective.repository.config.review.language,
         fixture_paths: &effective.repository.config.review.fixture_paths,
-        security: effective
-            .repository
-            .config
-            .review
-            .profiles
-            .contains(&ReviewProfile::Security),
+        security: args.project.is_some()
+            || effective
+                .repository
+                .config
+                .review
+                .profiles
+                .contains(&ReviewProfile::Security),
         block_on: &effective.repository.config.review.block_on,
         rules: &effective.repository.rules,
         waivers: &args.waivers,

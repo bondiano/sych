@@ -8,6 +8,7 @@
 //! architecture of each project an `easement.yml` roots (see [`easement`]).
 
 pub(crate) mod easement;
+mod linters;
 mod oasdiff;
 pub(crate) mod run;
 mod specs;
@@ -17,8 +18,8 @@ use std::path::Path;
 
 use serde_json::json;
 use sych_core::{
-    BackendStatus, ChangeStatus, CiDiagnostic, CiFacts, CiFormat, LintFacts, Producer,
-    SchemaVersion, SourceSide, SourceSnapshotId, canonical_sha256, sha256,
+    BackendStatus, ChangeStatus, CiDiagnostic, CiFacts, CiFormat, ComparisonMode, LintFacts,
+    Producer, SchemaVersion, SourceSide, SourceSnapshotId, canonical_sha256, sha256,
 };
 
 use crate::ci;
@@ -26,167 +27,11 @@ use crate::git::{LocalSnapshot, SnapshotError};
 use crate::sandbox::{self, NOT_ISOLATED};
 use crate::semantic::{Options, Resolve};
 use crate::tools::{self, ToolError, host_target};
+use linters::{Format, LINTERS, Linter};
 
 pub(crate) const MAX_WORKSPACE_BLOB_BYTES: u64 = 4 << 20;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Format {
-    Sarif,
-    /// `actionlint -format '{{json .}}'`.
-    ActionlintJson,
-    /// `squawk --reporter json`.
-    SquawkJson,
-}
-
-struct Linter {
-    tool: &'static str,
-    selects: fn(&LocalSnapshot, &str) -> bool,
-    /// Project files the linter reads its configuration from.
-    configs: &'static [&'static str],
-    format: Format,
-    args: &'static [&'static str],
-}
-
-fn ext(path: &str, wanted: &[&str]) -> bool {
-    path.rsplit_once('.')
-        .is_some_and(|(_, e)| wanted.contains(&e))
-}
-
-fn workflow(path: &str) -> bool {
-    path.starts_with(".github/workflows/") && ext(path, &["yml", "yaml"])
-}
-
-fn action_or_workflow(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    workflow(path)
-        || matches!(name, "action.yml" | "action.yaml")
-        || matches!(path, ".github/dependabot.yml" | ".github/dependabot.yaml")
-}
-
-const LINTERS: [Linter; 10] = [
-    Linter {
-        tool: "ruff",
-        selects: |_, p| ext(p, &["py", "pyi"]),
-        configs: &["pyproject.toml", "ruff.toml", ".ruff.toml"],
-        format: Format::Sarif,
-        args: &[
-            "check",
-            "--output-format",
-            "sarif",
-            "--no-cache",
-            "--exit-zero",
-            "--force-exclude",
-        ],
-    },
-    Linter {
-        tool: "oxlint",
-        selects: |_, p| ext(p, &["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"]),
-        configs: &[".oxlintrc.json"],
-        format: Format::Sarif,
-        args: &["--format", "sarif"],
-    },
-    Linter {
-        tool: "sqruff",
-        selects: |_, p| ext(p, &["sql"]),
-        configs: &[".sqruff", ".sqlfluff", "pyproject.toml"],
-        format: Format::Sarif,
-        args: &["lint", "--format", "sarif"],
-    },
-    Linter {
-        tool: "squawk",
-        selects: specs::is_postgres_migration,
-        configs: &[".squawk.toml"],
-        format: Format::SquawkJson,
-        args: &["--reporter", "json", "--no-error-on-unmatched-pattern"],
-    },
-    Linter {
-        tool: "vacuum",
-        selects: |s, p| specs::spec_kind(s, p).is_some(),
-        configs: &specs::VACUUM_CONFIGS,
-        format: Format::Sarif,
-        args: &[
-            "lint",
-            "--format",
-            "sarif",
-            "--no-update-check",
-            "--no-banner",
-            "--remote=false",
-            "--fail-severity",
-            "none",
-            "--min-score",
-            "0",
-        ],
-    },
-    Linter {
-        tool: "mago",
-        selects: |_, p| ext(p, &["php"]),
-        configs: &[
-            "mago.toml",
-            "mago.yaml",
-            "mago.yml",
-            "mago.json",
-            "mago.dist.toml",
-            "mago.dist.yaml",
-            "mago.dist.yml",
-            "mago.dist.json",
-        ],
-        format: Format::Sarif,
-        // Extension hosts in the project config are unsandboxed processes; `lint` is syntax
-        // and style only, `analyze` would need the project's `vendor/`.
-        args: &[
-            "--no-extensions",
-            "--no-version-check",
-            "lint",
-            "--reporting-format",
-            "sarif",
-        ],
-    },
-    Linter {
-        tool: "jarl",
-        selects: |_, p| ext(p, &["r", "R"]),
-        configs: &["jarl.toml", ".jarl.toml"],
-        format: Format::Sarif,
-        // Package-specific rules would start `Rscript` from the project root; with an empty
-        // `PATH` jarl finds no R and skips them.
-        args: &["check", "--output-format", "sarif"],
-    },
-    Linter {
-        tool: "clj-kondo",
-        selects: |_, p| ext(p, &["clj", "cljs", "cljc"]),
-        // The project's `.clj-kondo` is never read: its hooks run repository Clojure.
-        configs: &[],
-        format: Format::Sarif,
-        // `--config-dir` (an empty Sych-owned directory) and `--lint` are added at run time.
-        args: &[
-            "--repro",
-            "--cache",
-            "false",
-            "--config",
-            "{:output {:format :sarif}}",
-        ],
-    },
-    Linter {
-        tool: "actionlint",
-        selects: |_, p| workflow(p),
-        configs: &[".github/actionlint.yaml", ".github/actionlint.yml"],
-        format: Format::ActionlintJson,
-        // Without these it would run shellcheck and pyflakes found on `PATH`.
-        args: &[
-            "-no-color",
-            "-shellcheck=",
-            "-pyflakes=",
-            "-format",
-            "{{json .}}",
-        ],
-    },
-    Linter {
-        tool: "zizmor",
-        selects: |_, p| action_or_workflow(p),
-        configs: &["zizmor.yml", ".github/zizmor.yml"],
-        format: Format::Sarif,
-        args: &["--offline", "--format", "sarif"],
-    },
-];
+/// Files one linter run reads at most.
+const MAX_BATCH_FILES: usize = 200;
 
 /// One document per linter with changed files it reads, and one per easement project the diff
 /// touches; tool failures are reported inside.
@@ -351,7 +196,11 @@ fn run_linter(
         .map(|c| (*c).to_owned())
         .collect();
     let tracked = specs::tracked_configs_for(linter.tool, linter.configs, snapshot);
-    facts.limitations.extend(changed_config(snapshot, &tracked));
+    // A project review has no change: every configuration is the project's own.
+    let project = snapshot.snapshot.comparison == ComparisonMode::Project;
+    if !project {
+        facts.limitations.extend(changed_config(snapshot, &tracked));
+    }
 
     let mut args: Vec<String> = linter.args.iter().map(|a| (*a).to_owned()).collect();
     if let Err(err) = isolate(
@@ -367,7 +216,7 @@ fn run_linter(
         return;
     }
 
-    if linter.tool == "vacuum" && !facts.config.is_empty() {
+    if linter.tool == "vacuum" && !facts.config.is_empty() && !project {
         let extra: Vec<&str> = facts
             .config
             .iter()
@@ -377,12 +226,30 @@ fn run_linter(
         facts.limitations.extend(changed_config(snapshot, &extra));
     }
 
-    append_file_args(linter.tool, root, files, &mut args);
     if !sandbox::isolated() {
         facts.limitations.push(NOT_ISOLATED.into());
     }
 
-    let out = match run::run(&binary, &args, root, scratch, &[], run::TIMEOUT) {
+    // One run per batch keeps a whole project under the argument limit and the time bound.
+    for batch in files.chunks(MAX_BATCH_FILES) {
+        let mut args = args.clone();
+        append_file_args(linter.tool, root, batch, &mut args);
+        run_batch(snapshot, linter, &binary, &args, root, scratch, facts);
+    }
+}
+
+/// One run of `linter` over the files `args` names; a failed run fails the document and says
+/// which files it left unchecked, keeping what other batches found.
+fn run_batch(
+    snapshot: &LocalSnapshot,
+    linter: &Linter,
+    binary: &Path,
+    args: &[String],
+    root: &Path,
+    scratch: &Path,
+    facts: &mut LintFacts,
+) {
+    let out = match run::run(binary, args, root, scratch, &[], run::TIMEOUT) {
         Ok(out) => out,
         Err(err) => {
             facts.status = BackendStatus::Failed;
@@ -407,16 +274,15 @@ fn run_linter(
     match parsed {
         Ok((diagnostics, limitations)) => {
             facts.limitations.extend(limitations);
-            facts.diagnostics = diagnostics
-                .into_iter()
-                .map(|mut d| {
+            facts
+                .diagnostics
+                .extend(diagnostics.into_iter().map(|mut d| {
                     d.code_ref =
                         d.path.parse().ok().and_then(|p| {
                             snapshot.code_ref(SourceSide::Head, &p, d.line, d.line).ok()
                         });
                     d
-                })
-                .collect();
+                }));
         }
         Err(err) => {
             facts.status = BackendStatus::Failed;

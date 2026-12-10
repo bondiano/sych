@@ -15,9 +15,9 @@ use sych_core::db_schema;
 use sych_core::model::{Limits as ModelLimits, Purpose};
 use sych_core::scan::scan;
 use sych_core::{
-    DEFAULT_ATTENTION_THRESHOLD, DiffManifest, Evidence, EvidenceManifest, ExecutionOutcome,
-    ExternalInputManifest, Provenance, ReduceInput, ResultId, ReviewResult, ReviewUnitId, RunInfo,
-    Timestamp, UsageSummary, finalize, reduce,
+    ComparisonMode, DEFAULT_ATTENTION_THRESHOLD, DiffManifest, Evidence, EvidenceManifest,
+    ExecutionOutcome, ExternalInputManifest, Provenance, ReduceInput, ResultId, ReviewResult,
+    ReviewUnitId, RunInfo, Timestamp, UsageSummary, finalize, lint_findings, reduce,
 };
 use sych_storage::{RunHandle, RunLedger, Storage};
 
@@ -257,7 +257,7 @@ impl Session<'_> {
         }
 
         task_gaps.extend(self.ci_gaps.iter().cloned());
-        task_gaps.extend(architecture::gaps(&self.facts.architecture));
+        task_gaps.extend(architecture::gaps(&self.facts.architecture, self.project()));
         task_gaps.extend(db_schema::gaps(&self.facts.db_schema));
         let mut questions = self.deterministic.questions.clone();
         if let Some(a) = analysis {
@@ -377,6 +377,10 @@ impl Session<'_> {
         }
     }
 
+    fn project(&self) -> bool {
+        self.snap.snapshot.comparison == ComparisonMode::Project
+    }
+
     /// The model's `findings` and the deterministic ones, which stand beside them without a
     /// model: the security scan's and architecture review's. Computed, never written by a model.
     fn with_static(
@@ -406,9 +410,20 @@ impl Session<'_> {
             &self.facts.architecture,
             self.rules,
             &changed,
+            self.project(),
             self.language,
             now,
         ));
+        // Without models, nothing else reads the linters in a project review.
+        if self.project() {
+            out.extend(lint_findings(
+                &self.facts.lint,
+                &self.snap.manifest,
+                self.fixture_paths,
+                self.language,
+            ));
+        }
+
         out.extend(db_schema::findings(
             &self.facts.db_schema,
             self.rules,

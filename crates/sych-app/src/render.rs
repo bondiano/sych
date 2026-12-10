@@ -12,10 +12,11 @@ use sych_core::config::{PolicyDiff, Provenance};
 use sych_core::db_schema::DbSchemaFacts;
 use sych_core::effects::EffectLedger;
 use sych_core::{
-    CiFacts, CodeRef, DiffManifest, Evidence, EvidenceManifest, ExternalInputManifest, LintFacts,
-    Obligation, ObligationStatus, PolicySnapshot, PolicySource, PullRequestStatus, ReportCodeLinks,
-    ReportFinding, ReportView, ReviewResult, ReviewTarget, SchemaVersion, SemanticFacts, Severity,
-    SnapshotHeadKind, SourceSnapshot, SyntaxFacts, UsageSummary, code_link, safe_http_url,
+    CiFacts, CodeRef, ComparisonMode, DiffManifest, Evidence, EvidenceManifest,
+    ExternalInputManifest, LintFacts, Obligation, ObligationStatus, PolicySnapshot, PolicySource,
+    PullRequestStatus, ReportCodeLinks, ReportFinding, ReportView, ReviewResult, ReviewTarget,
+    SchemaVersion, SemanticFacts, Severity, SnapshotHeadKind, SourceSnapshot, SyntaxFacts,
+    UsageSummary, code_link, safe_http_url,
 };
 
 use crate::report_view::markdown as report_markdown;
@@ -416,6 +417,29 @@ fn policy(out: &mut String, report: &Report) {
     );
 }
 
+/// What a project review covers, and the rules it leaves out; `None` for a change review.
+pub(crate) fn project_label(snapshot: &SourceSnapshot) -> Option<String> {
+    if snapshot.comparison != ComparisonMode::Project {
+        return None;
+    }
+
+    let head = snapshot
+        .head_ref
+        .as_deref()
+        .unwrap_or_else(|| snapshot.head.hex());
+    let paths = if snapshot.paths.is_empty() {
+        String::new()
+    } else {
+        format!(", paths {}", snapshot.paths.join(", "))
+    };
+    Some(format!(
+        "project review of {}{}: the rules written for changes (MIG-*, EFFECT-*, TEST-INTEGRITY, \
+         TF-CHANGE, K8S-ROLLOUT and .sych/rules.yaml) are not applied",
+        terminal_line(head),
+        terminal_line(&paths)
+    ))
+}
+
 pub(crate) fn uncommitted_label(kind: SnapshotHeadKind) -> Option<&'static str> {
     match kind {
         SnapshotHeadKind::Committed => None,
@@ -457,6 +481,38 @@ fn write_markdown_target(out: &mut String, target: Option<&ReviewTarget>) {
     }
 }
 
+fn snapshot_section(out: &mut String, snapshot: Option<&SourceSnapshot>) {
+    let _ = writeln!(out, "\n## Snapshot\n");
+    if let Some(s) = snapshot {
+        let _ = writeln!(out, "- repository: {}", md(&s.repository));
+        let _ = writeln!(
+            out,
+            "- target: {} at {}",
+            md(s.target_ref.as_deref().unwrap_or("?")),
+            s.target_tip
+        );
+        match project_label(s) {
+            Some(label) => {
+                let _ = writeln!(out, "- scope: {}", md(&label));
+            }
+            None => {
+                let _ = writeln!(out, "- diff base: {} ({})", s.diff_base, tag(&s.comparison));
+            }
+        }
+        let _ = writeln!(out, "- head: {}", s.head);
+        if let Some(label) = uncommitted_label(s.head_kind) {
+            let _ = writeln!(out, "- head source: {label}");
+        }
+
+        let _ = writeln!(out, "- snapshot: {}", s.id.0);
+    } else {
+        let _ = writeln!(
+            out,
+            "- unavailable: the source snapshot is past its retention"
+        );
+    }
+}
+
 pub fn markdown(report: &Report, view: &ReportView) -> String {
     let r = &report.review_result;
     let links = view.header.code_links.as_ref();
@@ -472,29 +528,7 @@ pub fn markdown(report: &Report, view: &ReportView) -> String {
         "- run: {} (revision {}), result: {}, created {}",
         r.run_id, r.review_revision, r.result_id, r.created_at
     );
-    let _ = writeln!(out, "\n## Snapshot\n");
-    if let Some(s) = &report.snapshot {
-        let _ = writeln!(out, "- repository: {}", md(&s.repository));
-        let _ = writeln!(
-            out,
-            "- target: {} at {}",
-            md(s.target_ref.as_deref().unwrap_or("?")),
-            s.target_tip
-        );
-        let _ = writeln!(out, "- diff base: {} ({})", s.diff_base, tag(&s.comparison));
-        let _ = writeln!(out, "- head: {}", s.head);
-        if let Some(label) = uncommitted_label(s.head_kind) {
-            let _ = writeln!(out, "- head source: {label}");
-        }
-
-        let _ = writeln!(out, "- snapshot: {}", s.id.0);
-    } else {
-        let _ = writeln!(
-            out,
-            "- unavailable: the source snapshot is past its retention"
-        );
-    }
-
+    snapshot_section(&mut out, report.snapshot.as_ref());
     policy(&mut out, report);
     let _ = writeln!(out, "## Scope (revision {})\n", r.scope_manifest.revision);
     list(

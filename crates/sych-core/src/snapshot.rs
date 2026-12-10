@@ -26,6 +26,9 @@ pub enum ComparisonMode {
     MergeBase,
     /// `diff_base` was given explicitly for a two-dot comparison.
     ExplicitDiffBase,
+    /// A project review: `diff_base` is the empty tree, so every file of the head is in scope,
+    /// and `target_tip` is the committed head whose policy is read.
+    Project,
 }
 
 /// Where the reviewed head's content came from.
@@ -60,6 +63,9 @@ pub struct SourceSnapshot {
     #[serde(default, skip_serializing_if = "SnapshotHeadKind::is_committed")]
     pub head_kind: SnapshotHeadKind,
     pub comparison: ComparisonMode,
+    /// The globs a project review was narrowed to; empty for the whole head.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
     pub source_manifest_hash: Sha256Digest,
     pub diff_manifest_hash: Sha256Digest,
     #[schemars(with = "crate::primitives::TimestampSchema")]
@@ -89,13 +95,15 @@ struct SnapshotIdentity<'a> {
     #[serde(skip_serializing_if = "SnapshotHeadKind::is_committed")]
     head_kind: SnapshotHeadKind,
     comparison: ComparisonMode,
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    paths: &'a [String],
     source_manifest_hash: &'a Sha256Digest,
     diff_manifest_hash: &'a Sha256Digest,
 }
 
 impl SourceSnapshot {
-    /// Content identity: repository, three positions, uncommitted head kind, comparison mode
-    /// and both manifests. Repeating the same inputs yields the same snapshot ID regardless of
+    /// Content identity: repository, three positions, uncommitted head kind, comparison mode,
+    /// a project review's paths and both manifests. Repeating the same inputs yields the same snapshot ID regardless of
     /// `target_ref`, `head_ref` or `created_at`.
     pub fn identity(&self) -> Result<SourceSnapshotId, serde_json::Error> {
         canonical_sha256(&SnapshotIdentity {
@@ -105,6 +113,7 @@ impl SourceSnapshot {
             head: &self.head,
             head_kind: self.head_kind,
             comparison: self.comparison,
+            paths: &self.paths,
             source_manifest_hash: &self.source_manifest_hash,
             diff_manifest_hash: &self.diff_manifest_hash,
         })

@@ -204,8 +204,8 @@ fn texts(
             ),
             tr(
                 l,
-                "The change adds a file of a kind that holds credentials: an env file, a private key, credentials or Terraform state. The review never reads such a file, so whether it holds a live secret is not checked.",
-                "Изменение добавляет файл того вида, где хранят учётные данные: env-файл, закрытый ключ, credentials или состояние Terraform. Ревью такие файлы не читает, поэтому живой ли в нём секрет, не проверено.",
+                "The repository holds a file of a kind that keeps credentials: an env file, a private key, credentials or Terraform state. The review never reads such a file, so whether it holds a live secret is not checked.",
+                "В репозитории есть файл того вида, где хранят учётные данные: env-файл, закрытый ключ, credentials или состояние Terraform. Ревью такие файлы не читает, поэтому живой ли в нём секрет, не проверено.",
             ),
             tr(
                 l,
@@ -214,8 +214,8 @@ fn texts(
             ),
             tr(
                 l,
-                "Remove the file from the change and ignore it; if it held a real secret, revoke that secret at its issuer.",
-                "Уберите файл из изменения и добавьте его в ignore; если в нём был настоящий секрет, отзовите его у выпустившей стороны.",
+                "Remove the file from the repository and ignore it; if it held a real secret, revoke that secret at its issuer.",
+                "Уберите файл из репозитория и добавьте его в ignore; если в нём был настоящий секрет, отзовите его у выпустившей стороны.",
             ),
         ),
         SECRET => (
@@ -276,8 +276,8 @@ fn texts(
             ),
             tr(
                 l,
-                "Prefer a registry release pinned by version and lockfile hash; if this source is intended, pin it to a commit and say why in the change.",
-                "Предпочтите релиз из реестра, закреплённый версией и хешем в lockfile; если этот источник нужен намеренно, закрепите его на коммите и объясните это в изменении.",
+                "Prefer a registry release pinned by version and lockfile hash; if this source is intended, pin it to a commit and say why next to it.",
+                "Предпочтите релиз из реестра, закреплённый версией и хешем в lockfile; если этот источник нужен намеренно, закрепите его на коммите и объясните это рядом.",
             ),
         ),
     }

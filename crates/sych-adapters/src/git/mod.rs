@@ -8,6 +8,7 @@ mod local_worktree;
 mod parse;
 mod policy;
 mod reader;
+mod revs;
 mod snapshot;
 mod workspace;
 

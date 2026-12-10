@@ -54,7 +54,7 @@ pub use finding::*;
 pub use freeze::*;
 pub use glob::glob_match;
 pub use hash::{canonical_json, canonical_sha256, derived_uuid, sha256};
-pub use lint::LintFacts;
+pub use lint::{LintFacts, findings as lint_findings};
 pub use manifest::*;
 pub use obligation::*;
 pub use path_class::{PathClass, classify};

@@ -1,3 +1,5 @@
+use std::slice;
+
 use super::*;
 use crate::architecture::Limits;
 use crate::architecture::facts::CheckCoverage;
@@ -113,7 +115,7 @@ fn what_the_change_introduces_or_worsens_is_a_finding_and_existing_debt_is_not()
         Some(Check::ModuleCycle),
     );
     let changed = |p: &str| p == "src/lib.rs";
-    let out = findings(&[project], &[], &changed, ReviewLanguage::En, now());
+    let out = findings(&[project], &[], &changed, false, ReviewLanguage::En, now());
     let titles: Vec<&str> = out.iter().map(|f| f.title.as_str()).collect();
     assert_eq!(
         titles,
@@ -158,7 +160,7 @@ fn what_the_change_introduces_or_worsens_is_a_finding_and_existing_debt_is_not()
         }],
         None,
     );
-    let again = findings(&[moved], &[], &changed, ReviewLanguage::En, now());
+    let again = findings(&[moved], &[], &changed, false, ReviewLanguage::En, now());
     assert_eq!(
         again[0].fingerprint, out[0].fingerprint,
         "a line is no part of it"
@@ -192,6 +194,7 @@ fn a_required_rule_makes_it_a_violation_that_an_exception_in_force_waives() {
         &[project()],
         &[rule("ARCH-FIELD-LEAK", Vec::new())],
         &none,
+        false,
         ReviewLanguage::En,
         now(),
     );
@@ -205,6 +208,7 @@ fn a_required_rule_makes_it_a_violation_that_an_exception_in_force_waives() {
             vec![exception("2027-01-01T00:00:00Z")],
         )],
         &none,
+        false,
         ReviewLanguage::En,
         now(),
     );
@@ -224,6 +228,7 @@ fn a_required_rule_makes_it_a_violation_that_an_exception_in_force_waives() {
             vec![exception("2026-01-01T00:00:00Z")],
         )],
         &none,
+        false,
         ReviewLanguage::En,
         now(),
     );
@@ -232,9 +237,41 @@ fn a_required_rule_makes_it_a_violation_that_an_exception_in_force_waives() {
         &[project()],
         &[rule("ARCH-TANGLE", Vec::new())],
         &none,
+        false,
         ReviewLanguage::Ru,
         now(),
     );
     assert_eq!(other[0].category, FindingCategory::Improvement);
     assert_eq!(other[0].title, "Поле обрабатывается вне своего типа");
+}
+
+#[test]
+fn a_project_review_raises_existing_debt_and_names_left_out_projects() {
+    // No diff base: every finding is existing code, raised without the "base not checked" note.
+    let mut project = facts(
+        vec![found(Check::FieldLeak, "leak", None, "src/a.rs")],
+        None,
+    );
+    project.base_checked = false;
+    project.limitations.push(format!(
+        "{PROJECTS_LEFT_OUT}: Go project svc not analysed: one review analyses 1 (tooling.indexers.max_projects)"
+    ));
+    let all = |_: &str| true;
+    let out = findings(
+        slice::from_ref(&project),
+        &[],
+        &all,
+        true,
+        ReviewLanguage::En,
+        now(),
+    );
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].category, FindingCategory::Improvement);
+    assert!(out[0].limitations.is_empty(), "{:?}", out[0].limitations);
+
+    let gaps = gaps(slice::from_ref(&project), true);
+    assert_eq!(gaps.len(), 1, "{gaps:?}");
+    assert!(gaps[0].starts_with(PROJECTS_LEFT_OUT), "{gaps:?}");
+    // A change review still says its base went unchecked.
+    assert_eq!(super::gaps(&[project], false).len(), 2);
 }

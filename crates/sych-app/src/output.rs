@@ -105,11 +105,13 @@ fn build_material(
 }
 
 fn terminal_summary_text(report: &Report) -> String {
-    let kind = report
-        .snapshot
-        .as_ref()
-        .map_or(SnapshotHeadKind::Committed, |s| s.head_kind);
-    render::summary(&report.review_result, kind)
+    let snapshot = report.snapshot.as_ref();
+    let kind = snapshot.map_or(SnapshotHeadKind::Committed, |s| s.head_kind);
+    let summary = render::summary(&report.review_result, kind);
+    match snapshot.and_then(render::project_label) {
+        Some(label) => format!("Scope: {label}\n{summary}"),
+        None => summary,
+    }
 }
 
 /// A saved review as `out` asks, SARIF or full bundle included.

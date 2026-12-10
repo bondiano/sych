@@ -74,8 +74,8 @@ a terminal it asks for what the flags leave out; without one, a missing answer i
   ([ARCHITECTURE.md](ARCHITECTURE.md)) and easement's: `timeout_seconds` (600) of wall clock, `memory_mb` (4096) of
   memory the run and every process it starts hold resident together, read from `/proc` every 100 ms (a run may
   pass it for that long, and one shorter than that is not measured); past either the run is killed. Architecture review also reads no index past `max_index_mb` (512), indexes no project past
-  `max_files` (5000) source files and analyses at most `max_projects` (4) projects of a change. A project past a bound
-  is reported as not analysed, never as clean; 0 is a config error. The bounds are the server's: a repository cannot
+  `max_files` (5000) source files and analyses at most `max_projects` (4) projects of a change or of a project review. A project past
+  a bound is reported as not analysed (an `ARCHITECTURE_PROJECTS_LEFT_OUT` gap names each one), never as clean; 0 is a config error. The bounds are the server's: a repository cannot
   raise them.
 - `redaction` extends the built-in secret redaction (private keys, `ghp_`/`sk-`/`AKIA`… tokens,
   values of `password`/`token`/`api_key`… keys) and never replaces it. `token_prefixes` are token

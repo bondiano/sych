@@ -482,6 +482,7 @@ fn ci_snapshot_evidence_trust_class_requires_authenticated_ci_origin() {
         head_ref: None,
         head_kind: SnapshotHeadKind::Committed,
         comparison: ComparisonMode::MergeBase,
+        paths: Vec::new(),
         source_manifest_hash: sha256(b"src"),
         diff_manifest_hash: sha256(b"diff"),
         created_at: now,

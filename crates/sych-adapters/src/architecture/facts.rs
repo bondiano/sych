@@ -11,7 +11,8 @@ use sych_core::architecture::{
 use sych_core::config::ArchitectureSettings;
 use sych_core::rule_checks::ScipProject;
 use sych_core::{
-    BackendStatus, Completeness, Language, Producer, SchemaVersion, SourceSide, canonical_sha256,
+    BackendStatus, ComparisonMode, Completeness, Language, Producer, SchemaVersion, SourceSide,
+    canonical_sha256,
 };
 
 use super::{Analysis, Built, collect};
@@ -167,7 +168,10 @@ fn populate_arch_findings(
     limits: &Limits,
     facts: &mut ArchitectureFacts,
 ) {
+    let project = snapshot.snapshot.comparison == ComparisonMode::Project;
     let base = match base_res {
+        // A project review compares with nothing: what head has is raised as it stands.
+        None if project => None,
         // The base has no such project: all it has on head is new.
         None => Some(Vec::new()),
         Some(Ok(built)) => Some(check(&built.model, limits)),

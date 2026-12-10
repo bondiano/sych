@@ -938,6 +938,11 @@
             "const": "EXPLICIT_DIFF_BASE",
             "description": "`diff_base` was given explicitly for a two-dot comparison.",
             "type": "string"
+          },
+          {
+            "const": "PROJECT",
+            "description": "A project review: `diff_base` is the empty tree, so every file of the head is in scope,\nand `target_tip` is the committed head whose policy is read.",
+            "type": "string"
           }
         ]
       },
@@ -5959,6 +5964,13 @@
           },
           "id": {
             "$ref": "#/components/schemas/SourceSnapshotId"
+          },
+          "paths": {
+            "description": "The globs a project review was narrowed to; empty for the whole head.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "repository": {
             "description": "Opaque repository identity, not a host path.",

@@ -24,6 +24,8 @@ const lang = computed<Lang>(() => props.view.header.language ?? 'en')
 const t = computed(() => strings(lang.value))
 const c = computed(() => leadCopy(lang.value))
 const snapshot = computed(() => props.view.header.snapshot ?? null)
+const project = computed(() => snapshot.value?.comparison === 'PROJECT')
+const projectPaths = computed(() => (snapshot.value?.paths ?? []).map(safeText).join(', '))
 const remoteTarget = computed(() => props.view.header.target ?? null)
 const targetHref = computed(() =>
   remoteTarget.value ? safeHttpUrl(remoteTarget.value.url) : undefined,
@@ -122,8 +124,9 @@ const factsLine = computed(() => {
     return ''
   }
 
+  if (project.value) facts.push(c.value.projectReview)
   if (snap.head_ref) facts.push(safeText(snap.head_ref))
-  if (snap.target_ref) facts.push(safeText(snap.target_ref))
+  if (snap.target_ref && !project.value) facts.push(safeText(snap.target_ref))
   facts.push(`HEAD ${shortHash(snap.head)}`)
   if (headKindLabel.value) facts.push(headKindLabel.value)
   return facts.filter(Boolean).join('   /   ')
@@ -276,7 +279,11 @@ const adapters = computed(() => props.view.header.provenance.model_adapters.map(
             <dt>{{ t.branch }}</dt>
             <dd class="lead-mono">{{ safeText(snapshot.head_ref) }}</dd>
           </div>
-          <div>
+          <div v-if="project">
+            <dt>{{ c.projectScope }}</dt>
+            <dd>{{ `${projectPaths || c.wholeHead}; ${c.changeRulesOff}` }}</dd>
+          </div>
+          <div v-else>
             <dt>{{ t.diffBase }}</dt>
             <dd class="lead-mono">{{ shortHash(snapshot.diff_base) }}</dd>
           </div>

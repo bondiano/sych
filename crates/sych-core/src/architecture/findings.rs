@@ -24,9 +24,13 @@ pub fn rule_id(check: Check) -> String {
     format!("ARCH-{}", check.name().to_ascii_uppercase())
 }
 
-/// A task gap for each project whose checks did not run or whose diff base was not checked:
-/// its silence is not a clean result.
-pub fn gaps(facts: &[ArchitectureFacts]) -> Vec<String> {
+/// What opens a limitation naming the projects one review left out: each is a task gap.
+pub const PROJECTS_LEFT_OUT: &str = "ARCHITECTURE_PROJECTS_LEFT_OUT";
+
+/// A task gap for each project whose checks did not run or whose diff base was not checked
+/// (a project review has none to check), and for the projects past `max_projects`: their
+/// silence is not a clean result.
+pub fn gaps(facts: &[ArchitectureFacts], project: bool) -> Vec<String> {
     let name = |f: &ArchitectureFacts| {
         let dir = if f.project.is_empty() {
             "."
@@ -44,7 +48,7 @@ pub fn gaps(facts: &[ArchitectureFacts]) -> Vec<String> {
                     name(f),
                     f.limitations.last().map_or("", String::as_str)
                 ))
-            } else if !f.base_checked {
+            } else if !f.base_checked && !project {
                 Some(format!(
                     "ARCHITECTURE_BASE_UNCHECKED: {}: the diff base was not checked, so no \
                      finding is told new or old",
@@ -54,27 +58,36 @@ pub fn gaps(facts: &[ArchitectureFacts]) -> Vec<String> {
                 None
             }
         })
+        .chain(
+            facts
+                .iter()
+                .flat_map(|f| &f.limitations)
+                .filter(|l| l.starts_with(PROJECTS_LEFT_OUT))
+                .cloned(),
+        )
         .collect()
 }
 
-/// `changed`: whether the change touches a path on head.
+/// `changed`: whether the change touches a path on head. In a `project` review every finding
+/// in its paths is existing code, raised as it stands.
 pub fn findings(
     facts: &[ArchitectureFacts],
     rules: &[Rule],
     changed: &dyn Fn(&str) -> bool,
+    project: bool,
     l: ReviewLanguage,
     now: Timestamp,
 ) -> Vec<Finding> {
     let mut out = Vec::new();
-    for project in facts.iter().filter(|f| f.status == BackendStatus::Ready) {
-        for found in &project.findings {
+    for facts_of in facts.iter().filter(|f| f.status == BackendStatus::Ready) {
+        for found in &facts_of.findings {
             let path = found.code_ref.as_ref().map(|r| r.path.as_str());
             let raised = match found.change {
                 Some(change) => matches!(change, Change::New | Change::Worse),
                 None => path.is_some_and(changed),
             };
             if raised {
-                out.push(finding(project, found, rules, l, now));
+                out.push(finding(facts_of, found, rules, project, l, now));
             }
         }
     }
@@ -85,13 +98,14 @@ fn finding(
     project: &ArchitectureFacts,
     found: &ArchitectureFinding,
     rules: &[Rule],
+    whole: bool,
     l: ReviewLanguage,
     now: Timestamp,
 ) -> Finding {
     let check = found.check;
     let (title, consequence, action) = texts(check, l);
     let mut limitations = Vec::new();
-    if found.change.is_none() {
+    if found.change.is_none() && !whole {
         limitations.push(
             tr(
                 l,
