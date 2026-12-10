@@ -71,7 +71,7 @@ fn verify_mr_bundle(out_dir: &Path, mr_url: &str, base_url: &str, fixture: &Repo
     let run_dir = fs::read_dir(out_dir)
         .expect("read out_dir")
         .map(|e| e.expect("entry").path())
-        .next()
+        .find(|p| p.is_dir())
         .expect("one run directory");
     let saved: Value =
         serde_json::from_slice(&fs::read(run_dir.join("review.json")).expect("review.json"))

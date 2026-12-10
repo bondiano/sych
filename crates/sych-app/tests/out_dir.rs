@@ -277,6 +277,16 @@ fn install_fake_opener(dir: &Path) -> (PathBuf, PathBuf, String) {
     (bin, log, combined)
 }
 
+/// The run directories of a bundle directory, without its `.gitignore`.
+fn run_dirs(dir: &Path) -> Vec<String> {
+    fs::read_dir(dir)
+        .expect("read bundle directory")
+        .map(|e| e.expect("entry"))
+        .filter(|e| e.file_type().expect("file type").is_dir())
+        .map(|e| e.file_name().into_string().expect("utf-8"))
+        .collect()
+}
+
 #[test]
 fn review_and_show_out_dir_write_byte_identical_bundle_and_apply_patch() {
     let repo = repo();
@@ -313,10 +323,12 @@ fn review_and_show_out_dir_write_byte_identical_bundle_and_apply_patch() {
         "non-TTY --out-dir leaves stdout empty"
     );
 
-    let entries: Vec<_> = fs::read_dir(&out1)
-        .expect("read out1")
-        .map(|e| e.expect("entry").file_name().into_string().expect("utf-8"))
-        .collect();
+    // The directory did not exist, so Sych owns it and ignores it like `.sych-output/`.
+    assert_eq!(
+        fs::read_to_string(out1.join(".gitignore")).expect("gitignore"),
+        "*\n"
+    );
+    let entries = run_dirs(&out1);
     assert_eq!(entries.len(), 1, "one run directory in out1: {entries:?}");
     let run_id = &entries[0];
     let run_dir1 = out1.join(run_id);

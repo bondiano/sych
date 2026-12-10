@@ -12,6 +12,12 @@ description = "Evidence-based code review"
 name = "sych"
 path = "bin/sych.rs"
 
+# `cargo binstall --git https://github.com/bondiano/sych sych-app` takes the release archive.
+[package.metadata.binstall]
+pkg-url = "https://github.com/bondiano/sych/releases/download/v{ version }/sych-{ version }-{ target }.tar.gz"
+bin-dir = "sych-{ version }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true

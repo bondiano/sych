@@ -71,6 +71,7 @@ fn verify_pr_bundle(out_dir: &Path, pr_url: &str, base_url: &str, fixture: &Repo
     let run_dirs: Vec<_> = fs::read_dir(out_dir)
         .expect("read out_dir")
         .map(|e| e.expect("entry").path())
+        .filter(|p| p.is_dir())
         .collect();
     assert_eq!(run_dirs.len(), 1);
     let run_dir = &run_dirs[0];

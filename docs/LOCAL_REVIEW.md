@@ -67,7 +67,9 @@ sych show --run RUN_ID --repo . --format report-view --output report-view.json
 
 `--out-dir DIR` (on `review` and `show`) writes the whole report of the stored run into `DIR/<run id>/`:
 `report.html`, `fix-brief.md` (`handoff@2` over all open findings), `review.json`, `review.sarif`,
-and `fixes.patch` when suggested changes exist. Combining `--out-dir` or `--open` with `--format`
+and `fixes.patch` when suggested changes exist. A `DIR` that does not exist yet gets a `.gitignore` of `*`, as
+`.sych-output/` does, so a coding agent never has to edit the repository's `.gitignore`; an existing directory is left
+as it is. Combining `--out-dir` or `--open` with `--format`
 or `--output` exits 2. `--open` opens `report.html` with the platform opener (`open` on macOS,
 `xdg-open` on Linux, `rundll32` on Windows); without `--open`, no browser starts.
 

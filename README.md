@@ -23,33 +23,33 @@ Paste this into your coding agent (Claude Code, Codex, Cursor…) in the reposit
 the CLI and runs a free review without any model calls:
 
 ```text
-Install Sych from the main branch of https://github.com/bondiano/sych and run a free review.
+Install Sych (https://github.com/bondiano/sych) and run a free review of this branch.
 
-1. Install the CLI with Rust 1.94 or newer:
-   cargo install --git https://github.com/bondiano/sych --branch main --locked sych-app
-2. In the repository, run `sych review`. If I already have a Sych configuration, add
-   `--models fake` to guarantee a free run. If HEAD has no commits beyond the default branch
-   and has a parent, add `--diff-base HEAD~1` to review the last commit. The first run downloads
-   pinned language servers and linters into ~/.cache/sych/tools.
+1. Install the CLI if `sych --version` fails: `brew install bondiano/tap/sych`, or
+   `cargo binstall --git https://github.com/bondiano/sych sych-app`.
+2. In the repository, run `sych review --models fake`. It finds the base branch itself. Add
+   `--worktree` to include uncommitted changes. If HEAD is the default branch, review the last
+   commit with `sych review HEAD~1..HEAD --models fake`. The first run downloads pinned language
+   servers and linters into ~/.cache/sych/tools.
 3. Show the verdict, UNKNOWN/NOT_ASSESSED obligations and coverage gaps. Do not change any source files.
 ```
 
 More prompts are on the [install page](https://bondiano.github.io/sych/install/): a real model review through
 OpenRouter, a rule that makes your agent review before every push, and a self-hosted GitHub App.
 
-In Claude Code, the `sych` plugin adds `/sych:review` and a review-before-push skill (the CLI itself is installed
-as above):
+In Claude Code, the `sych` plugin adds `/sych:review`, `/sych:fix` and a review-before-push skill (the CLI itself
+is installed as above):
 
 ```text
 /plugin marketplace add bondiano/sych
 /plugin install sych@sych
 ```
 
-To install the verified release binary directly (or via Homebrew on macOS and Linux) and run a local review:
+To install the verified release binary and run a local review:
 
 ```sh
-curl -fsSL https://bondiano.github.io/sych/install.sh | sh
-# or: brew install bondiano/tap/sych
+brew install bondiano/tap/sych      # or: cargo binstall --git https://github.com/bondiano/sych sych-app
+sych setup                          # optional: one model for real reviews
 sych review
 ```
 
