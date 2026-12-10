@@ -10,6 +10,7 @@ use crate::render::{Format, ReportFormat};
 
 mod eval;
 mod schema;
+mod setup;
 mod tour;
 
 pub use eval::{
@@ -22,6 +23,7 @@ pub use schema::{
     SchemaManifestSchemaArguments, SchemaOutputFormat, SchemaRulesArguments,
     SchemaSnapshotArguments, SchemaSourceArgs,
 };
+pub use setup::{SetupArguments, SetupProvider};
 pub use tour::{
     AskArguments, AskKind, CliFindingCategory, CliSeverity, HandoffArguments, TourArguments,
     TourCommands, TourRef, TourRevealArguments, TourShowArguments,
@@ -41,6 +43,8 @@ pub enum Commands {
     /// Print semantic facts of changed constructs from pinned language servers; downloads and
     /// caches the pinned server on first use, never runs build scripts or proc-macros
     Semantic(SemanticArguments),
+    /// Write the user config for one model and check it with one call; asks on a terminal
+    Setup(SetupArguments),
     /// Create and validate configuration
     #[command(subcommand)]
     Config(ConfigCommands),

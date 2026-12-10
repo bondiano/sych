@@ -1,5 +1,6 @@
 //! Any OpenAI-compatible chat completions endpoint as a [`ModelProvider`]: a VPC gateway, vLLM,
-//! `LiteLLM`, `Ollama` or a vendor API. The owner names the endpoint, the key and the price card.
+//! `LiteLLM`, `Ollama` or a vendor API. The owner names the endpoint, the key (a loopback server may
+//! take none) and the price card.
 //! The gateway bounds every request (`output_cap_enforced`), so each carries `max_tokens` and the
 //! price card bounds a call before it is sent. No native schema is claimed: the gateway
 //! validates locally and repairs at most once.
@@ -29,11 +30,16 @@ pub const CAPABILITIES: Capabilities = Capabilities {
 pub struct OpenaiCompatible {
     client: Client,
     url: String,
-    api_key: String,
+    /// `None` for a local server that takes no key: no `Authorization` header is sent.
+    api_key: Option<String>,
 }
 
 impl OpenaiCompatible {
-    pub fn new(endpoint: &str, api_key: String, model: &str) -> Result<Self, ProviderError> {
+    pub fn new(
+        endpoint: &str,
+        api_key: Option<String>,
+        model: &str,
+    ) -> Result<Self, ProviderError> {
         if model.trim().is_empty() {
             return Err(config_error("openai-compatible model id is empty"));
         }
@@ -62,12 +68,15 @@ pub fn request_body(request: &ModelRequest) -> Value {
 
 impl ModelProvider for OpenaiCompatible {
     async fn complete(&self, request: &ModelRequest) -> Result<ModelReply, ProviderError> {
-        let http = self
+        let mut http = self
             .client
             .post(&self.url)
-            .bearer_auth(&self.api_key)
             .header("user-agent", USER_AGENT)
             .json(&request_body(request));
+        if let Some(key) = &self.api_key {
+            http = http.bearer_auth(key);
+        }
+
         let mut reply = chat::send(VENDOR, http).await?;
         // A cost field of an arbitrary endpoint is not the owner's price; the card prices usage.
         reply.reported_cost = None;

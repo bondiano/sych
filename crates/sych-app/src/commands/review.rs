@@ -1,4 +1,4 @@
-use std::io::{self, BufRead, IsTerminal, Write};
+use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -14,6 +14,7 @@ use tokio::time;
 
 use crate::args::{ModelSelection, ReportOutput, ReviewArguments};
 use crate::backend::{self, ResolveError};
+use crate::commands::prompt;
 use crate::errors::Failure;
 use crate::output::{
     EmitMode, emit, emit_json, emit_report_with_source_repo, validate_report_output,
@@ -104,7 +105,7 @@ fn gate(args: &ReviewArguments) -> anyhow::Result<review::Gate> {
         return Ok(review::Gate::Estimate);
     }
 
-    if args.cost.yes || !io::stdin().is_terminal() || !io::stderr().is_terminal() {
+    if args.cost.yes || !prompt::interactive() {
         return Ok(review::Gate::Run);
     }
 
@@ -117,20 +118,10 @@ fn gate(args: &ReviewArguments) -> anyhow::Result<review::Gate> {
 
 /// Shows the estimate on the terminal and reads a yes; an estimate that cannot be shown is a no.
 fn ask(estimate: &review::Estimate) -> bool {
-    let mut err = io::stderr();
-    let shown = write!(
-        err,
-        "{}Run the review? [y/N] ",
+    prompt::confirm(&format!(
+        "{}Run the review?",
         review::estimate_text(estimate)
-    )
-    .and_then(|()| err.flush());
-    if shown.is_err() {
-        return false;
-    }
-
-    let mut answer = String::new();
-    io::stdin().lock().read_line(&mut answer).is_ok()
-        && matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+    ))
 }
 
 fn terminal_summary(out: &ReportOutput, stdout_is_tty: bool) -> bool {

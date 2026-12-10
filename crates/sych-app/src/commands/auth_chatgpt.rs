@@ -2,8 +2,10 @@
 //! browser returns to a loopback listener; on a remote host the redirected URL can
 //! be pasted instead. Only the token file is written; no model request is made.
 
+use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc;
@@ -80,7 +82,15 @@ fn host_id(path: &Path, saved: Option<&auth::Credentials>) -> Result<String, Fai
     }
 
     let id = auth::new_host_id().map_err(|e| Failure::invalid(e.to_string()))?;
-    fs::write(&file, &id).map_err(|e| Failure::invalid(format!("{}: {e}", file.display())))?;
+    // Owner-only, like the token file it sits next to.
+    OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&file)
+        .and_then(|mut f| f.write_all(id.as_bytes()))
+        .map_err(|e| Failure::invalid(format!("{}: {e}", file.display())))?;
     Ok(id)
 }
 
@@ -179,4 +189,21 @@ pub fn run(args: &AuthChatgptArguments) -> anyhow::Result<ExitCode> {
         Err(e) => eprintln!("Could not list models ({e}); set the profile model by hand."),
     }
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    #[test]
+    fn the_host_id_file_is_owner_only_and_kept() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let token = dir.path().join("chatgpt.json");
+        let id = host_id(&token, None).expect("host id");
+        let meta = fs::metadata(token.with_extension("host")).expect("host file");
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        assert_eq!(host_id(&token, None).expect("again"), id);
+    }
 }

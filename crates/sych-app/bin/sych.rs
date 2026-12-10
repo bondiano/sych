@@ -9,7 +9,7 @@ use sych_app::args::{
 use sych_app::commands::{
     ask, auth_chatgpt, cache_prune, config_init, config_validate, db_import, db_migrate, doctor,
     eval_measure, eval_run, eval_validate, explain, handoff, reconcile, review, run_action, schema,
-    semantic, serve, show, tour,
+    semantic, serve, setup, show, tour,
 };
 use sych_app::quality::{auto_judge, compare, judge};
 use sych_app::run_command;
@@ -40,6 +40,7 @@ fn main() -> ExitCode {
         Commands::Ask(args) => run_command("ask", || ask::run(&args)),
         Commands::Handoff(args) => run_command("handoff", || handoff::run(&args)),
         Commands::Doctor(args) => run_command("doctor", || doctor::run(&args)),
+        Commands::Setup(args) => run_command("setup", || setup::run(&args)),
         Commands::Config(ConfigCommands::Init(args)) => {
             run_command("config init", || config_init::run(&args))
         }

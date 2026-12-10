@@ -58,6 +58,16 @@ pub fn local_store_config(
     resolve_store(server, base, &defaults)
 }
 
+/// The store `doctor` and the model probe share with reviews of `config`: the user config's is
+/// the local CLI store, as for a bare `sych review`; another config keeps the store next to it.
+pub fn review_store_config(config: &Path, server: &ServerConfig) -> anyhow::Result<StoreConfig> {
+    if config::is_user_config(config) {
+        local_store_config(Some(config), server)
+    } else {
+        store_config(Some(config), server)
+    }
+}
+
 fn config_dir(config: Option<&Path>) -> &Path {
     config
         .and_then(Path::parent)
@@ -174,7 +184,7 @@ pub fn load_local_store_config(config: Option<&Path>) -> anyhow::Result<StoreCon
 
 /// Whether the configured database opens at the current schema; never migrates.
 pub fn database_status(config: &Path, server: &ServerConfig) -> Result<String, String> {
-    let store = store_config(Some(config), server).map_err(|e| format!("{e:#}"))?;
+    let store = review_store_config(config, server).map_err(|e| format!("{e:#}"))?;
     // The pool is dropped inside its runtime.
     match block_on(async { Storage::open(&store).await.map(drop) }) {
         Ok(Ok(())) => Ok(format!("{} is migrated", store.database)),

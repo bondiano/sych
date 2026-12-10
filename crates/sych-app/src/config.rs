@@ -15,15 +15,21 @@ use crate::errors::Failure;
 /// The personal example `sych config init` writes.
 pub const PERSONAL_EXAMPLE: &str = include_str!("../../../examples/personal/sych.yaml");
 
+/// The price catalog of the personal example's metered models.
+pub const PERSONAL_PRICES: &str = include_str!("../../../examples/personal/config/prices.json");
+
+/// Where the user config is, whether or not it exists.
+pub fn user_path() -> Option<PathBuf> {
+    user_dir("XDG_CONFIG_HOME", "APPDATA", ".config").map(|dir| dir.join("sych.yaml"))
+}
+
 /// Resolve the local CLI config without looking in the reviewed repository.
 pub fn local_path(explicit: Option<&Path>) -> anyhow::Result<Option<PathBuf>> {
     if let Some(path) = explicit {
         return Ok(Some(path.to_owned()));
     }
 
-    let Some(path) =
-        user_dir("XDG_CONFIG_HOME", "APPDATA", ".config").map(|dir| dir.join("sych.yaml"))
-    else {
+    let Some(path) = user_path() else {
         return Ok(None);
     };
     match path.try_exists() {
@@ -145,6 +151,17 @@ pub fn effective(config: Option<&Path>, repo: Option<&Path>) -> anyhow::Result<E
         format!("{} (working tree, not a trusted ref)", r.display())
     });
     build(config, server.as_deref(), &files, &policy_origin)
+}
+
+/// Effective config of server config `text` as if read from `path`, without a repository policy.
+pub fn effective_text(path: &Path, text: &str) -> anyhow::Result<EffectiveConfig> {
+    build(Some(path), Some(text), &PolicyFiles::default(), "")
+}
+
+/// Whether `path` is the user config that a bare `sych review` reads.
+pub fn is_user_config(path: &Path) -> bool {
+    let user = user_path().and_then(|p| fs::canonicalize(p).ok());
+    user.is_some_and(|user| fs::canonicalize(path).is_ok_and(|p| p == user))
 }
 
 /// Effective config of the server config and the policy `files` read at `policy_origin`, as
