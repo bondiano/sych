@@ -10,7 +10,7 @@ use tempfile::TempDir;
 
 mod fake_model;
 
-const PLANTED: &str = "sk-planted-secret-4b1d";
+const PLANTED: &str = "planted-secret-4b1d-value";
 
 /// `sych` with the user config and data directories inside `home`, and no provider keys but
 /// `envs`.
