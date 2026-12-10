@@ -35,9 +35,11 @@ pub struct Estimate {
     /// Attempts that may spend included subscription quota rather than money.
     pub quota_attempts: Option<u32>,
     pub routes: Vec<RouteBound>,
+    /// The budget whose caps bound it, e.g. `analysis` for `budgets.analysis`.
+    pub budget: &'static str,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct LeftOut {
     pub path: String,
     pub reason: String,
@@ -129,23 +131,13 @@ pub fn of(plan: &ReviewPlan, routing: Option<&Routing>, budget: &Budget) -> Esti
         max_cost: Some(MicroUsd(0)),
         quota_attempts: None,
         routes: Vec::new(),
+        budget: "analysis",
     };
     let Some(routing) = routing else {
         return estimate;
     };
 
-    let names: BTreeSet<&String> = routing.plan.chains.values().flatten().collect();
-    estimate.routes = names
-        .into_iter()
-        .filter_map(|name| routing.profiles.get(name)?.as_ref().ok())
-        .map(|r| RouteBound {
-            profile: r.route.profile.clone(),
-            model: r.route.model.clone(),
-            billing: r.route.billing,
-            input_per_mtok: r.price.as_ref().map(|p| p.input_per_mtok),
-            output_per_mtok: r.price.as_ref().map(|p| p.output_per_mtok),
-        })
-        .collect();
+    estimate.routes = routes(routing);
     estimate.calls = vec![
         Calls {
             pass: "discovery",
@@ -165,7 +157,57 @@ pub fn of(plan: &ReviewPlan, routing: Option<&Routing>, budget: &Budget) -> Esti
     estimate
 }
 
-/// Fills the ceilings of `estimate` over its routes from the analysis `budget`: the caps the
+fn routes(routing: &Routing) -> Vec<RouteBound> {
+    let names: BTreeSet<&String> = routing.plan.chains.values().flatten().collect();
+    names
+        .into_iter()
+        .filter_map(|name| routing.profiles.get(name)?.as_ref().ok())
+        .map(|r| RouteBound {
+            profile: r.route.profile.clone(),
+            model: r.route.model.clone(),
+            billing: r.route.billing,
+            input_per_mtok: r.price.as_ref().map(|p| p.input_per_mtok),
+            output_per_mtok: r.price.as_ref().map(|p| p.output_per_mtok),
+        })
+        .collect()
+}
+
+/// The estimate of one structured call of a command, `pass`, and its repairs over `routing`
+/// within `budgets.<name>` (`budget`); `units` are what it reads, `left_out` what it does not.
+pub fn one_call(
+    routing: &Routing,
+    (name, budget): (&'static str, &Budget),
+    pass: &'static str,
+    units: Vec<String>,
+    left_out: Vec<LeftOut>,
+) -> Estimate {
+    let mut estimate = Estimate {
+        upper_bound: true,
+        units,
+        left_out,
+        calls: vec![
+            Calls {
+                pass,
+                up_to: Some(1),
+            },
+            Calls {
+                pass: "repair",
+                up_to: None,
+            },
+        ],
+        max_attempts: None,
+        max_input_tokens: None,
+        max_output_tokens: None,
+        max_cost: None,
+        quota_attempts: None,
+        routes: routes(routing),
+        budget: name,
+    };
+    bound(&mut estimate, budget);
+    estimate
+}
+
+/// Fills the ceilings of `estimate` over its routes from its run `budget`: the caps the
 /// ledger enforces, and the dearest metered route answering every token they allow.
 fn bound(estimate: &mut Estimate, budget: &Budget) {
     let attempts = budget.max_attempts;
@@ -260,7 +302,7 @@ pub fn text(e: &Estimate) -> String {
         cap(e.max_output_tokens.map(|n| n.to_string())),
         e.max_cost.map_or_else(
             || "no money cap".into(),
-            |m| format!("{} (budgets.analysis and price cards)", usd(m))
+            |m| format!("{} (budgets.{} and price cards)", usd(m), e.budget)
         )
     );
     if let Some(n) = e.quota_attempts {
@@ -316,6 +358,7 @@ mod tests {
             max_cost: None,
             quota_attempts: None,
             routes,
+            budget: "analysis",
         };
         bound(&mut e, budget);
         e

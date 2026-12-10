@@ -4,6 +4,7 @@
 pub mod ask;
 pub mod auth_chatgpt;
 pub mod cache_prune;
+pub mod config_bootstrap;
 pub mod config_init;
 pub mod config_learn;
 pub mod config_validate;

@@ -205,7 +205,7 @@ the server are defined only in trusted `sych.yaml` under `schema_lint.connection
 `sych review` reads `.sych/` only from the target tip. Changes to `.sych/` in the head under review go into
 `policy_diff` (files, rule IDs, errors of the proposed policy after redaction) and do not affect the current run.
 An invalid policy on the target tip is exit 2. AGENTS.md, CLAUDE.md and other files outside `.sych/` do not
-become policy.
+become policy; `sych config bootstrap` proposes `.sych/` files from them for a maintainer to commit.
 
 A new trusted revision is applied only by a separate explicit operator run: `sych review … --policy-ref REF` reads
 `.sych/` from commit `REF` instead of the target tip; the result's `policy.source` is `{ref_name: REF, commit}`, and a warning
@@ -349,6 +349,7 @@ sych setup --provider openrouter            # writes the personal config for one
 sych config init --personal                 # writes ./sych.yaml, leaves an existing file untouched (exit 2)
 sych config validate --config sych.yaml --repo .
 sych config learn --config sych.yaml --repo . [--since 90d] [--min-occurrences 3] [--write]
+sych config bootstrap --repo . [--config sych.yaml] [--models PROFILE] [--estimate] [--yes] [--write [--force]]
 sych doctor --config sych.yaml --repo .
 sych review --repo . --base main --head HEAD --config sych.yaml --models fake
 ```
@@ -372,6 +373,43 @@ sych review --repo . --base main --head HEAD --config sych.yaml --models fake
   any policy change.
 - `budgets.config_learn` bounds that call (attempts, tokens, money, inside the tenant pools); while unset it is two
   attempts of at most 4 000 output tokens each and 100 000 micro-USD, left out of the config hash.
+- `config bootstrap` writes a first `.sych/` policy from what the repository already holds at `HEAD`: it reads Git
+  blobs of the `HEAD` commit, never the working tree, and follows no symlink or submodule. It prints each generated
+  file under a `==> path <==` line; `--write` also writes them to the working tree, and an existing `config.yaml`,
+  `rules.yaml`, `effects.yaml` or `deploy.yaml` is replaced only with `--force` (refused before any model call;
+  a symlinked target is never written). Every generated part carries a `# source:` comment, and the whole result is
+  parsed by the validators of `config validate`, on top of the working tree's other `.sych/` files, before it is
+  printed.
+  - The static pass runs with `--models fake` too and calls no model. `review.profiles` are the default ones, except
+    that `migration_compatibility` and `infrastructure` are on only when a path of `HEAD` activates one of their
+    generic rules (`**/migrations/**`, `**/migrate/**`, `*.sql`; `*.tf`, `*.tfvars`, `k8s/`, `helm/`, `charts/`),
+    which the comment names. `review.fixture_paths` gets `**/<dir>/**` for each `fixtures`, `__fixtures__`,
+    `testdata`, `golden` or `goldens` directory; `schema_lint.enabled` is on when a `.sql` file lies under a
+    `migrations/` or `migrate/` directory; `architecture.enabled` is written as `true`. When the migration rules
+    activate, a `deploy.yaml` holds only `schema_version` and commented placeholders: its claims are the environment
+    owner's ([DEPLOYMENT.md](DEPLOYMENT.md)). It also lists the linter rules the repository already turns on:
+    Cargo `[lints]` and `[workspace.lints]` (not `allow`), `clippy.toml` (`disallowed-*` paths and settings), ESLint
+    `rules` in `.eslintrc*`, `package.json` and flat `eslint.config.*` (literal `"error"`/`"warn"` pairs only: rules
+    built in code are missed), `.oxlintrc.json`, and golangci-lint `linters.enable`/`default`.
+  - With a model, one structured call (`config-bootstrap@1`, the reviewer role's chain, `Purpose::ConfigBootstrap`
+    in a run of its own with access scope `config-bootstrap`) reads, as redacted DATA with numbered lines, `AGENTS.md`,
+    `CLAUDE.md`, `.github/copilot-instructions.md`, `.cursor/rules/**`, `CONTRIBUTING.md`, nested
+    `AGENTS.md`/`CLAUDE.md` and `docs/adr/**` in that order: at most 16 KiB of each (cut at a line break) and 48 KiB
+    in all; the rest is listed as left out. Beside them it gets the linter inventory and the built-in checks
+    (`SEC-*`, `ARCH-*`, `DB-*` and the generic rules). Each item cites `path`, `start_line` and `end_line` of lines
+    that were sent and is one of: a built-in check id, which turns on its switch (`review.profiles`, `architecture`
+    or `schema_lint`) with a comment instead of a rule; an inventoried linter rule, which is left out as a
+    duplicate; a rule; or an effect. A rule whose title or statement names an inventoried linter rule (a name with
+    `_` or `-`) is left out too, as is one with a built-in id, an `invariant` without `criteria` and
+    `severity_on_violation`, or an effect in a language other than rust, go, typescript, javascript and python. At
+    most 15 rules and effects are written, never `required`, owned by `maintainers`, scoped to `**` when the answer
+    gives no paths; an invariant's criteria become `acceptance.criteria` with `source` evidence. What is left out is
+    reported on stderr with the reason. No documents, or `--models fake`, makes no call.
+  - `--models` defaults to `default_models` of the config, else `fake`, as for `review`. `--estimate` prints the
+    upper bound of the call and stops; on a terminal a call whose bound is over `confirm_above_micro_usd` asks first,
+    unless `--yes` ([cost preview](MODELS.md#cost-preview)).
+- `budgets.config_bootstrap` bounds that call; while unset it is two attempts of at most 8 000 output tokens each,
+  160 000 input tokens and 300 000 micro-USD, left out of the config hash.
 - `doctor` additionally checks the Git repository, the presence of environment variables (only «set/not set»),
   write access to the artifact store and parsing of the price catalog (format — [MODELS.md](MODELS.md)). It does not deploy, does not publish a comment, and
   calls a model only with `--probe-model PROFILE` (see [MODELS.md](MODELS.md)). With the personal config it checks

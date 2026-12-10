@@ -194,6 +194,10 @@ pub struct Budgets {
     /// is left out of the config hash.
     #[serde(default, skip_serializing_if = "Budget::is_unset")]
     pub config_learn: Budget,
+    /// One `sych config bootstrap` call and its repair; [`CONFIG_BOOTSTRAP_DEFAULT`] while unset,
+    /// which is left out of the config hash.
+    #[serde(default, skip_serializing_if = "Budget::is_unset")]
+    pub config_bootstrap: Budget,
 }
 
 /// `budgets.config_learn` while unset: two attempts of at most 4 000 output tokens each and
@@ -204,6 +208,18 @@ pub const CONFIG_LEARN_DEFAULT: Budget = Budget {
     max_input_tokens: None,
     max_output_tokens: None,
     max_output_tokens_per_request: Some(4_000),
+    max_parallel_calls: None,
+    active_deadline_seconds: None,
+};
+
+/// `budgets.config_bootstrap` while unset: two attempts of at most 8 000 output tokens each,
+/// 160 000 input tokens (the documents are sent whole, up to 48 KiB) and 30 cents in all.
+pub const CONFIG_BOOTSTRAP_DEFAULT: Budget = Budget {
+    max_cost_micro_usd: Some(MicroUsd(300_000)),
+    max_attempts: Some(2),
+    max_input_tokens: Some(160_000),
+    max_output_tokens: None,
+    max_output_tokens_per_request: Some(8_000),
     max_parallel_calls: None,
     active_deadline_seconds: None,
 };
@@ -236,6 +252,7 @@ impl Default for Budgets {
             tenant_monthly: cost(60_000_000),
             playground_daily: Budget::default(),
             config_learn: Budget::default(),
+            config_bootstrap: Budget::default(),
         }
     }
 }
@@ -403,6 +420,7 @@ impl ServerConfig {
             ("tenant_monthly", &b.tenant_monthly),
             ("playground_daily", &b.playground_daily),
             ("config_learn", &b.config_learn),
+            ("config_bootstrap", &b.config_bootstrap),
         ] {
             let path = |field: &str| format!("budgets.{name}.{field}");
             positive(
@@ -445,6 +463,7 @@ impl ServerConfig {
             ("tour", &b.tour),
             ("followup_session", &b.followup_session),
             ("config_learn", &b.config_learn),
+            ("config_bootstrap", &b.config_bootstrap),
         ] {
             p.check(
                 within(cap(budget), cap(&b.tenant_daily)),

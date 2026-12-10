@@ -8,6 +8,7 @@
 //! architecture of each project an `easement.yml` roots (see [`easement`]).
 
 pub(crate) mod easement;
+pub mod inventory;
 mod linters;
 mod oasdiff;
 pub(crate) mod run;

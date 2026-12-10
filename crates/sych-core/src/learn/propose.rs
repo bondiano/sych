@@ -128,7 +128,7 @@ fn effect(e: &LearnedEffect) -> Effect {
     }
 }
 
-fn yaml<T: Serialize>(value: &T) -> String {
+pub(crate) fn yaml<T: Serialize>(value: &T) -> String {
     serde_saphyr::to_string(&[value]).unwrap_or_default()
 }
 
@@ -179,7 +179,7 @@ fn text(files: &PolicyFiles, path: &RepoPath) -> String {
 
 /// `text` with `entry` (a one-item YAML sequence) and `comment` appended to its top-level `key:`
 /// list, indented like the items already there; `None` when `key` holds an inline value.
-fn append(text: &str, key: &str, comment: &str, entry: &str) -> Option<String> {
+pub(crate) fn append(text: &str, key: &str, comment: &str, entry: &str) -> Option<String> {
     let mut out = if text.is_empty() {
         "schema_version: 1\n".to_owned()
     } else {

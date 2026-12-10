@@ -1,4 +1,4 @@
-//! Arguments of `sych config learn`.
+//! Arguments of `sych config learn` and `sych config bootstrap`.
 
 use std::path::PathBuf;
 
@@ -27,6 +27,39 @@ pub struct ConfigLearnArguments {
     /// Append the accepted entries to `.sych/rules.yaml` and `.sych/effects.yaml`
     #[arg(long)]
     pub write: bool,
+}
+
+#[derive(clap::Args)]
+pub struct ConfigBootstrapArguments {
+    /// Config with the model profiles; the user config when omitted
+    #[arg(long)]
+    pub config: Option<PathBuf>,
+    /// Repository whose `HEAD` commit is read; files are written to its working tree
+    #[arg(long, default_value = ".")]
+    pub repo: PathBuf,
+    /// `fake` (the static pass only), `roles` or one model profile (`budgets.config_bootstrap`);
+    /// defaults to `default_models` in the config, else `fake`
+    #[arg(long, value_parser = ModelSelection::parse)]
+    pub models: Option<ModelSelection>,
+    #[command(flatten)]
+    pub cost: CallCost,
+    /// Write the files to `.sych/` as well as printing them
+    #[arg(long)]
+    pub write: bool,
+    /// With `--write`, replace `.sych/` files that exist
+    #[arg(long, requires = "write")]
+    pub force: bool,
+}
+
+/// What one model call of a command may spend, asked before it.
+#[derive(clap::Args)]
+pub struct CallCost {
+    /// Print the upper bound of the model call (tokens, money) and stop before it
+    #[arg(long)]
+    pub estimate: bool,
+    /// Call without asking when the upper bound is over `confirm_above_micro_usd`
+    #[arg(long, conflicts_with = "estimate")]
+    pub yes: bool,
 }
 
 fn days(text: &str) -> Result<u32, String> {

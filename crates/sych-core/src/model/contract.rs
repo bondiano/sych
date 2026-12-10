@@ -17,6 +17,8 @@ pub enum Purpose {
     Followup,
     /// `sych config learn`: one call proposing `.sych/` entries from recurring findings.
     ConfigLearn,
+    /// `sych config bootstrap`: one call turning agent and contributor docs into `.sych/` entries.
+    ConfigBootstrap,
 }
 
 impl Purpose {
@@ -26,6 +28,7 @@ impl Purpose {
             Self::Tour => "TOUR",
             Self::Followup => "FOLLOWUP",
             Self::ConfigLearn => "CONFIG_LEARN",
+            Self::ConfigBootstrap => "CONFIG_BOOTSTRAP",
         }
     }
 }

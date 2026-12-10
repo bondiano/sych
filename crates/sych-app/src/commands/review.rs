@@ -115,7 +115,7 @@ fn project_models(models: Option<&ModelSelection>) -> anyhow::Result<ModelSelect
 }
 
 /// A review over this many micro-USD asks first on a terminal unless the config says otherwise.
-const CONFIRM_ABOVE: MicroUsd = MicroUsd(100_000);
+pub(crate) const CONFIRM_ABOVE: MicroUsd = MicroUsd(100_000);
 
 /// `--estimate` stops before the first model call; a run on a terminal whose upper bound is over
 /// `confirm_above_micro_usd` asks first, unless `--yes`; without a terminal it never asks.

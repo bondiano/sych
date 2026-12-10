@@ -41,7 +41,7 @@ mod schema;
 mod session;
 mod usage;
 
-pub use estimate::{Estimate, Gate, text as estimate_text};
+pub use estimate::{Estimate, Gate, LeftOut, one_call, text as estimate_text};
 pub use request::{Parent, Request};
 use session::{Session, Stopped};
 

@@ -8,6 +8,24 @@ change CLI flags, JSON schemas, or the database schema.
 
 ### Added
 
+- **`sych config bootstrap`.** It writes a first `.sych/` policy from what the
+  repository already holds at `HEAD` (Git blobs, not the working tree). The
+  static pass runs without a model: review profiles where the migration,
+  Terraform and Kubernetes rules have paths to activate on, test data
+  directories as `fixture_paths`, the schema linter where SQL migrations are,
+  a `deploy.yaml` stub for the migration rules, and an inventory of the linter
+  rules Cargo, clippy, ESLint, oxlint and golangci-lint already enforce. With a
+  model, one call under the new `budgets.config_bootstrap` reads `AGENTS.md`,
+  `CLAUDE.md`, Copilot and Cursor rules, `CONTRIBUTING.md` and ADRs as
+  redacted data: statements a built-in `SEC-*`, `ARCH-*`, `DB-*` or generic
+  rule covers turn that check on instead of becoming rules, ones a linter
+  already enforces are dropped, and at most 15 rules (invariants with criteria
+  and a severity, or preferences) and effects remain. Every generated part
+  carries a `# source:` comment and the result is checked by the policy
+  validators before it is printed; `--write` writes it, and existing files are
+  replaced only with `--force`. `--estimate` and the terminal confirmation work
+  as for reviews.
+
 - **Dismissal memory across pull requests and `sych config learn`.** The
   server's review of a change now also sees the repository's recent false
   positives: findings of other merged changes dismissed as `FALSE_POSITIVE`
