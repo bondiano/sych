@@ -189,10 +189,9 @@ fn verify_closed_and_merged_prs(env: &MultiEnv<'_>) {
         assert!(bundle_out.status.success());
         let run_dir = fs::read_dir(&bundle_dir)
             .expect("read bundle_dir")
-            .next()
-            .expect("first bundle entry")
-            .expect("dir entry")
-            .path();
+            .map(|e| e.expect("dir entry").path())
+            .find(|p| p.is_dir())
+            .expect("a run directory");
         let review_doc: Value =
             serde_json::from_slice(&fs::read(run_dir.join("review.json")).expect("review.json"))
                 .expect("parse review.json");

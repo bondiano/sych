@@ -277,6 +277,16 @@ fn install_fake_opener(dir: &Path) -> (PathBuf, PathBuf, String) {
     (bin, log, combined)
 }
 
+/// The run directories of a bundle directory, without its `.gitignore`.
+fn run_dirs(dir: &Path) -> Vec<String> {
+    fs::read_dir(dir)
+        .expect("read bundle directory")
+        .map(|e| e.expect("entry"))
+        .filter(|e| e.file_type().expect("file type").is_dir())
+        .map(|e| e.file_name().into_string().expect("utf-8"))
+        .collect()
+}
+
 #[test]
 fn review_and_show_out_dir_write_byte_identical_bundle_and_apply_patch() {
     let repo = repo();
@@ -313,10 +323,12 @@ fn review_and_show_out_dir_write_byte_identical_bundle_and_apply_patch() {
         "non-TTY --out-dir leaves stdout empty"
     );
 
-    let entries: Vec<_> = fs::read_dir(&out1)
-        .expect("read out1")
-        .map(|e| e.expect("entry").file_name().into_string().expect("utf-8"))
-        .collect();
+    // The directory did not exist, so Sych owns it and ignores it like `.sych-output/`.
+    assert_eq!(
+        fs::read_to_string(out1.join(".gitignore")).expect("gitignore"),
+        "*\n"
+    );
+    let entries = run_dirs(&out1);
     assert_eq!(entries.len(), 1, "one run directory in out1: {entries:?}");
     let run_id = &entries[0];
     let run_dir1 = out1.join(run_id);
@@ -431,11 +443,19 @@ fn out_dir_and_open_reject_conflicting_flags_with_exit_two() {
 fn tty_bare_review_writes_sych_output_with_gitignore_and_leaves_git_clean() {
     let repo = repo();
     let cwd = repo.path();
+    // A config of its own keeps the store next to it: the in-process review never touches the
+    // user's real store or config.
+    let home = TempDir::new().expect("config dir");
+    let config = home.path().join("sych.yaml");
+    fs::write(&config, "schema_version: 1\nmode: personal\n").expect("config");
+    let config = config.to_str().expect("utf-8");
     let cli = Cli::parse_from([
         "sych",
         "review",
         "--repo",
         cwd.to_str().expect("utf-8"),
+        "--config",
+        config,
         "--models",
         "fake",
         "--semantic",
@@ -482,6 +502,8 @@ fn tty_bare_review_writes_sych_output_with_gitignore_and_leaves_git_clean() {
         "review",
         "--repo",
         cwd.to_str().expect("utf-8"),
+        "--config",
+        config,
         "--worktree",
         "--models",
         "fake",

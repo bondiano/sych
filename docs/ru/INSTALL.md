@@ -14,14 +14,14 @@ GitHub App) и ничего никуда не публикует. В серве�
 Бесплатно: без вызовов моделей и без ключей.
 
 ```text
-Install Sych from the main branch of https://github.com/bondiano/sych and run a free review.
+Install Sych (https://github.com/bondiano/sych) and run a free review of this branch.
 
-1. Install the CLI with Rust 1.94 or newer:
-   cargo install --git https://github.com/bondiano/sych --branch main --locked sych-app
-2. In the repository, run `sych review`. If I already have a Sych configuration, add
-   `--models fake` to guarantee a free run. If HEAD has no commits beyond the default branch
-   and has a parent, add `--diff-base HEAD~1` to review the last commit. The first run downloads
-   pinned language servers and linters into ~/.cache/sych/tools.
+1. Install the CLI if `sych --version` fails: `brew install bondiano/tap/sych`, or
+   `cargo binstall --git https://github.com/bondiano/sych sych-app`.
+2. In the repository, run `sych review --models fake`. It finds the base branch itself. Add
+   `--worktree` to include uncommitted changes. If HEAD is the default branch, review the last
+   commit with `sych review HEAD~1..HEAD --models fake`. The first run downloads pinned language
+   servers and linters into ~/.cache/sych/tools.
 3. Show the verdict, UNKNOWN/NOT_ASSESSED obligations and coverage gaps. Do not change any source files.
 ```
 
@@ -47,7 +47,7 @@ Set up Sych for real model reviews through OpenRouter. The `sych` CLI must be in
 3. Ask me before the first paid call. Then check the model with one small call:
      sych doctor --config <the config path> --probe-model openrouter
 4. In the repository:
-     sych review --base origin/main --format markdown
+     sych review --format markdown
 5. Summarize the findings, the UNKNOWN obligations and the coverage. Do not edit code yet.
 ```
 
@@ -57,11 +57,11 @@ Set up Sych for real model reviews through OpenRouter. The `sych` CLI must be in
 Add a Sych review step to this repository's agent instructions: AGENTS.md, or CLAUDE.md if the
 repository uses that; create AGENTS.md if neither exists. Assume `sych` and its personal
 config are set up with `sych setup` as in https://bondiano.github.io/sych/ru/install/. Append
-this section, with the repository's default branch as the base:
+this section:
 
 ## Review with Sych before every push
 
-1. Run `sych review --base origin/main --format markdown`.
+1. Run `sych review --format markdown`. It reviews this branch against the default branch.
 2. Go through every finding and every UNKNOWN obligation:
    - a real problem: fix it and run the review again;
    - a false positive: do not bend the code to the reviewer; explain why in the pull request;
@@ -106,25 +106,34 @@ It runs `sych serve --config /etc/sych/sych.yaml` as uid 10001.
 
 Плагин требует установленного CLI `sych` в `PATH` и сам ничего не устанавливает.
 
-- `/sych:review [--base REF] [--config PATH --models PROFILE]` проверяет закоммиченные изменения ветки относительно
-  удалённой ветки по умолчанию. Без указания профиля используется `--models fake`; перед первым платным вызовом плагин
-  запрашивает подтверждение. Затем он выводит рекомендацию, покрытие, замечания, обязательства в статусе `UNKNOWN` и
-  непроверенные пути.
-- Исправления передаются через `sych handoff` с вашего согласия.
+- `/sych:review [--worktree] [TARGET]` запускает `sych review` без аргументов, и Sych сам находит базу; `--worktree`
+  добавляет незакоммиченные изменения. Сначала команда запускает `--estimate` и спрашивает перед любым платным
+  вызовом. Пакет отчётов пишется в `.sych-output/<run id>/`, а в ответе выводятся рекомендация, покрытие, замечания,
+  обязательства в статусе `UNKNOWN` и непроверенные пути. Команда никогда не запускает `db migrate` и не правит
+  `.gitignore`.
+- `/sych:fix` следует `fix-brief.md` запуска: сверяет каждое замечание с кодом, предлагает план, ждёт вашего согласия,
+  исправляет, проверяет и запускает ревью снова.
 - Навык `sych-review` выполняет те же шаги перед пушем.
 
 ## Ручная установка
 
-Установите проверенный бинарник для Linux (`x86_64` и `aarch64`, glibc 2.35+) или macOS на Apple silicon
-скриптом установки либо через Homebrew:
+Установите проверенный бинарник для Linux (`x86_64` и `aarch64`, glibc 2.35+) или macOS на Apple silicon через
+Homebrew, `cargo binstall` или скриптом установки:
+
+```sh
+brew install bondiano/tap/sych
+```
+
+```sh
+cargo binstall --git https://github.com/bondiano/sych sych-app
+```
 
 ```sh
 curl -fsSL https://bondiano.github.io/sych/install.sh | sh
 ```
 
-```sh
-brew install bondiano/tap/sych
-```
+Формула в tap обновляется по контрольным суммам каждого опубликованного релиза; `cargo binstall` берёт имя архива из
+`[package.metadata.binstall]` пакета `sych-app` и скачивает тот же архив релиза.
 
 Либо скачайте и проверьте архив релиза вручную:
 

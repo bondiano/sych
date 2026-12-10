@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Renders the Homebrew formula `Formula/sych.rb` of bondiano/homebrew-tap for a published release.
+# Each archive's checksum is read from the `.sha256` asset the release workflow publishes beside it.
+#
+# Usage: scripts/homebrew-formula TAG [OUTPUT]   (TAG such as v0.4.0; OUTPUT defaults to stdout)
+# Exit codes:
+#   0  the formula was written
+#   2  invalid usage, or a checksum asset is missing or malformed
+set -euo pipefail
+
+if (($# < 1 || $# > 2)) || [[ ! "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "usage: scripts/homebrew-formula vX.Y.Z [OUTPUT]" >&2
+    exit 2
+fi
+
+tag="$1"
+version="${tag#v}"
+base="${SYCH_RELEASE_BASE:-https://github.com/bondiano/sych/releases/download}/${tag}"
+
+# The checksum of one target's archive, checked to be a sha256 that names that archive.
+checksum() {
+    local archive="sych-${version}-$1.tar.gz" line
+    if ! line="$(curl -fsSL --proto '=https' --tlsv1.2 "${base}/${archive}.sha256")"; then
+        echo "homebrew-formula: cannot read ${archive}.sha256" >&2
+        exit 2
+    fi
+
+    if [[ ! "$line" =~ ^([0-9a-f]{64})\ \ ${archive//./\\.}$ ]]; then
+        echo "homebrew-formula: ${archive}.sha256 does not hold its checksum" >&2
+        exit 2
+    fi
+
+    printf '%s' "${BASH_REMATCH[1]}"
+}
+
+macos_arm="$(checksum aarch64-apple-darwin)"
+linux_arm="$(checksum aarch64-unknown-linux-gnu)"
+linux_intel="$(checksum x86_64-unknown-linux-gnu)"
+url="https://github.com/bondiano/sych/releases/download/${tag}/sych-${version}"
+
+formula="class Sych < Formula
+  desc \"Deterministic AI code reviewer with verified evidence and coverage\"
+  homepage \"https://bondiano.github.io/sych/\"
+  version \"${version}\"
+  license \"Apache-2.0\"
+
+  on_macos do
+    depends_on arch: :arm64
+
+    url \"${url}-aarch64-apple-darwin.tar.gz\"
+    sha256 \"${macos_arm}\"
+  end
+
+  on_linux do
+    on_arm do
+      url \"${url}-aarch64-unknown-linux-gnu.tar.gz\"
+      sha256 \"${linux_arm}\"
+    end
+    on_intel do
+      url \"${url}-x86_64-unknown-linux-gnu.tar.gz\"
+      sha256 \"${linux_intel}\"
+    end
+  end
+
+  def install
+    bin.install \"sych\"
+  end
+
+  test do
+    assert_equal \"sych #{version}\", shell_output(\"#{bin}/sych --version\").strip
+  end
+end"
+
+if (($# == 2)); then
+    printf '%s\n' "$formula" > "$2"
+else
+    printf '%s\n' "$formula"
+fi

@@ -139,7 +139,8 @@ pub fn emit_report_with_source_repo(
 
     let terminal = matches!(mode, EmitMode::Review { terminal: true });
     let bundle_target = if let Some(dir) = &out.out_dir {
-        Some((dir.clone(), false))
+        // A directory Sych creates is its own output: ignore it, as the default one is.
+        Some((dir.clone(), !dir.exists()))
     } else if matches!(mode, EmitMode::Review { .. })
         && out.format.is_none()
         && out.output.is_none()

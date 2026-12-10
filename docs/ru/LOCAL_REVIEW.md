@@ -64,7 +64,9 @@ sych show --run RUN_ID --repo . --format report-view --output report-view.json
 
 Флаг `--out-dir DIR` (в командах `review` и `show`) записывает полный пакет отчётов сохранённого запуска в
 `DIR/<run id>/`: `report.html`, `fix-brief.md` (`handoff@2` по всем открытым замечаниям), `review.json`, `review.sarif`,
-а при наличии предложенных правок также `fixes.patch`. Совмещение `--out-dir` или `--open` с `--format` или `--output`
+а при наличии предложенных правок также `fixes.patch`. Каталог `DIR`, которого ещё нет, получает `.gitignore` со строкой
+`*`, как и `.sych-output/`, поэтому агенту не нужно править `.gitignore` репозитория; существующий каталог остаётся как
+есть. Совмещение `--out-dir` или `--open` с `--format` или `--output`
 завершается с кодом 2. Флаг `--open` открывает `report.html` системной программой просмотра (`open` в macOS, `xdg-open`
 в Linux, `rundll32` в Windows); без `--open` браузер не запускается.
 

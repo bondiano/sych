@@ -8,6 +8,15 @@ change CLI flags, JSON schemas, or the database schema.
 
 ### Added
 
+- **Plugin and install on the local defaults.** The Claude Code plugin's
+  `/sych:review` runs a bare `sych review` (with `--worktree` on request),
+  estimates before any paid call and writes the report bundle; the new
+  `/sych:fix` follows the run's `fix-brief.md` with consent at each step.
+  `--out-dir` now ignores a directory it creates, as `.sych-output/` does.
+  Publishing a release updates the Homebrew formula in `bondiano/homebrew-tap`,
+  and `cargo binstall --git https://github.com/bondiano/sych sych-app` takes
+  the release archive.
+
 - **Review dates on schema exclusions.** An exclusion in
   `.sych/schema-lint.yaml` may carry `expires_at`. Once it passes, the
   exclusion stops applying, the finding it hid comes back, `sych schema check`
