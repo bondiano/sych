@@ -70,21 +70,7 @@ fn local_review_html_example_stays_in_sync() {
     let root = workspace_root();
     let dir = root.join("docs/examples/local-review");
     let raw = fs::read_to_string(dir.join("review.json")).expect("read review.json");
-    let mut value: serde_json::Value = serde_json::from_str(&raw).expect("parse review.json");
-    if let Some(usage) = value["review_result"]["usage_summary"].as_object_mut() {
-        usage.entry("reasoning_tokens").or_insert_with(|| 0.into());
-        usage
-            .entry("unknown_usage_attempts")
-            .or_insert_with(|| 0.into());
-        usage
-            .entry("routes")
-            .or_insert_with(|| serde_json::json!([]));
-        if let Some(cost) = usage.get_mut("cost").and_then(|c| c.as_object_mut()) {
-            cost.entry("reference_estimate").or_insert_with(|| 0.into());
-        }
-    }
-
-    let report: Report = serde_json::from_value(value).expect("deserialize review.json");
+    let report: Report = serde_json::from_str(&raw).expect("deserialize review.json");
     let empty = TempDir::new().expect("tempdir");
     let redactor = Redactor::new(&[], &[], &[]).expect("redactor");
     let (mut view, _) = report_view::build(&report, empty.path(), &redactor);

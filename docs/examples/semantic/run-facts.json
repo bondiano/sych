@@ -30,6 +30,13 @@
             "status": "READY",
             "symbols": [
                 {
+                    "callees": {
+                        "completeness": "PARTIAL",
+                        "external": [],
+                        "refs": [],
+                        "status": "ANSWERED",
+                        "unresolved": []
+                    },
                     "callers": {
                         "completeness": "PARTIAL",
                         "external": [],
@@ -112,6 +119,13 @@
                         "status": "ANSWERED",
                         "unresolved": []
                     },
+                    "type_definitions": {
+                        "completeness": "PARTIAL",
+                        "external": [],
+                        "refs": [],
+                        "status": "ANSWERED",
+                        "unresolved": []
+                    },
                     "writers": {
                         "completeness": "UNKNOWN",
                         "external": [],
@@ -150,6 +164,13 @@
             "status": "READY",
             "symbols": [
                 {
+                    "callees": {
+                        "completeness": "PARTIAL",
+                        "external": [],
+                        "refs": [],
+                        "status": "ANSWERED",
+                        "unresolved": []
+                    },
                     "callers": {
                         "completeness": "PARTIAL",
                         "external": [],
@@ -229,6 +250,13 @@
                                 "start_line": 4
                             }
                         ],
+                        "status": "ANSWERED",
+                        "unresolved": []
+                    },
+                    "type_definitions": {
+                        "completeness": "PARTIAL",
+                        "external": [],
+                        "refs": [],
                         "status": "ANSWERED",
                         "unresolved": []
                     },
