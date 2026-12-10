@@ -9,7 +9,7 @@ use super::rules::{
     REQUIRED_COLUMN_UNIQUE_INDEX, TABLE_WITHOUT_PRIMARY_KEY, lookup,
 };
 use super::*;
-use crate::SchemaVersion;
+use crate::{SchemaVersion, Timestamp};
 
 pub(super) fn col(name: &str, data_type: DbColumnType, nullable: bool) -> DbColumn {
     DbColumn {
@@ -157,7 +157,7 @@ fn table_without_primary_key_across_all_dialects() {
         let with_pk = table_with_pk("users", vec![col("id", bigint_type(), false)], &["id"]);
         let no_pk = table("events", vec![col("payload", text_type(), false)]);
         let s = snap(dialect, dialect.default_schema(), vec![with_pk, no_pk]);
-        let report = evaluate(&s, None, &DbSchemaConfig::default());
+        let report = evaluate(&s, None, &DbSchemaConfig::default(), Timestamp::UNIX_EPOCH);
         assert_eq!(report.findings.len(), 1, "dialect={dialect}");
         assert_eq!(report.findings[0].rule, TABLE_WITHOUT_PRIMARY_KEY);
         assert_eq!(report.findings[0].object.table.as_deref(), Some("events"));
@@ -234,7 +234,7 @@ fn fk_without_index_handles_order_partial_expression_prefix_and_pk() {
     }
 
     let s = snap(SqlDialect::Postgres, "public", vec![orders]);
-    let report = evaluate(&s, None, &DbSchemaConfig::default());
+    let report = evaluate(&s, None, &DbSchemaConfig::default(), Timestamp::UNIX_EPOCH);
     let fk_names: Vec<&str> = report
         .findings
         .iter()
@@ -276,7 +276,7 @@ fn duplicate_and_prefix_redundant_indexes_respect_uniqueness_predicate_and_inclu
     t.indexes.push(part);
 
     let s = snap(SqlDialect::Postgres, "public", vec![t]);
-    let report = evaluate(&s, None, &DbSchemaConfig::default());
+    let report = evaluate(&s, None, &DbSchemaConfig::default(), Timestamp::UNIX_EPOCH);
     let dups: Vec<&str> = report
         .findings
         .iter()
@@ -305,7 +305,7 @@ fn nullable_boolean_and_narrow_key_rules() {
         &["id"],
     );
     let s = snap(SqlDialect::Postgres, "public", vec![t]);
-    let report = evaluate(&s, None, &DbSchemaConfig::default());
+    let report = evaluate(&s, None, &DbSchemaConfig::default(), Timestamp::UNIX_EPOCH);
     let rules: Vec<(&str, Option<&str>)> = report
         .findings
         .iter()
@@ -326,7 +326,12 @@ fn nullable_boolean_and_narrow_key_rules() {
             &["id"],
         )],
     );
-    let sqlite_report = evaluate(&sqlite_s, None, &DbSchemaConfig::default());
+    let sqlite_report = evaluate(
+        &sqlite_s,
+        None,
+        &DbSchemaConfig::default(),
+        Timestamp::UNIX_EPOCH,
+    );
     assert_eq!(sqlite_report.findings, Vec::new());
     assert!(sqlite_report.skipped_rules.contains(&NARROW_KEY.to_owned()));
 }
@@ -363,7 +368,7 @@ fn plain_tables_is_default_off_and_supports_exclusions() {
 
     // Default off.
     assert_eq!(
-        evaluate(&s, None, &DbSchemaConfig::default()).findings,
+        evaluate(&s, None, &DbSchemaConfig::default(), Timestamp::UNIX_EPOCH).findings,
         Vec::new()
     );
 
@@ -381,7 +386,7 @@ fn plain_tables_is_default_off_and_supports_exclusions() {
             options: opts,
         },
     );
-    let report = evaluate(&s, None, &cfg);
+    let report = evaluate(&s, None, &cfg, Timestamp::UNIX_EPOCH);
     let objs: Vec<String> = report
         .findings
         .iter()
@@ -434,7 +439,7 @@ fn required_column_emits_all_five_sub_rules_and_respects_toggles() {
         },
     );
 
-    let report = evaluate(&s, None, &cfg);
+    let report = evaluate(&s, None, &cfg, Timestamp::UNIX_EPOCH);
     let rules: Vec<&str> = report
         .findings
         .iter()
@@ -461,7 +466,7 @@ fn required_column_emits_all_five_sub_rules_and_respects_toggles() {
             ..DbSchemaRuleConfig::default()
         },
     );
-    let report = evaluate(&s, None, &cfg);
+    let report = evaluate(&s, None, &cfg, Timestamp::UNIX_EPOCH);
     assert!(
         !report
             .findings
@@ -477,11 +482,47 @@ fn required_column_emits_all_five_sub_rules_and_respects_toggles() {
 
     // Disable parent rule disables all children.
     cfg.rules.get_mut(REQUIRED_COLUMN).expect("rule").enabled = Some(false);
-    let report = evaluate(&s, None, &cfg);
+    let report = evaluate(&s, None, &cfg, Timestamp::UNIX_EPOCH);
     assert!(
         !report
             .findings
             .iter()
             .any(|f| f.rule.starts_with("required-column-"))
     );
+}
+
+#[test]
+fn exclusion_review_dates_expire_at_now_and_resurface_the_finding() {
+    let s = snap(
+        SqlDialect::Postgres,
+        "public",
+        vec![table("events", vec![col("payload", text_type(), false)])],
+    );
+    let yaml = |extra: &str| {
+        format!(
+            "exclusions:\n  - rule: table-without-primary-key\n    object: public.events\n    reason: legacy\n{extra}"
+        )
+    };
+    let dated = yaml("    expires_at: 2030-01-01T00:00:00Z\n");
+    let expiry = Timestamp::from_second(1_893_456_000).expect("2030-01-01");
+    let before = Timestamp::from_second(1_800_000_000).expect("ts");
+
+    let open_ended = DbSchemaConfig::parse_yaml("t.yaml", &yaml("")).expect("open-ended");
+    assert_eq!(open_ended.exclusions[0].expires_at, None);
+    assert!(evaluate(&s, None, &open_ended, expiry).passed());
+
+    let future = DbSchemaConfig::parse_yaml("t.yaml", &dated).expect("dated");
+    assert_eq!(future.exclusions[0].expires_at, Some(expiry));
+    assert!(evaluate(&s, None, &future, before).passed());
+
+    let expired = evaluate(&s, None, &future, expiry);
+    assert!(!expired.passed());
+    assert_eq!(expired.findings.len(), 1, "the hidden finding comes back");
+    assert_eq!(expired.unmatched_exclusions, Vec::new());
+    assert_eq!(expired.expired_exclusions, future.exclusions);
+
+    // A baseline never renews an expired exclusion with a fresh undated one.
+    let (_, added) = add_baseline("t.yaml", &dated, expired.findings).expect("baseline");
+    assert_eq!(added, 0);
+    assert!(DbSchemaConfig::parse_yaml("t.yaml", &yaml("    expires_at: soon\n")).is_err());
 }

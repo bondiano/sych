@@ -27,7 +27,7 @@ use sych_core::db_schema::{
     DbColumnType, DbSchemaChange, DbSchemaConfig, DbSchemaRuleConfig, SchemaLintSettings,
     SqlDialect,
 };
-use sych_core::{BackendStatus, CiFormat, SourceSide};
+use sych_core::{BackendStatus, CiFormat, SourceSide, Timestamp};
 
 #[test]
 fn dsn_redaction_and_dialect_detection() {
@@ -133,7 +133,7 @@ async fn live_sqlite_introspection_is_read_only_and_detects_all_structural_rules
             ..DbSchemaRuleConfig::default()
         },
     );
-    let report = evaluate(&snapshot, None, &cfg);
+    let report = evaluate(&snapshot, None, &cfg, Timestamp::UNIX_EPOCH);
     let rules: Vec<&str> = report.findings.iter().map(|f| f.rule.as_str()).collect();
     assert!(rules.contains(&TABLE_WITHOUT_PRIMARY_KEY), "{rules:?}");
     assert!(rules.contains(&FK_WITHOUT_INDEX), "{rules:?}");
@@ -203,7 +203,12 @@ DO $$ BEGIN RAISE NOTICE 'dynamic migration'; END $$;
         &users.column("role").expect("role").data_type,
         DbColumnType::Enum { values, .. } if values == &["admin", "member"]
     ));
-    let report = evaluate(&snap, None, &DbSchemaConfig::default());
+    let report = evaluate(
+        &snap,
+        None,
+        &DbSchemaConfig::default(),
+        Timestamp::UNIX_EPOCH,
+    );
     assert_eq!(report.findings, Vec::new(), "{report:?}");
 
     // MySQL with inline KEY, TINYINT(1), ENUM and prefix index.
@@ -361,6 +366,7 @@ async fn review_collector_diffs_base_and_head_and_anchors_findings_to_head() {
             live_label: None,
             timeout: ReviewCollectOptions::default_timeout(),
             explicit_manifest: None,
+            now: Timestamp::UNIX_EPOCH,
         },
     )
     .await;

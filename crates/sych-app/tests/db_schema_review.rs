@@ -81,7 +81,7 @@ fn review_args<'a>(repo: &'a Path, extra: &[&'a str]) -> Vec<&'a str> {
     args
 }
 
-fn setup_review_repo(trusted_config: &str, rules_yaml: Option<&str>) -> TempDir {
+fn setup_review_repo(trusted_config: &str, policy_files: &[(&str, &str)]) -> TempDir {
     let dir = TempDir::new().expect("tempdir");
     let d = dir.path();
     git(d, &["init", "-q", "-b", "main"]);
@@ -89,8 +89,8 @@ fn setup_review_repo(trusted_config: &str, rules_yaml: Option<&str>) -> TempDir 
     fs::create_dir_all(d.join("migrations")).expect("mkdir migrations");
     fs::create_dir_all(d.join("prisma")).expect("mkdir prisma");
     fs::write(d.join(".sych/config.yaml"), trusted_config).expect("write config");
-    if let Some(rules) = rules_yaml {
-        fs::write(d.join(".sych/rules.yaml"), rules).expect("write rules");
+    for (path, text) in policy_files {
+        fs::write(d.join(path), text).expect("write policy file");
     }
 
     fs::write(
@@ -131,7 +131,7 @@ fn setup_review_repo(trusted_config: &str, rules_yaml: Option<&str>) -> TempDir 
 fn review_disabled_by_default_and_enforced_from_trusted_target() {
     let store_dir = init_store();
 
-    let off_repo = setup_review_repo("schema_version: 1\n", None);
+    let off_repo = setup_review_repo("schema_version: 1\n", &[]);
     let off_out = sych(
         store_dir.path(),
         &review_args(off_repo.path(), &["--format", "json"]),
@@ -149,7 +149,7 @@ fn review_disabled_by_default_and_enforced_from_trusted_target() {
 
     let on_repo = setup_review_repo(
         "schema_version: 1\nreview:\n  block_on:\n    - DB-FK-WITHOUT-INDEX\nschema_lint:\n  enabled: true\n  dialect: postgres\n",
-        None,
+        &[],
     );
     let on_out = sych(
         store_dir.path(),
@@ -218,7 +218,7 @@ rules:
 "#;
     let waived_repo = setup_review_repo(
         "schema_version: 1\nreview:\n  block_on:\n    - DB-FK-WITHOUT-INDEX\nschema_lint:\n  enabled: true\n  dialect: postgres\n",
-        Some(waived_rules),
+        &[(".sych/rules.yaml", waived_rules)],
     );
     let waived_out = sych(
         store_dir.path(),
@@ -251,10 +251,48 @@ rules:
     assert!(waived_fk["rule_id"].is_null());
 }
 
+#[test]
+fn review_reports_expired_schema_exclusion_from_trusted_target() {
+    let store_dir = init_store();
+    let repo = setup_review_repo(
+        "schema_version: 1\nschema_lint:\n  enabled: true\n  dialect: postgres\n",
+        &[(
+            ".sych/schema-lint.yaml",
+            "exclusions:\n  - rule: fk-without-index\n    object: public.orders\n    reason: index ships next sprint\n    expires_at: 2020-01-01T00:00:00Z\n",
+        )],
+    );
+    let out = sych(
+        store_dir.path(),
+        &review_args(repo.path(), &["--format", "json"]),
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).expect("json");
+    let expired: Vec<&Value> = report["review_result"]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|f| f["rule_id"] == "DB-EXPIRED-EXCLUSION")
+        .collect();
+    assert_eq!(expired.len(), 1, "{report}");
+    assert!(
+        expired[0]["explanation"]
+            .as_str()
+            .is_some_and(|e| e.contains("expired at 2020-01-01T00:00:00Z"))
+    );
+    assert_eq!(
+        report["db_schema_facts"][0]["expired_exclusions"][0]["object"],
+        "public.orders"
+    );
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn review_local_live_dsn_and_ci_snapshot() {
     let store_dir = init_store();
-    let repo = setup_review_repo("schema_version: 1\n", None);
+    let repo = setup_review_repo("schema_version: 1\n", &[]);
     let dsn = create_sqlite_db(
         &store_dir.path().join("live.db"),
         &["CREATE TABLE orphan_logs (msg TEXT);"],

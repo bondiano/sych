@@ -14,6 +14,7 @@ use sych_core::db_schema::{
 };
 use sych_core::{
     BackendStatus, CiBindingKind, CiFacts, CodeRef, Producer, RepoPath, SchemaVersion, SourceSide,
+    Timestamp,
 };
 
 use super::extract::{SourceTree, extract_models};
@@ -37,6 +38,8 @@ pub struct ReviewCollectOptions<'a> {
     pub timeout: Duration,
     /// Optional explicit model manifest (local CLI `--db-model-manifest`).
     pub explicit_manifest: Option<&'a DbModelManifest>,
+    /// Review time: exclusions whose `expires_at` is at or before it no longer apply.
+    pub now: Timestamp,
 }
 
 impl ReviewCollectOptions<'_> {
@@ -79,7 +82,7 @@ pub async fn collect_review_facts(
                 false,
                 head_manifest.as_ref(),
                 None,
-                options.config,
+                options,
             ),
             Err(err) => failed_facts(
                 snapshot,
@@ -115,7 +118,7 @@ pub async fn collect_review_facts(
             authenticated,
             head_manifest.as_ref(),
             None,
-            options.config,
+            options,
         );
         return vec![facts];
     }
@@ -167,7 +170,13 @@ fn collect_static_sql(
             .find(|bt| bt.label == target.label && bt.dialect == target.dialect)
             .map(|bt| {
                 let base_snap = parse_sql_files(bt.dialect, &bt.files);
-                rules::evaluate(&base_snap, base_manifest.as_ref(), options.config).findings
+                rules::evaluate(
+                    &base_snap,
+                    base_manifest.as_ref(),
+                    options.config,
+                    options.now,
+                )
+                .findings
             });
         out.push(evaluate_target(
             snapshot,
@@ -176,7 +185,7 @@ fn collect_static_sql(
             false,
             head_manifest,
             base_findings.as_deref(),
-            options.config,
+            options,
         ));
     }
     out
@@ -232,9 +241,9 @@ fn evaluate_target(
     ci_authenticated: bool,
     head_manifest: Option<&DbModelManifest>,
     base_findings: Option<&[DbSchemaFinding]>,
-    config: &DbSchemaConfig,
+    options: &ReviewCollectOptions<'_>,
 ) -> DbSchemaFacts {
-    let report = rules::evaluate(head_snap, head_manifest, config);
+    let report = rules::evaluate(head_snap, head_manifest, options.config, options.now);
     let anchored: Vec<(DbSchemaFinding, Option<CodeRef>)> = report
         .findings
         .into_iter()
@@ -266,6 +275,7 @@ fn evaluate_target(
         findings,
         fixed,
         unmatched_exclusions: report.unmatched_exclusions,
+        expired_exclusions: report.expired_exclusions,
         warnings: report.warnings,
         skipped_rules: report.skipped_rules,
         limitations: report.limitations,
@@ -297,6 +307,7 @@ fn failed_facts(
         findings: Vec::new(),
         fixed: Vec::new(),
         unmatched_exclusions: Vec::new(),
+        expired_exclusions: Vec::new(),
         warnings: Vec::new(),
         skipped_rules: Vec::new(),
         limitations: vec![error],

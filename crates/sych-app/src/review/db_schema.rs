@@ -25,7 +25,7 @@ pub(super) fn collect_evidence(
     ci: &[CiFacts],
     now: Timestamp,
 ) -> anyhow::Result<(Vec<DbSchemaFacts>, Vec<Evidence>, Vec<Evidence>)> {
-    let facts = collect(args, snap, effective, ci)?;
+    let facts = collect(args, snap, effective, ci, now)?;
     let mut derived = Vec::new();
     let mut external = Vec::new();
     for fact in &facts {
@@ -47,6 +47,7 @@ fn collect(
     snap: &LocalSnapshot,
     effective: &EffectiveConfig,
     ci: &[CiFacts],
+    now: Timestamp,
 ) -> anyhow::Result<Vec<DbSchemaFacts>> {
     let settings = &effective.repository.config.schema_lint;
     let enabled = match args.schema_lint {
@@ -83,6 +84,7 @@ fn collect(
         live_label: live_label.as_deref(),
         timeout,
         explicit_manifest: explicit_manifest.as_ref(),
+        now,
     };
     storage::block_on(collect_review_facts(snap, &opts))
 }
@@ -186,6 +188,7 @@ fn failed_schema_connection(
         findings: Vec::new(),
         fixed: Vec::new(),
         unmatched_exclusions: Vec::new(),
+        expired_exclusions: Vec::new(),
         warnings: Vec::new(),
         skipped_rules: Vec::new(),
         limitations: vec![message],

@@ -186,6 +186,71 @@ async fn cli_baseline_preserves_comments_is_idempotent_and_detects_stale() {
     );
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn cli_check_fails_on_expired_exclusion_and_keeps_future_ones() {
+    let dir = TempDir::new().expect("tempdir");
+    let dsn = create_sqlite_db(
+        &dir.path().join("app.db"),
+        &["CREATE TABLE logs (msg TEXT);"],
+    )
+    .await;
+    let cfg_path = dir.path().join("schema-lint.yaml");
+    let cfg = cfg_path.to_str().expect("utf8");
+    let baseline = sych(
+        dir.path(),
+        &["schema", "baseline", "--dsn", &dsn, "--config", cfg],
+    );
+    assert!(baseline.status.success());
+    let listed = fs::read_to_string(&cfg_path).expect("read cfg");
+    let check = |format: &str| {
+        sych(
+            dir.path(),
+            &[
+                "schema", "check", "--dsn", &dsn, "--config", cfg, "--format", format,
+            ],
+        )
+    };
+
+    fs::write(
+        &cfg_path,
+        format!("{listed}    expires_at: 2999-01-01T00:00:00Z\n"),
+    )
+    .expect("w");
+    assert!(
+        check("text").status.success(),
+        "a future review date still applies"
+    );
+
+    fs::write(
+        &cfg_path,
+        format!("{listed}    expires_at: 2020-01-01T00:00:00Z\n"),
+    )
+    .expect("w");
+    let json_out = check("json");
+    assert_eq!(json_out.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&json_out.stdout).expect("report json");
+    assert_eq!(
+        report["expired_exclusions"][0]["expires_at"],
+        "2020-01-01T00:00:00Z"
+    );
+    assert_ne!(report["findings"].as_array().expect("findings").len(), 0);
+    let text_out = check("text");
+    assert_eq!(text_out.status.code(), Some(1));
+    let text = String::from_utf8_lossy(&text_out.stdout);
+    assert!(
+        text.contains("[expired-exclusion] table-without-primary-key on"),
+        "{text}"
+    );
+    let sarif: Value = serde_json::from_slice(&check("sarif").stdout).expect("sarif");
+    assert!(
+        sarif["runs"][0]["results"]
+            .as_array()
+            .expect("results")
+            .iter()
+            .any(|r| r["ruleId"] == "DB-EXPIRED-EXCLUSION")
+    );
+}
+
 #[test]
 fn cli_extract_builtin_prisma_and_external_adapter() {
     let dir = TempDir::new().expect("tempdir");

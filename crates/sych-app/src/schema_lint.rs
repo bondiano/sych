@@ -7,7 +7,10 @@ use std::fmt::Write as _;
 use serde_json::{Value, json};
 use sych_core::Severity;
 use sych_core::db_schema::rules::{ALL_RULES, RuleSpec, lookup, review_rule_id};
-use sych_core::db_schema::{DbSchemaReport, DbSchemaRuleInfo, STALE_EXCLUSION_RULE};
+use sych_core::db_schema::{
+    DbSchemaExclusion, DbSchemaReport, DbSchemaRuleInfo, EXPIRED_EXCLUSION_RULE,
+    STALE_EXCLUSION_RULE,
+};
 
 use crate::render::md;
 
@@ -37,6 +40,20 @@ pub fn render_text(report: &DbSchemaReport) -> String {
         );
     }
 
+    for expired in &report.expired_exclusions {
+        let _ = writeln!(
+            out,
+            "[expired-exclusion] {} on {}",
+            expired.rule, expired.object
+        );
+        let _ = writeln!(
+            out,
+            "  review date {} passed; the exclusion no longer applies (reason: {})",
+            expires_at(expired),
+            expired.reason
+        );
+    }
+
     for warn in &report.warnings {
         let _ = writeln!(out, "warning: {warn}");
     }
@@ -57,14 +74,19 @@ pub fn render_text(report: &DbSchemaReport) -> String {
     } else {
         let _ = writeln!(
             out,
-            "FAILED ({}): {} finding(s), {} stale exclusion(s)",
+            "FAILED ({}): {} finding(s), {} stale exclusion(s), {} expired exclusion(s)",
             report.dialect,
             report.findings.len(),
-            report.unmatched_exclusions.len()
+            report.unmatched_exclusions.len(),
+            report.expired_exclusions.len()
         );
     }
 
     out
+}
+
+fn expires_at(ex: &DbSchemaExclusion) -> String {
+    ex.expires_at.map(|t| t.to_string()).unwrap_or_default()
 }
 
 /// Renders a standalone [`DbSchemaReport`] as GitHub-flavoured Markdown with escaped untrusted text.
@@ -75,9 +97,10 @@ pub fn render_markdown(report: &DbSchemaReport) -> String {
     } else {
         let _ = writeln!(
             out,
-            "Status: **FAIL** ({} finding(s), {} stale exclusion(s))",
+            "Status: **FAIL** ({} finding(s), {} stale exclusion(s), {} expired exclusion(s))",
             report.findings.len(),
-            report.unmatched_exclusions.len()
+            report.unmatched_exclusions.len(),
+            report.expired_exclusions.len()
         );
     }
 
@@ -109,6 +132,20 @@ pub fn render_markdown(report: &DbSchemaReport) -> String {
                 md(&stale.rule),
                 md(&stale.object),
                 md(&stale.reason)
+            );
+        }
+    }
+
+    if !report.expired_exclusions.is_empty() {
+        out.push_str("\n## Expired exclusions\n\n");
+        for expired in &report.expired_exclusions {
+            let _ = writeln!(
+                out,
+                "- `{}` on `{}` expired at {} (reason: {})",
+                md(&expired.rule),
+                md(&expired.object),
+                expires_at(expired),
+                md(&expired.reason)
             );
         }
     }
@@ -179,20 +216,32 @@ pub fn render_sarif(report: &DbSchemaReport) -> Value {
         }));
     }
 
-    for stale in &report.unmatched_exclusions {
+    let stale = report.unmatched_exclusions.iter().map(|ex| {
+        let text = format!(
+            "Configured exclusion for rule `{}` on `{}` matched no finding (reason: {}).",
+            ex.rule, ex.object, ex.reason
+        );
+        (STALE_EXCLUSION_RULE, ex, text)
+    });
+    let expired = report.expired_exclusions.iter().map(|ex| {
+        let text = format!(
+            "Configured exclusion for rule `{}` on `{}` expired at {} and no longer applies (reason: {}).",
+            ex.rule,
+            ex.object,
+            expires_at(ex),
+            ex.reason
+        );
+        (EXPIRED_EXCLUSION_RULE, ex, text)
+    });
+    for (rule_id, ex, text) in stale.chain(expired) {
         results.push(json!({
-            "ruleId": STALE_EXCLUSION_RULE,
+            "ruleId": rule_id,
             "level": "warning",
-            "message": {
-                "text": format!(
-                    "Configured exclusion for rule `{}` on `{}` matched no finding (reason: {}).",
-                    stale.rule, stale.object, stale.reason
-                )
-            },
+            "message": { "text": text },
             "locations": [{
                 "logicalLocations": [{
-                    "name": stale.object,
-                    "fullyQualifiedName": stale.object,
+                    "name": ex.object,
+                    "fullyQualifiedName": ex.object,
                     "kind": "exclusion",
                 }]
             }]
@@ -243,6 +292,15 @@ fn sarif_rules_and_notifications(
             "id": STALE_EXCLUSION_RULE,
             "name": "stale-exclusion",
             "shortDescription": { "text": "Configured schema exclusion matched no finding" },
+            "defaultConfiguration": { "level": "warning" },
+        }));
+    }
+
+    if !report.expired_exclusions.is_empty() {
+        rules_meta.push(json!({
+            "id": EXPIRED_EXCLUSION_RULE,
+            "name": "expired-exclusion",
+            "shortDescription": { "text": "Configured schema exclusion is past its review date" },
             "defaultConfiguration": { "level": "warning" },
         }));
     }

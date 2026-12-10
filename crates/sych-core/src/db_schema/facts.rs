@@ -140,6 +140,9 @@ pub struct DbSchemaFacts {
     pub fixed: Vec<FixedDbSchemaFinding>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unmatched_exclusions: Vec<DbSchemaExclusion>,
+    /// Exclusions past their `expires_at`: they no longer hide findings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expired_exclusions: Vec<DbSchemaExclusion>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

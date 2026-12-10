@@ -178,7 +178,12 @@ fn model_rules_manifest() -> DbModelManifest {
 fn model_rules_cover_required_unique_relations_tenant_fk_m2m_max_length_and_enum() {
     let s = model_rules_snapshot();
     let manifest = model_rules_manifest();
-    let report = evaluate(&s, Some(&manifest), &DbSchemaConfig::default());
+    let report = evaluate(
+        &s,
+        Some(&manifest),
+        &DbSchemaConfig::default(),
+        Timestamp::UNIX_EPOCH,
+    );
     let rule_objs: Vec<(&str, String)> = report
         .findings
         .iter()
@@ -260,7 +265,12 @@ fn sqlite_max_length_requires_check_constraint_not_varchar() {
         }],
         limitations: Vec::new(),
     };
-    let report = evaluate(&s, Some(&manifest), &DbSchemaConfig::default());
+    let report = evaluate(
+        &s,
+        Some(&manifest),
+        &DbSchemaConfig::default(),
+        Timestamp::UNIX_EPOCH,
+    );
     let cols: Vec<&str> = report
         .findings
         .iter()
@@ -298,7 +308,7 @@ fn config_validation_exclusions_and_idempotent_baseline() {
 
     let t = table("events", vec![col("payload", text_type(), false)]);
     let s = snap(SqlDialect::Postgres, "public", vec![t]);
-    let report = evaluate(&s, None, &DbSchemaConfig::default());
+    let report = evaluate(&s, None, &DbSchemaConfig::default(), Timestamp::UNIX_EPOCH);
     assert_eq!(report.findings.len(), 1);
 
     let header = "# Keep my comment\nrules:\n  nullable-boolean:\n    enabled: true\n";
@@ -314,12 +324,12 @@ fn config_validation_exclusions_and_idempotent_baseline() {
     assert_eq!(again, updated);
 
     let cfg = DbSchemaConfig::parse_yaml("baseline.yaml", &updated).expect("valid baseline");
-    let clean = evaluate(&s, None, &cfg);
+    let clean = evaluate(&s, None, &cfg, Timestamp::UNIX_EPOCH);
     assert!(clean.passed(), "{clean:?}");
 
     let fixed_t = table_with_pk("events", vec![col("id", bigint_type(), false)], &["id"]);
     let fixed_snap = snap(SqlDialect::Postgres, "public", vec![fixed_t]);
-    let stale = evaluate(&fixed_snap, None, &cfg);
+    let stale = evaluate(&fixed_snap, None, &cfg, Timestamp::UNIX_EPOCH);
     assert!(!stale.passed());
     assert_eq!(stale.unmatched_exclusions.len(), 1);
 }
@@ -377,7 +387,9 @@ fn sample_facts() -> DbSchemaFacts {
             rule: TABLE_WITHOUT_PRIMARY_KEY.into(),
             object: "public.gone".into(),
             reason: "legacy".into(),
+            expires_at: None,
         }],
+        expired_exclusions: Vec::new(),
         warnings: vec!["model table `ghost` has no matching table in database".into()],
         skipped_rules: Vec::new(),
         limitations: vec!["skipped procedural statement".into()],
@@ -451,6 +463,44 @@ fn diff_findings_and_review_findings_cover_waivers_localization_and_gaps() {
     let g = gaps(slice::from_ref(&facts));
     assert!(g.iter().any(|s| s.contains("DB_SCHEMA_PARTIAL")));
     assert!(g.iter().any(|s| s.contains("DB_SCHEMA_UNMAPPED_MODEL")));
+}
+
+#[test]
+fn expired_exclusion_becomes_a_deterministic_review_finding() {
+    let mut facts = sample_facts();
+    facts.unmatched_exclusions.clear();
+    facts.expired_exclusions = vec![DbSchemaExclusion {
+        rule: FK_WITHOUT_INDEX.into(),
+        object: "public.orders.foreign_key:fk_orders_user".into(),
+        reason: "index ships next sprint".into(),
+        expires_at: Some(Timestamp::from_second(1_600_000_000).expect("ts")),
+    }];
+    let now = Timestamp::from_second(1_700_000_000).expect("ts");
+    let cfg = DbSchemaConfig::default();
+    let run = || {
+        findings(
+            slice::from_ref(&facts),
+            &[],
+            &[],
+            &cfg,
+            ReviewLanguage::En,
+            now,
+        )
+    };
+    let out = run();
+    let expired: Vec<_> = out
+        .iter()
+        .filter(|f| f.rule_id.as_deref() == Some(EXPIRED_EXCLUSION_RULE))
+        .collect();
+    assert_eq!(expired.len(), 1, "{out:?}");
+    assert_eq!(expired[0].severity, Severity::Medium);
+    assert!(
+        expired[0]
+            .title
+            .contains("fk-without-index on public.orders")
+    );
+    assert!(expired[0].explanation.contains("2020-09-13T12:26:40Z"));
+    assert_eq!(out, run());
 }
 
 #[test]

@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::model::{DbSchemaFinding, DbSchemaObject};
 use super::rules;
+use crate::Timestamp;
 use crate::config::{ConfigError, Problems, RuleSeverity, parse_yaml};
 
 /// Default standalone configuration file path in a repository.
@@ -146,6 +147,11 @@ pub struct DbSchemaExclusion {
     pub rule: String,
     pub object: String,
     pub reason: String,
+    /// Optional review date: from this instant the exclusion no longer applies and is
+    /// reported as expired until it is removed or given a new date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<crate::primitives::TimestampSchema>")]
+    pub expires_at: Option<Timestamp>,
 }
 
 /// Standalone schema linter configuration (`.sych/schema-lint.yaml` or `--config`).
@@ -251,24 +257,33 @@ impl DbSchemaConfig {
         self.rules.get(rule_id).and_then(|rc| rc.severity)
     }
 
-    /// Filters excluded findings and returns `(kept, unmatched_exclusions)`.
+    /// Filters excluded findings and returns `(kept, unmatched, expired)` exclusions.
     ///
-    /// Exclusions of disabled rules are never reported as unmatched because
-    /// their rule did not run.
+    /// An exclusion whose `expires_at` is at or before `now` no longer applies: the
+    /// finding it hid is kept and the exclusion is returned as expired. Exclusions of
+    /// disabled rules are never reported as unmatched because their rule did not run.
     pub fn apply(
         &self,
         findings: Vec<DbSchemaFinding>,
-    ) -> (Vec<DbSchemaFinding>, Vec<DbSchemaExclusion>) {
-        let parsed: Vec<Option<DbSchemaObject>> = self
+        now: Timestamp,
+    ) -> (
+        Vec<DbSchemaFinding>,
+        Vec<DbSchemaExclusion>,
+        Vec<DbSchemaExclusion>,
+    ) {
+        let (active, expired): (Vec<&DbSchemaExclusion>, Vec<&DbSchemaExclusion>) = self
             .exclusions
+            .iter()
+            .partition(|e| e.expires_at.is_none_or(|at| at > now));
+        let parsed: Vec<Option<DbSchemaObject>> = active
             .iter()
             .map(|e| parse_object(&e.object).ok())
             .collect();
-        let mut used = vec![false; self.exclusions.len()];
+        let mut used = vec![false; active.len()];
         let mut kept = Vec::new();
         for finding in findings {
             let mut excluded = false;
-            for (i, ex) in self.exclusions.iter().enumerate() {
+            for (i, ex) in active.iter().enumerate() {
                 if ex.rule == finding.rule && parsed[i].as_ref() == Some(&finding.object) {
                     used[i] = true;
                     excluded = true;
@@ -279,14 +294,13 @@ impl DbSchemaConfig {
             }
         }
 
-        let mut unmatched = Vec::new();
-        for (i, ex) in self.exclusions.iter().enumerate() {
-            if !used[i] && self.is_enabled(&ex.rule) {
-                unmatched.push(ex.clone());
-            }
-        }
-
-        (kept, unmatched)
+        let unmatched = active
+            .iter()
+            .zip(used)
+            .filter(|(ex, used)| !used && self.is_enabled(&ex.rule))
+            .map(|(ex, _)| (*ex).clone())
+            .collect();
+        (kept, unmatched, expired.into_iter().cloned().collect())
     }
 
     /// Merges `overlay` onto `self`: rules and exclusions combine, overlay keys win.

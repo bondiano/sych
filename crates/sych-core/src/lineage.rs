@@ -6,8 +6,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::architecture::Check;
-use crate::db_schema::STALE_EXCLUSION_RULE;
 use crate::db_schema::rules::lookup;
+use crate::db_schema::{EXPIRED_EXCLUSION_RULE, STALE_EXCLUSION_RULE};
 use crate::scan::{HIDDEN_TEXT, SECRET, SUPPLY_CHAIN};
 use crate::{
     Applicability, BackendStatus, ChangeStatus, Coverage, DiffManifest, FindingCategory,
@@ -65,7 +65,7 @@ fn is_builtin_arch(rule: &str) -> bool {
 }
 
 fn is_builtin_db(rule: &str) -> bool {
-    rule == STALE_EXCLUSION_RULE || lookup(rule).is_some()
+    matches!(rule, STALE_EXCLUSION_RULE | EXPIRED_EXCLUSION_RULE) || lookup(rule).is_some()
 }
 
 fn one(p: &Prior, result: &ReviewResult, manifest: &DiffManifest, facts: &RunFacts) -> Decision {

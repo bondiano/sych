@@ -195,10 +195,10 @@ the deployed reviewer knows it: an older one refuses the unknown key.
 (`enabled: false` by default). Rules, options, exclusions and model extraction settings may live inline under
 `schema_lint` or in a separate file referenced by `policy.schema_lint_file` (typically `.sych/schema-lint.yaml`), read
 strictly from the target tip so a PR cannot weaken rules or hide violations. Open findings emit `DB-*` rule ids (and
-`DB-STALE-EXCLUSION`) that integrate with `review.block_on` and waivers. Optional read-only live database connections on
-the server are defined only in trusted `sych.yaml` under `schema_lint.connections.<name>` with `dsn_env`,
-`timeout_seconds` and a `repositories` allowlist (`[]` denies all repositories on a server). Full reference:
-[DB_SCHEMA.md](DB_SCHEMA.md).
+`DB-STALE-EXCLUSION`, `DB-EXPIRED-EXCLUSION`) that integrate with `review.block_on` and waivers. Optional read-only
+live database connections on the server are defined only in trusted `sych.yaml` under `schema_lint.connections.<name>`
+with `dsn_env`, `timeout_seconds` and a `repositories` allowlist (`[]` denies all repositories on a server). Full
+reference: [DB_SCHEMA.md](DB_SCHEMA.md).
 
 ## Policy from head is not applied
 

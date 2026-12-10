@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 
 use super::config::{DbSchemaConfig, DbSchemaExclusion};
 use super::model::DbSchemaFinding;
+use crate::Timestamp;
 use crate::config::ConfigError;
 
 /// Reason recorded on every exclusion created by `sych schema baseline`.
@@ -23,7 +24,8 @@ pub fn add_baseline(
     findings: Vec<DbSchemaFinding>,
 ) -> Result<(String, usize), Vec<ConfigError>> {
     let cfg = DbSchemaConfig::parse_yaml(origin, existing_yaml)?;
-    let (kept, _) = cfg.apply(findings);
+    // Expired exclusions still count as listed: a baseline never silently renews a review date.
+    let (kept, _, _) = cfg.apply(findings, Timestamp::MIN);
     let mut seen = BTreeSet::new();
     let mut added = Vec::new();
     for finding in kept {
@@ -31,6 +33,7 @@ pub fn add_baseline(
             rule: finding.rule,
             object: finding.object.format_exclusion(),
             reason: BASELINE_REASON.to_owned(),
+            expires_at: None,
         };
         if seen.insert(exclusion.clone()) {
             added.push(exclusion);
