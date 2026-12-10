@@ -12,7 +12,7 @@ use crate::{EvidenceKind, RepoPath, SchemaVersion, Severity, Timestamp};
 
 pub const CONTRACTS_DIR: &str = ".sych/contracts/";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RuleKind {
     Invariant,

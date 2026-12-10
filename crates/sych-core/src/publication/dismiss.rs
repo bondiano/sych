@@ -146,7 +146,7 @@ fn similar_topic(dismissed_title: &str, title: &str, explanation: &str, near_lin
     }
 }
 
-fn count_shared(a: &BTreeSet<String>, b: &BTreeSet<String>) -> usize {
+pub(crate) fn count_shared(a: &BTreeSet<String>, b: &BTreeSet<String>) -> usize {
     a.iter()
         .filter(|ta| b.iter().any(|tb| tokens_match(ta, tb)))
         .count()
@@ -162,7 +162,7 @@ fn tokens_match(a: &str, b: &str) -> bool {
     a_chars.len() >= 5 && b_chars.len() >= 5 && a_chars[..5] == b_chars[..5]
 }
 
-fn informative_tokens(text: &str) -> BTreeSet<String> {
+pub(crate) fn informative_tokens(text: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for raw in text.split(|c: char| !c.is_alphanumeric() && c != '_') {
         if raw.is_empty() {

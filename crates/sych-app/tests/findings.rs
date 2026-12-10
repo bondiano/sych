@@ -4,12 +4,17 @@
 
 use sych_app::server::findings::Refused;
 use sych_core::Timestamp;
+use sych_core::analysis::{HistoryRole, PriorRevisionContext, with_prior_revision};
 use sych_core::config::RuleException;
+use sych_core::model::{DataBlock, Prompt};
+use sych_core::publication::dismiss;
+use sych_core::{Lifecycle, Redactor, canonical_sha256};
 
 mod fake_github;
 mod world;
 
 use fake_github::lock;
+use world::database::inspect;
 use world::{commit_result, world};
 
 #[tokio::test(flavor = "current_thread")]
@@ -266,4 +271,119 @@ async fn reworded_shifted_dismissed_finding_stays_hidden_and_is_not_duplicated()
         })
         .count();
     assert_eq!(notes, 1);
+}
+
+/// A merged change's false-positive dismissal reaches the review of another change of the
+/// repository as low-trust prompt data on the same file, and only there; it never dismisses or
+/// unblocks that change's own finding. `WONT_FIX` does not cross changes, an open change's
+/// dismissal does not either, and after 30 days it is forgotten.
+#[tokio::test(flavor = "current_thread")]
+async fn a_merged_changes_false_positive_is_remembered_by_the_next_change_but_never_suppresses() {
+    let w = world(None).await;
+    commit_result(&w, 2).await;
+    w.engine.lineage_once().await.expect("lineage");
+    let rows = w.app.storage.findings_of(1).await.expect("findings");
+    lock(&w.fake)
+        .permissions
+        .insert("dev".into(), "write".into());
+    for (row, judgement, why) in [
+        (&rows[0], "FALSE_POSITIVE", "the guard is in the caller"),
+        (&rows[1], "WONT_FIX", "later"),
+    ] {
+        (w.engine)
+            .feedback(1, row.id, "dev", judgement, "finding", why)
+            .await
+            .expect("feedback");
+    }
+    // Another pull request of the same repository.
+    let pool = inspect(w.dir.config()).await;
+    sqlx::query(
+        "INSERT INTO changes (tenant_id, access_scope, change_key, desired_generation,
+             repository_id, external_number, scm_state)
+         SELECT tenant_id, access_scope, 'next', 1, repository_id, 8, 'OPEN'
+         FROM changes WHERE id = 1",
+    )
+    .execute(&pool)
+    .await
+    .expect("change 2");
+    let tenant = w
+        .app
+        .storage
+        .change(1)
+        .await
+        .expect("change")
+        .partition
+        .tenant_id;
+    let open = w.engine.prior_revision(&tenant, 2).await.expect("prior");
+    assert_eq!(
+        open,
+        PriorRevisionContext::default(),
+        "change 1 is still open"
+    );
+
+    sqlx::query("UPDATE changes SET scm_state = 'MERGED' WHERE id = 1")
+        .execute(&pool)
+        .await
+        .expect("merge");
+    let prior = w.engine.prior_revision(&tenant, 2).await.expect("prior");
+    assert!(prior.dismissed_findings.is_empty() && prior.prior_findings.is_empty());
+    assert_eq!(prior.repository_dismissals.len(), 1, "{prior:?}");
+    let remembered = &prior.repository_dismissals[0];
+    assert_eq!(
+        (remembered.title.as_str(), remembered.path.as_deref()),
+        ("Defect 0", Some("src/b.rs"))
+    );
+
+    // The reviewer and the verifier of a unit on that file see the rationale; another unit's
+    // prompt is the same as without it.
+    let prompt = Prompt {
+        template: "t@1".into(),
+        role: "r".into(),
+        output_contract: "c".into(),
+        rules: Vec::new(),
+        task: "task".into(),
+        data: vec![DataBlock {
+            label: "ref-1".into(),
+            content: "code".into(),
+        }],
+    };
+    for role in [HistoryRole::Reviewer, HistoryRole::Verifier] {
+        let seen = with_prior_revision(prompt.clone(), &prior, &["src/b.rs"], &[], role);
+        assert!(
+            seen.data[1]
+                .content
+                .contains("Defect 0 | rationale: the guard is in the caller"),
+            "{seen:?}"
+        );
+    }
+    let hash = |p: &Prompt| canonical_sha256(&p.messages(Redactor::builtin())).expect("hash");
+    let other = with_prior_revision(
+        prompt.clone(),
+        &prior,
+        &["src/c.rs"],
+        &[],
+        HistoryRole::Reviewer,
+    );
+    assert_eq!(hash(&other), hash(&prompt));
+
+    // Publication reads only the change's own dismissals: change 1's would hide its finding,
+    // change 2's (none) leave the same finding open and blocking.
+    let mut result = w.result(0).await;
+    result.blocked_by = result.findings.iter().map(|f| f.id).collect();
+    let mut own = result.clone();
+    dismiss(
+        &mut own,
+        &w.app.storage.dismissed_findings(1).await.expect("own"),
+    );
+    assert_eq!(own.findings[0].lifecycle, Lifecycle::Dismissed);
+    let mut next = result.clone();
+    dismiss(
+        &mut next,
+        &w.app.storage.dismissed_findings(2).await.expect("next"),
+    );
+    assert_eq!(next, result);
+
+    world::advance(31 * 86_400);
+    let later = w.engine.prior_revision(&tenant, 2).await.expect("prior");
+    assert_eq!(later.repository_dismissals, []);
 }

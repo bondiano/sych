@@ -57,7 +57,7 @@ impl Tally {
 }
 
 /// `dir/**` of a path in a directory, unless the directory itself reads as a glob.
-fn directory_glob(path: &str) -> Option<String> {
+pub(crate) fn directory_glob(path: &str) -> Option<String> {
     let (dir, _) = path.rsplit_once('/')?;
     let plain = !dir.is_empty() && !dir.contains(['*', '?', '[', ']', '{', '}']);
     plain.then(|| format!("{dir}/**"))

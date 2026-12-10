@@ -406,6 +406,14 @@ History (`finding_events`) is append-only: state, reason, actor, evidence.
 `FALSE_POSITIVE`/`WONT_FIX` make the finding `DISMISSED` with the author and reason; a repeat finding in the next revision
 stays `DISMISSED`. Evidence and obligation statuses do not change.
 
+**Dismissal memory.** The next revision's reviewer and verifier see, as low-trust DATA checked against the HEAD spans, the
+change's previous open findings, its dismissals with their rationales (only these also keep a repeat finding out of the
+publication and `blocked_by`), and the repository's false positives: findings of other `MERGED` changes whose latest
+dismissal in the last 30 days is `FALSE_POSITIVE` with a rationale. Those go only to units that review the dismissed
+finding's file, under their own block after the change's own dismissals (15 entries in all), and never dismiss, hide or unblock
+a finding: a stale rationale loses to the code on HEAD, and `review.block_on` and waivers stay the only ways around a
+block. `WONT_FIX` stays with its change. A unit with nothing on its files keeps its prompt hash.
+
 **Waivers** (rule id, paths, reason, owner, author, `expires_at` or an `until` condition) are recorded on the repository
 binding; the worker passes the active ones into the review as rule exceptions: they lower the risk decision, while
 `VIOLATED`/`UNKNOWN` stay as assessed.
