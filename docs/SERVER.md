@@ -274,7 +274,7 @@ Finalization with `publish: true` puts one operation per summary revision into t
 `summary` slot on a change with marker `sych:summary:<change>`; `publication_operations` — a revision with a generation). A newer
 revision of the same object that has not been sent yet makes the older one `SUPERSEDED`.
 
-```
+```text
 PENDING ──claim──▶ (gates) ──▶ PUBLISHING ──reply──▶ DELIVERED
    ▲                   │            │ lost reply / 5xx / crash / lease loss
    │ definite refusal  │ gate       ▼

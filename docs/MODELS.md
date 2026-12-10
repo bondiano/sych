@@ -246,11 +246,13 @@ runs the real Pi CLI instead of imitating its requests.
   npm pack @earendil-works/pi-coding-agent@1.4.0 && tar xzf earendil-works-pi-coding-agent-1.4.0.tgz
   export SYCH_PI_BINARY="$PWD/package/dist/bundle/cli.js"
   ```
+
 - **Endpoint and key.** Provider `glm_coding_plan` with `transport: supported_pi_cli` must specify
   `endpoint: https://api.z.ai/api/coding/paas/v4` (validated; the Standard API `/api/paas/v4` has different billing) and
   `executable_env`. Pi receives the endpoint as the `baseUrl` of the `zai` provider in `models.json`, and the key only as
   `ZAI_API_KEY` in the process environment (not in argv). Sych cannot determine the key type (Coding Plan rather than Standard API);
   the operator confirms it; `overage_disabled: true` confirms that extra usage is disabled.
+
 - **Isolation.** Each request is a new process in a temporary directory: empty `HOME`, `PI_CODING_AGENT_DIR` and
   working directory, `env_clear` (only `PATH` is inherited), flags `--mode json --no-session --no-tools
   --no-extensions --no-skills --no-prompt-templates --no-themes --no-context-files --no-mcp --no-approve --offline`,
@@ -258,13 +260,16 @@ runs the real Pi CLI instead of imitating its requests.
   `retry.provider.maxRetries: 0`, `compaction.enabled: false`, `cacheWarming: off`, `defaultProjectTrust: never`.
   The system message is the `--system-prompt` file; everything else is a single prompt on stdin (repair passes the previous reply in the same
   prompt). A 300 s timeout kills the process; upstream spend stays unknown.
+
 - **Reply.** The single assistant `message_end` after `agent_settled` is taken from the JSONL. `tool_execution_start`,
   `auto_retry_start`, `compaction_start`, a second model turn, `toolUse` → `UNSUPPORTED`; a stream without `agent_settled` →
   dispatched `TRANSIENT`; `length` → `TRUNCATED`; `aborted` → `CANCELLED`. JSON is checked by the shared local
   validation; native schema is not declared.
+
 - **Usage and money.** Tokens come from Pi usage (input = input + cache read/write; reasoning is included in output); zero
   usage is unknown. Pi computes `usage.cost` from its own catalog, so it is a `reference`, not a charge; the subscription charge is not
   reported (`NULL`), and the fixed fee is accounted once a month. Z.ai quota windows do not arrive in the reply.
+
 - **Errors** follow Pi's `errorMessage` (`<status>: <body>`) and Z.ai codes ([api-code](https://docs.z.ai/api-reference/api-code)):
   1000/1001/1003/1005 → `AUTH`; 1308/1310/1316–1321 (5-hour/weekly/monthly limit, message with reset) →
   `QUOTA_EXHAUSTED`; 1113/1309/1311/1313/1314/1315/1220 (no package, plan expired, model outside the plan, fair use) →

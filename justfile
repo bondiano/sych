@@ -33,6 +33,7 @@ _lint:
     shellcheck scripts/* site/public/install.sh
     hadolint --failure-threshold warning Dockerfile
     typos
+    rumdl check .
     agnix --strict .
     scripts/check-gates
     node --test .github/scripts/freshness.test.mjs

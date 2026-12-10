@@ -35,10 +35,12 @@ sending, and the `budgets.analysis` budgets (attempts, tokens, $, deadline) are 
    `assessment@5` per chunk; `context_limited` merges them per rule: a violation in any chunk stands, then an
    unknown, then support. The packet holding a required span that fits no chunk (`REQUIRED_OVER_BUDGET`) gets
    no call, and the obligation stays `UNKNOWN/CONTEXT_LIMIT` unless another chunk shows a violation.
+
 2. **Risk audit** (`risk_audit@7`) — for HIGH/CRITICAL risk obligations, a separate search over each chunk of the
    obligation's verification packet.
    It does not see the discovery output and runs even when discovery is empty; this is not a promise of
    statistical independence of errors.
+
 3. **Discovery** (`discovery@10`) — over the discovery packets of review units with the list of their obligations. A
    review unit is one changed file, so each file gets its own code budget (`context.initial_tokens_per_unit`). Adjacent
    packets are merged into one call as long as their tokens fit in `context.max_tokens_per_request`: for a
@@ -63,6 +65,7 @@ sending, and the `budgets.analysis` budgets (attempts, tokens, $, deadline) are 
    - Each round is a search attempt, so it never spends the verifier's reserve.
    - Candidates of every round are verified together, and a claim repeated word for word is kept once.
    - The audit of a high-risk obligation runs no expansion rounds.
+
 4. **Verify** (`verify@6`) — a verdict for each candidate of a pass, on the same packets plus the answers to context
    requests. Before the first round the engine also searches HEAD for each effect the ledger saw removed or left
    unresolved in a file the candidates point at (by the target's last name of 3 to 64 bytes, four per call, registered effects first), and the

@@ -22,4 +22,3 @@
 ## Findings
 
 - 8520041a-d476-8e81-a455-8c3a5f2f6a14 HIGH: EFFECT-01 violated: Stored order publishes order-created
-

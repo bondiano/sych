@@ -249,11 +249,13 @@ Z.ai разрешает использовать Coding Plan в поддержи
   npm pack @earendil-works/pi-coding-agent@1.4.0 && tar xzf earendil-works-pi-coding-agent-1.4.0.tgz
   export SYCH_PI_BINARY="$PWD/package/dist/bundle/cli.js"
   ```
+
 - **Эндпоинт и ключ.** Провайдер `glm_coding_plan` с `transport: supported_pi_cli` обязан указать
   `endpoint: https://api.z.ai/api/coding/paas/v4` (проверяется валидацией; у Standard API `/api/paas/v4` другая тарификация) и
   `executable_env`. Pi получает эндпоинт как `baseUrl` провайдера `zai` в `models.json`, а ключ только через переменную
   `ZAI_API_KEY` в окружении процесса (не в `argv`). Sych не может сам определить тип ключа (Coding Plan или Standard API);
   это подтверждает оператор, а `overage_disabled: true` подтверждает отключение платного перерасхода.
+
 - **Изоляция.** Каждый запрос запускает новый процесс во временном каталоге: пустые `HOME`, `PI_CODING_AGENT_DIR` и
   рабочий каталог, `env_clear` (наследуется только `PATH`), флаги `--mode json --no-session --no-tools
   --no-extensions --no-skills --no-prompt-templates --no-themes --no-context-files --no-mcp --no-approve --offline`,
@@ -261,13 +263,16 @@ Z.ai разрешает использовать Coding Plan в поддержи
   `retry.provider.maxRetries: 0`, `compaction.enabled: false`, `cacheWarming: off`, `defaultProjectTrust: never`.
   Системное сообщение передается файлом через `--system-prompt`, остальное подается единым промптом в stdin (при починке предыдущий ответ включается в тот же
   промпт). Таймаут 300 с завершает процесс принудительно; расход на стороне апстрима при этом остается неизвестным.
+
 - **Ответ.** Из потока JSONL берется единственное событие ассистента `message_end` после `agent_settled`. События `tool_execution_start`,
   `auto_retry_start`, `compaction_start`, второй ход модели или `toolUse` переводятся в `UNSUPPORTED`; поток без `agent_settled` дает
   отправленный `TRANSIENT`; `length` дает `TRUNCATED`; `aborted` дает `CANCELLED`. JSON проверяется общей локальной
   валидацией; нативная схема не заявляется.
+
 - **Расход и деньги.** Токены берутся из отчета о расходе Pi (вход = вход + чтение и запись кеша; рассуждения входят в выход); нулевой
   расход считается неизвестным. Pi вычисляет `usage.cost` по собственному каталогу, поэтому значение сохраняется только как справочное (`reference`), а не как списание; списание по подписке не
   сообщается (`NULL`), фиксированная плата учитывается раз в месяц. Окна квот Z.ai в ответе не приходят.
+
 - **Ошибки** разбираются по `errorMessage` от Pi (`<status>: <body>`) и кодам Z.ai ([api-code](https://docs.z.ai/api-reference/api-code)):
   1000/1001/1003/1005 → `AUTH`; 1308, 1310 и с 1316 по 1321 (5-часовой, недельный или месячный лимит, сообщение со временем сброса) →
   `QUOTA_EXHAUSTED`; 1113/1309/1311/1313/1314/1315/1220 (нет пакета, план истек, модель вне плана, fair use) →
