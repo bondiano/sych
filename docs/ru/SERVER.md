@@ -299,7 +299,7 @@ YAML, `dry_run` при наличии `uid`/`creationTimestamp` без `status`,
 хранит слот `summary` на изменении с маркером `sych:summary:<change>`, а `publication_operations` хранит конкретную ревизию
 с поколением). Более новая ревизия того же объекта, пока старая еще не отправлена, переводит старую в `SUPERSEDED`.
 
-```
+```text
 PENDING ──захват──▶ (шлюзы) ──▶ PUBLISHING ──ответ──▶ DELIVERED
    ▲                   │             │ потеря ответа / 5xx / сбой / потеря аренды
    │ явный отказ       │ шлюз        ▼
@@ -603,7 +603,9 @@ http:
 вход и база данных; панель никогда не отправляет запросы на чужой origin.
 
 Для разработки требуются Node 22.18+ или 24 (в CI и образе используется 24) и pnpm; рецепт `just check` вызывает
-`just web-check` (`pnpm check`: генерация типов API, oxlint и ESLint, Prettier, `vue-tsc`, Vitest и сборка бандла).
+`just web-check` (`pnpm check`: генерация типов API, oxlint и ESLint, Knip, Prettier, `vue-tsc`, Vitest, сборка бандла и его бюджеты
+`size-limit`). В пулл-реквесте CI также запускает StrykerJS на изменённом TypeScript в `web/src`
+(`scripts/check-web-mutation`).
 Форматирование запускается через `just web-fmt`. При поднятом локально `sych serve` на `127.0.0.1:8080` команда
 `cd web && pnpm dev` проксирует `/v1` и `/auth` на него (адрес переопределяется переменной `SYCH_URL`); войти в локальную
 панель можно по токену API-клиента.

@@ -1,0 +1,17 @@
+# Markdown lint (`rumdl check`, run by `just lint`). Long lines are the house style.
+[global]
+disable = ["MD013"]
+# Golden outputs of the publication renderer, compared byte for byte by tests.
+exclude = ["fixtures/**"]
+cache = false
+
+[per-file-ignores]
+# A centered HTML banner (logo and badges) comes before the first heading.
+"README.md" = ["MD033", "MD041"]
+"docs/README.md" = ["MD033", "MD041"]
+"docs/ru/README.md" = ["MD033", "MD041"]
+# The brand gallery sizes its images with HTML.
+"docs/brand/README.md" = ["MD033"]
+"docs/ru/brand/README.md" = ["MD033"]
+# Claude Code command prompts open with front matter and an instruction, not a heading.
+"plugins/sych/commands/*.md" = ["MD041"]

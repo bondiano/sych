@@ -21,7 +21,7 @@
 
 Provenance:
 
-- engine: sych 0.1.0 
+- engine: sych 0.1.0
 - repository: .sych/rules.yaml@target@sha1:f15454d20a418344546e0d07ab3768cf7a5fe865 sha256:bc303288aa0e8e71f6d9966a3a35a08cddecd5132574881388968395e4101ef6
 
 Proposed by head, not applied:

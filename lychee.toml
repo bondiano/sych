@@ -1,0 +1,12 @@
+# Link check for the repository's Markdown: the CI `links` job runs `lychee --config lychee.toml .`.
+# External links need the network, so `just check` leaves it out.
+cache = true
+# Only successes are cached, so a broken or rate-limited link is checked again on the next run.
+cache_exclude_status = "100..=103,300..=599"
+# The HTML files are app shells and generated report templates.
+extensions = ["md"]
+exclude_path = [
+  # Golden outputs of the publication renderer: their links point into the fixture's repository.
+  "(^|/)fixtures/",
+  "node_modules",
+]

@@ -249,3 +249,178 @@ fn generated_openapi_matches_committed() {
         path.display()
     );
 }
+
+/// The JSON examples under `docs/examples` that document a schema: (example, JSON pointer to the
+/// document in it, schema stem, `$defs` entry or the whole schema). A pointer ending in `/*`
+/// checks every item of that array.
+const EXAMPLES: &[(&str, &str, &str, Option<&str>)] = &[
+    (
+        "semantic/evidence-manifest.json",
+        "",
+        "evidence-manifest",
+        None,
+    ),
+    ("semantic/evidence-semantic-head.json", "", "evidence", None),
+    ("semantic/run-facts.json", "", "run-facts", None),
+    (
+        "context/packets-with-exclusions.json",
+        "/*",
+        "context-packets",
+        Some("EvidencePacket"),
+    ),
+    (
+        "local-review/review.json",
+        "/snapshot",
+        "source-snapshot",
+        None,
+    ),
+    (
+        "local-review/review.json",
+        "/diff_manifest",
+        "diff-manifest",
+        None,
+    ),
+    (
+        "local-review/review.json",
+        "/policy",
+        "policy-snapshot",
+        None,
+    ),
+    (
+        "local-review/review.json",
+        "/external_input_manifest",
+        "external-input-manifest",
+        None,
+    ),
+    (
+        "local-review/review.json",
+        "/evidence_manifest",
+        "evidence-manifest",
+        None,
+    ),
+    ("local-review/review.json", "/evidence/*", "evidence", None),
+    (
+        "local-review/review.json",
+        "/context_packets/*",
+        "context-packets",
+        Some("EvidencePacket"),
+    ),
+    (
+        "local-review/review.json",
+        "/review_result",
+        "review-result",
+        None,
+    ),
+];
+
+/// JSON examples with no schema of their own: the `sych eval` summary.
+const UNSCHEMED_EXAMPLES: &[&str] = &["local-review/eval-smoke.json"];
+
+fn example(name: &str) -> Value {
+    let raw =
+        fs::read_to_string(root().join("docs/examples").join(name)).expect("example is readable");
+    serde_json::from_str(&raw).expect("example is JSON")
+}
+
+fn validator(stem: &str, def: Option<&str>) -> jsonschema::Validator {
+    let raw = fs::read_to_string(root().join("schemas").join(format!("{stem}.schema.json")))
+        .expect("schema is readable");
+    let mut schema: Value = serde_json::from_str(&raw).expect("schema is JSON");
+    if let Some(def) = def {
+        schema = serde_json::json!({
+            "$schema": schema["$schema"],
+            "$defs": schema["$defs"],
+            "$ref": format!("#/$defs/{def}"),
+        });
+    }
+
+    jsonschema::validator_for(&schema).expect("schema compiles")
+}
+
+/// Schema violations of the documents `pointer` selects in `example`, with their locations.
+fn violations(example: &Value, pointer: &str, validator: &jsonschema::Validator) -> Vec<String> {
+    let (pointer, each) = pointer
+        .strip_suffix("/*")
+        .map_or((pointer, false), |p| (p, true));
+    let target = example.pointer(pointer).expect("pointer selects a value");
+    let documents: Vec<&Value> = if each {
+        target
+            .as_array()
+            .expect("pointer selects an array")
+            .iter()
+            .collect()
+    } else {
+        vec![target]
+    };
+    documents
+        .into_iter()
+        .flat_map(|document| validator.iter_errors(document))
+        .map(|error| format!("{}: {error}", error.instance_path()))
+        .collect()
+}
+
+#[test]
+fn examples_follow_their_schemas() {
+    let broken: Vec<String> = EXAMPLES
+        .iter()
+        .flat_map(|&(name, pointer, stem, def)| {
+            violations(&example(name), pointer, &validator(stem, def))
+                .into_iter()
+                .map(move |v| format!("{name}{pointer} ({stem}.schema.json) {v}"))
+        })
+        .collect();
+    assert!(broken.is_empty(), "{broken:#?}");
+}
+
+#[test]
+fn every_json_example_is_checked_or_has_no_schema() {
+    fn json_files(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(dir).expect("examples directory is readable") {
+            let path = entry.expect("directory entry").path();
+            if path.is_dir() {
+                json_files(&path, out);
+            } else if path.extension().is_some_and(|e| e == "json") {
+                out.push(path);
+            }
+        }
+    }
+
+    let dir = root().join("docs/examples");
+    let mut found = Vec::new();
+    json_files(&dir, &mut found);
+    for path in found {
+        let name = path
+            .strip_prefix(&dir)
+            .expect("under docs/examples")
+            .to_string_lossy();
+        let known = EXAMPLES.iter().any(|&(example, ..)| example == name)
+            || UNSCHEMED_EXAMPLES.contains(&name.as_ref());
+        assert!(known, "map docs/examples/{name} to its schema in EXAMPLES");
+    }
+}
+
+#[test]
+fn a_planted_schema_violation_is_reported() {
+    let mut review = example("local-review/review.json");
+    review["review_result"]["schema_version"] = "one".into();
+    review["context_packets"][1]
+        .as_object_mut()
+        .expect("packet object")
+        .remove("request");
+    let result = violations(&review, "/review_result", &validator("review-result", None));
+    assert!(
+        result.iter().any(|v| v.starts_with("/schema_version: ")),
+        "{result:?}"
+    );
+    let packets = violations(
+        &review,
+        "/context_packets/*",
+        &validator("context-packets", Some("EvidencePacket")),
+    );
+    assert!(
+        packets
+            .iter()
+            .any(|v| v.contains("\"request\" is a required property")),
+        "{packets:?}"
+    );
+}

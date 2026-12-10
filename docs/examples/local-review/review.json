@@ -410,10 +410,14 @@
       "model_attempts": 0,
       "input_tokens": 0,
       "output_tokens": 0,
+      "reasoning_tokens": 0,
+      "unknown_usage_attempts": 0,
       "cost": {
         "known": 0,
+        "reference_estimate": 0,
         "unknown_cost_attempts": 0
-      }
+      },
+      "routes": []
     },
     "created_at": "2026-10-25T11:26:27.442282908Z",
     "provenance": {

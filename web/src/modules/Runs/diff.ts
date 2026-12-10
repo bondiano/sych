@@ -1,4 +1,4 @@
-export type DiffRowKind = 'context' | 'del' | 'add'
+type DiffRowKind = 'context' | 'del' | 'add'
 
 export interface DiffRow {
   kind: DiffRowKind
@@ -8,7 +8,7 @@ export interface DiffRow {
   noNewline?: boolean
 }
 
-export interface DiffPair {
+interface DiffPair {
   left?: DiffRow
   right?: DiffRow
 }

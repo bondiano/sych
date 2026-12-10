@@ -274,7 +274,7 @@ Finalization with `publish: true` puts one operation per summary revision into t
 `summary` slot on a change with marker `sych:summary:<change>`; `publication_operations` — a revision with a generation). A newer
 revision of the same object that has not been sent yet makes the older one `SUPERSEDED`.
 
-```
+```text
 PENDING ──claim──▶ (gates) ──▶ PUBLISHING ──reply──▶ DELIVERED
    ▲                   │            │ lost reply / 5xx / crash / lease loss
    │ definite refusal  │ gate       ▼
@@ -552,7 +552,8 @@ The header then shows a switch that opens the other server's `/ui/`. Each server
 dashboard never calls another origin.
 
 Development needs Node 22.18+ or 24 (CI and the image use 24) and pnpm; `just check` runs `just web-check` (`pnpm check`: generate the API types, oxlint and
-ESLint, Prettier, `vue-tsc`, Vitest and the build). `just web-fmt` formats. Against a local `sych serve` on
+ESLint, Knip, Prettier, `vue-tsc`, Vitest, the build and its `size-limit` budgets). `just web-fmt` formats. On a pull
+request CI also runs StrykerJS on the changed TypeScript under `web/src` (`scripts/check-web-mutation`). Against a local `sych serve` on
 `127.0.0.1:8080`, `cd web && pnpm dev` proxies `/v1` and `/auth` to it (`SYCH_URL` changes the address); sign in there
 with an API client's token.
 

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // The dashboard (index.html) and the offline report (report.html) are separate Vite builds.
+  "vite": {
+    "config": ["vite.config.ts", "vite.report.config.ts"],
+  },
+  "ignoreIssues": {
+    // shadcn-vue generates these barrels with every part of a component; `shadcn-vue add` rewrites them.
+    "src/modules/Ui/components/ui/**/index.ts": ["exports"],
+  },
+}

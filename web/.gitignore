@@ -7,3 +7,5 @@ coverage
 src/modules/Api/schema.gen.d.ts
 # Vite local env files may hold secrets.
 *.local
+# StrykerJS sandboxes.
+.stryker-tmp

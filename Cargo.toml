@@ -17,6 +17,7 @@ clap = { version = "4.6.10", features = ["derive"] }
 flate2 = "1.1.11"
 futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
 jiff = { version = "1.0.3", features = ["serde"] }
+jsonschema = { version = "0.64.1", default-features = false }
 # SMTP over rustls with ring and webpki roots, as sqlx already uses them.
 lettre = { version = "0.11.24", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "ring", "webpki-roots"] }
 # Pure-Rust xz for pinned `.tar.xz` releases; the encoder and lzip are left out.
