@@ -9,7 +9,7 @@ Arguments from the user: $ARGUMENTS
 
 ## 1. Check the CLI
 
-Run `sych --version`. If `sych` is missing, stop and point the user to https://bondiano.github.io/sych/install/
+Run `sych --version`. If `sych` is missing, stop and point the user to <https://bondiano.github.io/sych/install/>
 (`brew install bondiano/tap/sych`, or `cargo binstall --git https://github.com/bondiano/sych sych-app`). Never pipe a
 downloaded script into a shell.
 

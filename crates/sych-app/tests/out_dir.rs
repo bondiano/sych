@@ -443,11 +443,19 @@ fn out_dir_and_open_reject_conflicting_flags_with_exit_two() {
 fn tty_bare_review_writes_sych_output_with_gitignore_and_leaves_git_clean() {
     let repo = repo();
     let cwd = repo.path();
+    // A config of its own keeps the store next to it: the in-process review never touches the
+    // user's real store or config.
+    let home = TempDir::new().expect("config dir");
+    let config = home.path().join("sych.yaml");
+    fs::write(&config, "schema_version: 1\nmode: personal\n").expect("config");
+    let config = config.to_str().expect("utf-8");
     let cli = Cli::parse_from([
         "sych",
         "review",
         "--repo",
         cwd.to_str().expect("utf-8"),
+        "--config",
+        config,
         "--models",
         "fake",
         "--semantic",
@@ -494,6 +502,8 @@ fn tty_bare_review_writes_sych_output_with_gitignore_and_leaves_git_clean() {
         "review",
         "--repo",
         cwd.to_str().expect("utf-8"),
+        "--config",
+        config,
         "--worktree",
         "--models",
         "fake",
