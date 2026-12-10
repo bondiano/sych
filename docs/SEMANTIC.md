@@ -14,6 +14,12 @@ and contract checkers, and [`indexers.json`](../crates/sych-adapters/src/tools/i
 verified against the pinned SHA-256, unpacked into a temporary directory and atomically renamed into
 `$SYCH_TOOLS_DIR`, otherwise `$XDG_CACHE_HOME/sych/tools`, otherwise `~/.cache/sych/tools`
 (`<tool>/<version>/<arch>-<os>/`). A checksum mismatch installs nothing.
+A weekly workflow ([`freshness.yml`](../.github/workflows/freshness.yml)) asks each upstream whether a pinned
+tool's repository was archived or moved, has had no push for 90 days or no release for 365 days, or has a newer
+stable release. Dependabot cannot read these manifests. Flags go to the run summary and to one
+`Pinned tool freshness report` issue, which closes itself when every tool is current again.
+`node .github/scripts/freshness.mjs --dry-run` prints the same table locally. A finished tool that is meant to stay
+quiet gets `"stable_exception": "<reason>"` in its manifest entry.
 
 | Language | Server | Version selection | Platforms |
 |---|---|---|---|

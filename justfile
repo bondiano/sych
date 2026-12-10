@@ -35,6 +35,7 @@ _lint:
     typos
     agnix --strict .
     scripts/check-gates
+    node --test .github/scripts/freshness.test.mjs
 
 # Insert the blank lines the house style asks for, then format
 style-fix:

@@ -227,6 +227,7 @@ exit 0
             "hadolint",
             "typos",
             "agnix",
+            "node",
         ] {
             install_exec(&bin_dir, linter, "#!/usr/bin/env bash\nexit 0\n");
         }
