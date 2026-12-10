@@ -8,6 +8,12 @@ change CLI flags, JSON schemas, or the database schema.
 
 ### Added
 
+- **Review dates on schema exclusions.** An exclusion in
+  `.sych/schema-lint.yaml` may carry `expires_at`. Once it passes, the
+  exclusion stops applying, the finding it hid comes back, `sych schema check`
+  exits 1 and names it, and `sych review` raises `DB-EXPIRED-EXCLUSION`.
+  Exclusions without a date work as before.
+
 - **Project review.** `sych review --project [--path GLOB]…` reviews the whole
   head instead of a change, with the free checks for now: architecture on
   every project of the head (existing debt raised as improvements), every
