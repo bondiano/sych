@@ -34,7 +34,8 @@ nothing. The semantic checks leave test code out; the layout checks count it.
 
 ## How the model is built
 
-For each project a change touches (the outermost Cargo workspace or nearest `Cargo.toml`, the nearest `go.mod`,
+For each project a change touches, or every project of the head in a
+[project review](LOCAL_REVIEW.md#project-review) (the outermost Cargo workspace or nearest `Cargo.toml`, the nearest `go.mod`,
 `tsconfig.json` or `package.json`, the nearest Python project file or the repository's root; at most
 `tooling.indexers.max_projects`, those in `review.fixture_paths` left out), Sych writes the diff base and head from pinned Git objects, never from a working
 tree, and runs the pinned SCIP indexer on the whole project on each side: rust-analyzer, scip-go, scip-typescript,

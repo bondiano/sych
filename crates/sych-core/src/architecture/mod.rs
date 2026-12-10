@@ -23,7 +23,7 @@ pub use checks::{Check, Diagnostic, HELD_IN_MIND, Limits, Location, Picture, Ste
 pub use edges::{EdgeViolation, forbidden_edges};
 pub(crate) use edges::{file_matches_selectors, patterns_mention_test};
 pub use facts::{ArchitectureFacts, ArchitectureFinding, CheckCoverage, FixedFinding};
-pub use findings::{PICTURE, findings, gaps, rule_id};
+pub use findings::{PICTURE, PROJECTS_LEFT_OUT, findings, gaps, rule_id};
 pub use graph::{Graph, Thing, ThingId, Use, circles};
 pub use model::{
     File, FileId, ImportEdge, ImportTarget, Item, ItemId, ItemKind, Model, Reference, Wrapper,

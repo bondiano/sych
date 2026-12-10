@@ -69,6 +69,14 @@ pub fn run_with_tty(args: &ReviewArguments, stdout_is_tty: bool) -> anyhow::Resu
 
         None
     };
+    if args.project.project {
+        request.models = Some(project_models(args.models.as_ref())?);
+        let mut paths = args.project.paths.clone();
+        paths.sort();
+        paths.dedup();
+        request.project = Some(paths);
+    }
+
     request.gate = gate(args)?;
     let report = match review::run_local_cli(request, local_head)? {
         review::Reviewed::Report(report) => report,
@@ -93,6 +101,17 @@ pub fn run_with_tty(args: &ReviewArguments, stdout_is_tty: bool) -> anyhow::Resu
     )?;
     tracing::info!(run = %r.run_id, recommendation = ?r.recommendation, coverage = ?r.coverage, "review saved");
     Ok(review::exit_code(args.exit_policy, r))
+}
+
+/// A project review runs the free checks only, whatever `default_models` says.
+fn project_models(models: Option<&ModelSelection>) -> anyhow::Result<ModelSelection> {
+    match models {
+        None | Some(ModelSelection::Fake) => Ok(ModelSelection::Fake),
+        Some(_) => Err(Failure::invalid(
+            "--project runs without models for now: pass --models fake or leave --models out",
+        )
+        .into()),
+    }
 }
 
 /// A review over this many micro-USD asks first on a terminal unless the config says otherwise.

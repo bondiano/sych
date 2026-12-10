@@ -19,6 +19,41 @@ The report marks the head as uncommitted. Sych pins the commit in `refs/sych/loc
 run's source is retained (normally seven days), and `sych cache prune` releases the pin when that
 source expires.
 
+## Project review
+
+`--project` reviews the whole head instead of a change: what is wrong with this project, not with
+this diff. `--path GLOB` (repeatable) narrows it to the files the globs match.
+
+```sh
+sych review --project
+sych review --project --path 'crates/**' --path 'web/src/**'
+sych review --project --worktree --out-dir .sych-output --open
+```
+
+A project review runs only the free checks for now: a bare `--project` uses `fake` whatever
+`default_models` says, and `--models` with a real profile exits 2. The snapshot pins the head
+against the empty tree as an explicit diff base and records `project.paths`, so every file is in
+scope, and the committed head is the target tip whose `.sych/` policy applies. With `--worktree` or `--staged` that is `HEAD`
+under the synthetic commit.
+
+- **Architecture** checks every project of the head, root first, up to
+  `tooling.indexers.max_projects`. Existing findings are raised as `IMPROVEMENT`, or as a rule
+  violation when a required `ARCH-*` rule says so. Each project past the bound is named in an
+  `ARCHITECTURE_PROJECTS_LEFT_OUT` gap.
+- **Pinned linters** read every file they select, in runs of at most 200 files each. Each
+  located diagnostic outside generated files and `review.fixture_paths` is a `LOW`
+  `IMPROVEMENT` titled by the linter and its rule. Linter configuration is the project's own, so
+  no "configuration changed" limitation is added.
+- **The secret scan** reads every file.
+- **Generated files** are recognised by the head's own markers (`@generated`, `DO NOT EDIT`,
+  `Code generated`) and by `linguist-generated` and `linguist-vendored` in `.gitattributes`.
+- **Rules written for changes** are not applied: `MIG-*`, `EFFECT-*`, `TEST-INTEGRITY`,
+  `TF-CHANGE`, `K8S-ROLLOUT` and every rule of `.sych/rules.yaml`. The summary and the report
+  say so.
+- **The report** shows excerpts without diffs.
+
+Runs of the same head and paths reuse each other as a branch's runs do.
+
 ## Code and fixes in a report
 
 ```sh

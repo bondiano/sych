@@ -12,6 +12,9 @@ use crate::args::{Comparison, ModelSelection, Switch};
 pub struct Request {
     pub comparison: Comparison,
     pub head_kind: SnapshotHeadKind,
+    /// A project review: the whole head (or `paths`) against the empty tree, with
+    /// `comparison.base` the committed revision whose policy is trusted.
+    pub project: Option<Vec<String>>,
     /// Server config; engine defaults when `None`.
     pub config: Option<PathBuf>,
     /// `None` lets the CLI review use the trusted config's default selector.
@@ -83,6 +86,7 @@ impl Request {
         Self {
             comparison,
             head_kind: SnapshotHeadKind::Committed,
+            project: None,
             config: None,
             models,
             fake_responses: None,

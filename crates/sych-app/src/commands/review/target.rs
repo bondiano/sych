@@ -102,6 +102,20 @@ impl<'a> Source<'a> {
 }
 
 pub(super) fn resolve(args: &ReviewArguments) -> anyhow::Result<ResolvedTarget> {
+    // A project review needs no base: the committed head's own policy is trusted.
+    if args.project.project {
+        let head = args.comparison.head.clone();
+        return Ok(ResolvedTarget {
+            comparison: Comparison {
+                base: head.clone(),
+                head,
+                diff_base: None,
+                ..args.comparison.clone()
+            },
+            remote: None,
+        });
+    }
+
     if let Some(raw) = args.target.as_deref() {
         if let Some(target) = parse_gitlab_target(raw).map_err(Failure::invalid)? {
             let store = remote_store(args)?;

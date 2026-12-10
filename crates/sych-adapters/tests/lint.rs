@@ -433,3 +433,18 @@ fn emptied_openapi_and_viper_config_edge_cases_are_handled_by_pinned_tools() {
     );
     contracts::assert_squawk_exclusions_and_dotless_oasdiff_config();
 }
+
+#[test]
+fn a_linter_runs_in_batches_and_keeps_what_each_batch_found() {
+    let texts: Vec<(String, &str)> = (0..250)
+        .map(|i| (format!("app/m{i:03}.py"), "x = 1\ny = 2\n"))
+        .collect();
+    let head: Vec<(&str, &str)> = texts.iter().map(|(p, t)| (p.as_str(), *t)).collect();
+    let facts = collect(&[("README.md", "init\n")], &head);
+    let ruff = find_facts(&facts, "ruff");
+    assert_eq!(ruff.status, BackendStatus::Ready, "{:?}", ruff.limitations);
+    assert_eq!(ruff.files.len(), 250);
+    // The stand-in reports the last file it is given: one per batch of 200.
+    let found: Vec<&str> = ruff.diagnostics.iter().map(|d| d.path.as_str()).collect();
+    assert_eq!(found, ["app/m199.py", "app/m249.py"]);
+}

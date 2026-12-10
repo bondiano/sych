@@ -11,6 +11,10 @@ export interface LeadCopy {
   execution: Record<Schemas['ExecutionOutcome'], string>
   severity: Record<Schemas['Severity'], string>
   headSource: string
+  projectReview: string
+  projectScope: string
+  wholeHead: string
+  changeRulesOff: string
   run: string
   cost: string
   noRequiredOpen: string
@@ -47,6 +51,11 @@ const RU: LeadCopy = {
     INFO: 'Инфо',
   },
   headSource: 'Источник HEAD',
+  projectReview: 'Ревью проекта',
+  projectScope: 'Охват',
+  wholeHead: 'весь HEAD',
+  changeRulesOff:
+    'правила для изменений (MIG-*, EFFECT-*, TEST-INTEGRITY, TF-CHANGE, K8S-ROLLOUT и .sych/rules.yaml) не применяются',
   run: 'Прогон',
   cost: 'Стоимость',
   noRequiredOpen: 'Обязательных проверок без результата нет.',
@@ -83,6 +92,11 @@ const EN: LeadCopy = {
     INFO: 'Info',
   },
   headSource: 'HEAD source',
+  projectReview: 'Project review',
+  projectScope: 'Scope',
+  wholeHead: 'the whole head',
+  changeRulesOff:
+    'the rules written for changes (MIG-*, EFFECT-*, TEST-INTEGRITY, TF-CHANGE, K8S-ROLLOUT and .sych/rules.yaml) are not applied',
   run: 'Run',
   cost: 'Cost',
   noRequiredOpen: 'No required checks are without a result.',

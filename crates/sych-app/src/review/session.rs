@@ -102,6 +102,18 @@ pub(super) struct Session<'a> {
 /// change and an uncommitted head belongs to the branch it sits on; a detached head is its
 /// commit.
 fn local_change_key(snapshot: &SourceSnapshot) -> String {
+    if let Some(scope) = &snapshot.project {
+        let head = snapshot
+            .head_ref
+            .as_deref()
+            .unwrap_or_else(|| snapshot.head.hex());
+        return if scope.paths.is_empty() {
+            format!("project:{head}")
+        } else {
+            format!("project:{head}:{}", scope.paths.join(","))
+        };
+    }
+
     let target = snapshot
         .target_ref
         .as_deref()

@@ -120,6 +120,7 @@ pub fn build_with_config(
         &report.architecture_facts,
         &[],
         &|_| true,
+        false,
         result.language,
         result.created_at,
     )

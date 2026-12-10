@@ -43,6 +43,11 @@ pub(super) fn enrich(snap: &LocalSnapshot, anchor: &mut ReportAnchor, redactor: 
         });
     }
 
+    // Against the empty tree a diff is the whole file: a project review shows excerpts only.
+    if snap.snapshot.is_project() {
+        return;
+    }
+
     let lines = index(reference.start_line.saturating_sub(1))..index(reference.end_line);
     anchor.diff =
         file.and_then(|file| change_diff(snap, file, reference.side, &source, lines, redactor));

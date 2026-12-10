@@ -7,15 +7,16 @@ use std::sync::Mutex;
 use sych_core::config::PolicyFiles;
 use sych_core::{
     BLOB_TOO_LARGE, ChangeStatus, CodeRef, ComparisonMode, ContentKind, DiffManifest, FileChange,
-    FileSide, GitHashAlgorithm, GitObjectId, Hunk, ReadError, RepoPath, SchemaVersion,
-    SnapshotHeadKind, SnapshotTrees, SourceSide, SourceSnapshot, SourceSnapshotId, Timestamp,
-    canonical_sha256, count_lines, is_secret_path, line_range, sha256,
+    FileSide, GitHashAlgorithm, GitObjectId, Hunk, ProjectScope, ReadError, RepoPath,
+    SchemaVersion, SnapshotHeadKind, SnapshotTrees, SourceSide, SourceSnapshot, SourceSnapshotId,
+    Timestamp, canonical_sha256, count_lines, glob_match, is_secret_path, line_range, sha256,
 };
 
 use super::attributes::mark_generated;
 use super::parse::{self, RawEntry};
 use super::policy::read_policy_files;
 use super::reader::BlobCache;
+use super::revs::{empty_tree, head_branch, merge_base, object_format, resolve, tree_of};
 use super::{Git, Materialized, SnapshotError};
 
 /// Recorded in the manifest and therefore in snapshot identity.
@@ -46,6 +47,16 @@ pub struct LocalSnapshot {
     pub(super) blobs: Mutex<BlobCache>,
 }
 
+/// The revisions one snapshot pins.
+struct Positions<'a> {
+    target_tip: GitObjectId,
+    diff_base: GitObjectId,
+    head: GitObjectId,
+    comparison: ComparisonMode,
+    /// A project review's globs.
+    project: Option<&'a [String]>,
+}
+
 impl LocalSnapshot {
     pub fn capture(request: &SnapshotRequest<'_>) -> Result<Self, SnapshotError> {
         Self::capture_with_kind(request, SnapshotHeadKind::Committed)
@@ -70,6 +81,50 @@ impl LocalSnapshot {
                 ComparisonMode::MergeBase,
             ),
         };
+        let positions = Positions {
+            target_tip,
+            diff_base,
+            head,
+            comparison,
+            project: None,
+        };
+        Self::pin(git, algorithm, request, head_kind, positions)
+    }
+
+    /// A project review: the whole head, or the files `paths` globs match, against the empty
+    /// tree. `request.base` names the committed revision whose policy is trusted.
+    pub fn capture_project(
+        request: &SnapshotRequest<'_>,
+        head_kind: SnapshotHeadKind,
+        paths: &[String],
+    ) -> Result<Self, SnapshotError> {
+        let git = Git::open(request.repo)?;
+        let algorithm = object_format(&git)?;
+        let positions = Positions {
+            target_tip: resolve(&git, algorithm, request.base, "--base")?,
+            diff_base: empty_tree(algorithm)?,
+            head: resolve(&git, algorithm, request.head, "--head")?,
+            comparison: ComparisonMode::ExplicitDiffBase,
+            project: Some(paths),
+        };
+        Self::pin(git, algorithm, request, head_kind, positions)
+    }
+
+    fn pin(
+        git: Git,
+        algorithm: GitHashAlgorithm,
+        request: &SnapshotRequest<'_>,
+        head_kind: SnapshotHeadKind,
+        positions: Positions<'_>,
+    ) -> Result<Self, SnapshotError> {
+        let Positions {
+            target_tip,
+            diff_base,
+            head,
+            comparison,
+            project,
+        } = positions;
+        let paths = project.unwrap_or_default();
         let trees = SnapshotTrees {
             target_tip: tree_of(&git, algorithm, &target_tip)?,
             diff_base: tree_of(&git, algorithm, &diff_base)?,
@@ -88,11 +143,26 @@ impl LocalSnapshot {
             diff_base.hex(),
             head.hex(),
         ])?;
-        let entries = parse::raw_diff(&raw)
+        let mut entries = parse::raw_diff(&raw)
             .ok_or_else(|| SnapshotError::Git("unparseable diff-tree output".into()))?;
+        if !paths.is_empty() {
+            entries.retain(|e| {
+                let path = String::from_utf8_lossy(&e.new_path);
+                paths.iter().any(|g| glob_match(g, &path))
+            });
+        }
+
         let mut files = entries
             .iter()
-            .map(|entry| file_change(&git, algorithm, entry, request.max_blob_bytes))
+            .map(|entry| {
+                file_change(
+                    &git,
+                    algorithm,
+                    entry,
+                    request.max_blob_bytes,
+                    project.is_some(),
+                )
+            })
             .collect::<Result<Vec<_>, _>>()?;
         files.sort_by(|a, b| sort_key(a).cmp(sort_key(b)));
         mark_generated(&git, &trees.target_tip, &mut files)?;
@@ -123,6 +193,7 @@ impl LocalSnapshot {
             head_ref: head_branch(&git, request.head, head_kind),
             head_kind,
             comparison,
+            project: project.map(|p| ProjectScope { paths: p.to_vec() }),
             source_manifest_hash,
             diff_manifest_hash,
             created_at: Timestamp::now(),
@@ -293,137 +364,6 @@ fn sort_key(file: &FileChange) -> &str {
         .map_or("", |side| side.path.as_str())
 }
 
-fn object_format(git: &Git) -> Result<GitHashAlgorithm, SnapshotError> {
-    match git
-        .stdout(["rev-parse", "--show-object-format"])?
-        .as_slice()
-    {
-        b"sha1\n" => Ok(GitHashAlgorithm::Sha1),
-        b"sha256\n" => Ok(GitHashAlgorithm::Sha256),
-        other => Err(SnapshotError::Git(format!(
-            "unsupported object format {}",
-            String::from_utf8_lossy(other).trim()
-        ))),
-    }
-}
-
-fn oid(algorithm: GitHashAlgorithm, out: &[u8]) -> Result<GitObjectId, SnapshotError> {
-    let hex = str::from_utf8(out).unwrap_or_default().trim_end();
-    GitObjectId::new(algorithm, hex).map_err(|e| SnapshotError::Git(e.to_string()))
-}
-
-fn resolve(
-    git: &Git,
-    algorithm: GitHashAlgorithm,
-    rev: &str,
-    flag: &str,
-) -> Result<GitObjectId, SnapshotError> {
-    let out = git.output([
-        "rev-parse",
-        "--verify",
-        "--quiet",
-        "--end-of-options",
-        &format!("{rev}^{{commit}}"),
-    ])?;
-    if out.status.success() {
-        oid(algorithm, &out.stdout)
-    } else {
-        Err(SnapshotError::InvalidInput(format!(
-            "{flag} `{rev}` does not resolve to a commit in this repository"
-        )))
-    }
-}
-
-fn head_branch(git: &Git, rev: &str, head_kind: SnapshotHeadKind) -> Option<String> {
-    if rev == "HEAD" || !head_kind.is_committed() {
-        let out = git
-            .output(["symbolic-ref", "--quiet", "--short", "HEAD"])
-            .ok()?;
-        if !out.status.success() {
-            return None;
-        }
-
-        let name = str::from_utf8(&out.stdout).ok()?.trim();
-        return (!name.is_empty()).then(|| name.to_owned());
-    }
-
-    let out = git
-        .output([
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            "--symbolic-full-name",
-            "--end-of-options",
-            rev,
-        ])
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-
-    let full = str::from_utf8(&out.stdout).ok()?.trim();
-    full.strip_prefix("refs/heads/")
-        .or_else(|| full.strip_prefix("refs/remotes/"))
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned)
-}
-
-fn tree_of(
-    git: &Git,
-    algorithm: GitHashAlgorithm,
-    commit: &GitObjectId,
-) -> Result<GitObjectId, SnapshotError> {
-    oid(
-        algorithm,
-        &git.stdout([
-            "rev-parse",
-            "--verify",
-            &format!("{}^{{tree}}", commit.hex()),
-        ])?,
-    )
-}
-
-/// Never falls back to an arbitrary commit.
-fn merge_base(
-    git: &Git,
-    algorithm: GitHashAlgorithm,
-    target_tip: &GitObjectId,
-    head: &GitObjectId,
-) -> Result<GitObjectId, SnapshotError> {
-    let out = git.output(["merge-base", "--all", target_tip.hex(), head.hex()])?;
-    let bases: Vec<&[u8]> = out
-        .stdout
-        .split(|&b| b == b'\n')
-        .filter(|l| !l.is_empty())
-        .collect();
-    match (out.status.code(), bases.as_slice()) {
-        (Some(0), [one]) => oid(algorithm, one),
-        (Some(0), _) => Err(SnapshotError::Unavailable {
-            reason_code: "AMBIGUOUS_MERGE_BASE",
-            detail: format!(
-                "{} merge-bases; pass --diff-base for an explicit comparison",
-                bases.len()
-            ),
-        }),
-        (Some(1), []) => {
-            let shallow = git.stdout(["rev-parse", "--is-shallow-repository"])? == b"true\n";
-            Err(SnapshotError::Unavailable {
-                reason_code: if shallow {
-                    "SHALLOW_HISTORY"
-                } else {
-                    "NO_MERGE_BASE"
-                },
-                detail: "target and head share no available history; deepen the clone or pass \
-                         --diff-base"
-                    .into(),
-            })
-        }
-        _ => Err(SnapshotError::Git(
-            String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-        )),
-    }
-}
-
 fn repo_path(raw: &[u8], limitations: &mut Vec<String>) -> Result<RepoPath, SnapshotError> {
     let text = String::from_utf8_lossy(raw);
     if str::from_utf8(raw).is_err() {
@@ -524,11 +464,14 @@ fn is_text(side: Option<&SideContent>) -> bool {
     side.is_some_and(|s| matches!(s.side.content, ContentKind::Text | ContentKind::NonUtf8Text))
 }
 
+/// `project`: there is no diff base, so the head's own markers are the only word on what is
+/// generated.
 fn file_change(
     git: &Git,
     algorithm: GitHashAlgorithm,
     entry: &RawEntry,
     max_blob_bytes: u64,
+    project: bool,
 ) -> Result<FileChange, SnapshotError> {
     let mut limitations = Vec::new();
     let old = read_side(
@@ -572,7 +515,8 @@ fn file_change(
     };
     // A marker the change itself writes is the author's word, not the target's: it hides the
     // file from the models but the review says so.
-    let generated = old.as_ref().is_some_and(|s| s.generated);
+    let generated = old.as_ref().is_some_and(|s| s.generated)
+        || (project && new.as_ref().is_some_and(|s| s.generated));
     Ok(FileChange {
         status: entry.status,
         generated,

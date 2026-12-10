@@ -4143,6 +4143,22 @@
         ],
         "type": "object"
       },
+      "ProjectScope": {
+        "description": "A project review: the whole head, or the files `paths` globs match, against the empty tree\nas an explicit diff base; `target_tip` is the committed head whose policy is read.",
+        "properties": {
+          "paths": {
+            "description": "Globs the review was narrowed to; empty for the whole head.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "type": "object"
+      },
       "Provenance": {
         "properties": {
           "engine_version": {
@@ -5959,6 +5975,17 @@
           },
           "id": {
             "$ref": "#/components/schemas/SourceSnapshotId"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectScope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for a project review instead of a change."
           },
           "repository": {
             "description": "Opaque repository identity, not a host path.",

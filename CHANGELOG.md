@@ -8,6 +8,15 @@ change CLI flags, JSON schemas, or the database schema.
 
 ### Added
 
+- **Project review.** `sych review --project [--path GLOB]…` reviews the whole
+  head instead of a change, with the free checks for now: architecture on
+  every project of the head (existing debt raised as improvements), every
+  pinned linter on every file it selects (each located diagnostic a low
+  improvement), and the secret scan on every file. The rules written for
+  changes are not applied, the report shows excerpts without diffs, and a
+  project past `tooling.indexers.max_projects` is a named gap, in change
+  reviews too. Pinned linters now run in batches of at most 200 files.
+
 - **First-run setup.** `sych setup` writes the personal config for one model
   (OpenRouter, OpenCode Go, a ChatGPT or GLM Coding Plan subscription, or a
   local OpenAI-compatible server with a zero price card) with one profile on

@@ -18,6 +18,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
 
+use sych_core::architecture::PROJECTS_LEFT_OUT;
 use sych_core::{BackendStatus, Language, RepoPath, SourceSide, glob_match, sha256};
 
 use crate::git::{LocalSnapshot, Materialized};
@@ -30,6 +31,9 @@ const CACHE_ENTRIES: usize = 64;
 
 /// A materialized side: its root directory and what was written there.
 pub type Side<'a> = (&'a Path, &'a Materialized);
+
+/// A project's language and directory, `""` for the repository's root.
+pub type Project = (Language, String);
 
 /// One project and its model on each side.
 pub struct Analysis {
@@ -45,14 +49,14 @@ pub struct Analysis {
 
 /// The projects the diff touches, by the source and manifest files it changes, root first,
 /// but those whose directory a glob of `skip` (labelled fixture data) matches; at most `most`
-/// of them, and how many more were left out.
+/// of them, and those left out.
 pub fn projects(
     snapshot: &LocalSnapshot,
     head: Side<'_>,
     base: Option<Side<'_>>,
     skip: &[String],
     most: usize,
-) -> (Vec<(Language, String)>, usize) {
+) -> (Vec<Project>, Vec<Project>) {
     let mut found = BTreeSet::new();
     for file in &snapshot.manifest.files {
         for (side, workspace) in [(&file.new, Some(head)), (&file.old, base)] {
@@ -68,13 +72,12 @@ pub fn projects(
         }
     }
     let fixture = |dir: &str| !dir.is_empty() && skip.iter().any(|g| glob_match(g, dir));
-    let mut found: Vec<(Language, String)> = found
+    let mut found: Vec<Project> = found
         .into_iter()
         .filter(|(_, dir, _)| !fixture(dir))
         .map(|(_, dir, l)| (l, dir))
         .collect();
-    let more = found.len().saturating_sub(most);
-    found.truncate(most);
+    let more = found.split_off(most.min(found.len()));
     (found, more)
 }
 
@@ -164,9 +167,14 @@ pub fn collect(snapshot: &LocalSnapshot, options: &Options<'_>, skip: &[String])
         .map(|(i, (language, dir))| {
             let scratch = scratch.path().join(format!("project-{i}"));
             let mut limitations = Vec::new();
-            if more > 0 && i == 0 {
+            if !more.is_empty() && i == 0 {
+                let names: Vec<String> = more
+                    .iter()
+                    .map(|(l, d)| format!("{l:?} project {}", if d.is_empty() { "." } else { d }))
+                    .collect();
                 limitations.push(format!(
-                    "{more} more projects the change touches are not analysed: one review analyses {most} (tooling.indexers.max_projects)"
+                    "{PROJECTS_LEFT_OUT}: {} not analysed: one review analyses {most} (tooling.indexers.max_projects)",
+                    names.join(", ")
                 ));
             }
 

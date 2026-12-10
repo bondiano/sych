@@ -273,7 +273,10 @@ fn a_change_touches_the_outermost_cargo_workspace_and_the_nearest_project_of_the
             (Language::Typescript, "web"),
         ]
     );
-    assert_eq!(more, 0, "web/app, the fifth, is labelled fixture data");
+    assert!(
+        more.is_empty(),
+        "web/app, the fifth, is labelled fixture data"
+    );
 }
 
 /// What the run must never do: each marker file appears only if repository code ran.
