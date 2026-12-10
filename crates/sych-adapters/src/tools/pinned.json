@@ -57,26 +57,26 @@
       }
     },
     {
-      "name": "actionlint",
-      "version": "1.7.12",
+      "name": "jactionlint",
+      "version": "2.6.0",
       "archive": "tar-gzip",
-      "binary": "actionlint",
+      "binary": "jactionlint",
       "targets": {
         "aarch64-linux": {
-          "url": "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_arm64.tar.gz",
-          "sha256": "325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6"
+          "url": "https://github.com/jdx/jactionlint/releases/download/v2.6.0/jactionlint_2.6.0_linux_arm64.tar.gz",
+          "sha256": "c726185a85f26d09aa94ea556509a19827979074b35d65f357f3a4947573e934"
         },
         "x86_64-linux": {
-          "url": "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz",
-          "sha256": "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+          "url": "https://github.com/jdx/jactionlint/releases/download/v2.6.0/jactionlint_2.6.0_linux_amd64.tar.gz",
+          "sha256": "d5400967b8f0d3a5ae9a4cee21f56400a50eb3f05d0cbb4ef17184f17f0760c8"
         },
         "aarch64-macos": {
-          "url": "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_darwin_arm64.tar.gz",
-          "sha256": "aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f"
+          "url": "https://github.com/jdx/jactionlint/releases/download/v2.6.0/jactionlint_2.6.0_darwin_arm64.tar.gz",
+          "sha256": "c3f373c7eac668aacb390b9c802cf4b5e2ad1a11b0b0c0aea6b04ca0cfa0c018"
         },
         "x86_64-macos": {
-          "url": "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_darwin_amd64.tar.gz",
-          "sha256": "5b44c3bc2255115c9b69e30efc0fecdf498fdb63c5d58e17084fd5f16324c644"
+          "url": "https://github.com/jdx/jactionlint/releases/download/v2.6.0/jactionlint_2.6.0_darwin_amd64.tar.gz",
+          "sha256": "aa89c49ad5c9530f2308f18333166050f97f14d420f478a8225d043bef1e2cab"
         }
       }
     },
@@ -277,6 +277,122 @@
         "x86_64-macos": {
           "url": "https://github.com/oasdiff/oasdiff/releases/download/v1.37.0/oasdiff_1.37.0_darwin_all.tar.gz",
           "sha256": "eccf5b9f46e689f8adcd79b79d4fdbde26a28301b6a74a0b449ad6a49e187e45"
+        }
+      }
+    },
+    {
+      "name": "hadolint",
+      "version": "2.15.1",
+      "archive": "binary",
+      "binary": "hadolint",
+      "targets": {
+        "aarch64-linux": {
+          "url": "https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-linux-arm64",
+          "sha256": "f6198ef8090f404dbb771abfee086eb8c48ac177f30da7fd3510aca35b344b5d"
+        },
+        "x86_64-linux": {
+          "url": "https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-linux-x86_64",
+          "sha256": "c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507"
+        },
+        "aarch64-macos": {
+          "url": "https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-macos-arm64",
+          "sha256": "5c09f3213f8e40406abe048233d985eebef336d4a6a20021be47fadb6cf480a2"
+        },
+        "x86_64-macos": {
+          "url": "https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-macos-x86_64",
+          "sha256": "ffe9bb18b23d5ed1eae50237aecdbb523d016e96da0bd4e7aa432040acfc3fde"
+        }
+      }
+    },
+    {
+      "name": "shellcheck",
+      "version": "0.11.0",
+      "archive": "tar-xz",
+      "binary": "shellcheck-v0.11.0/shellcheck",
+      "targets": {
+        "aarch64-linux": {
+          "url": "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.aarch64.tar.xz",
+          "sha256": "12b331c1d2db6b9eb13cfca64306b1b157a86eb69db83023e261eaa7e7c14588"
+        },
+        "x86_64-linux": {
+          "url": "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz",
+          "sha256": "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"
+        },
+        "aarch64-macos": {
+          "url": "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.darwin.aarch64.tar.xz",
+          "sha256": "56affdd8de5527894dca6dc3d7e0a99a873b0f004d7aabc30ae407d3f48b0a79"
+        },
+        "x86_64-macos": {
+          "url": "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.darwin.x86_64.tar.xz",
+          "sha256": "3c89db4edcab7cf1c27bff178882e0f6f27f7afdf54e859fa041fca10febe4c6"
+        }
+      }
+    },
+    {
+      "name": "kubeconform",
+      "version": "0.8.0",
+      "archive": "tar-gzip",
+      "binary": "kubeconform",
+      "targets": {
+        "aarch64-linux": {
+          "url": "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-arm64.tar.gz",
+          "sha256": "1f53fc8e81258197a35e8603054162a5af1de8c5af13746c71ab680d9534ed87"
+        },
+        "x86_64-linux": {
+          "url": "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz",
+          "sha256": "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883"
+        },
+        "aarch64-macos": {
+          "url": "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-darwin-arm64.tar.gz",
+          "sha256": "f84f4dfbebf4a6b0b230385fa065a39ea35e02608c2b50d025dcf64775a69d67"
+        },
+        "x86_64-macos": {
+          "url": "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-darwin-amd64.tar.gz",
+          "sha256": "71dbc87ac9f24099a62b93570e65aa06312ba6ac8aea63b7f86e9d999edf5a92"
+        }
+      }
+    },
+    {
+      "name": "kubernetes-schemas",
+      "version": "1.35.12",
+      "archive": "file-list",
+      "binary": "SHA256SUMS",
+      "targets": {
+        "aarch64-linux": {
+          "url": "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/8f3a9bddccbbf525cf0ec3580f752659011e1fa8/v1.35.12-standalone-strict/",
+          "sha256": "b4c57d1fd034f3152f56e77d65d4da84025aa579106450833319a10e4b6fee2f"
+        },
+        "x86_64-linux": {
+          "url": "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/8f3a9bddccbbf525cf0ec3580f752659011e1fa8/v1.35.12-standalone-strict/",
+          "sha256": "b4c57d1fd034f3152f56e77d65d4da84025aa579106450833319a10e4b6fee2f"
+        },
+        "aarch64-macos": {
+          "url": "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/8f3a9bddccbbf525cf0ec3580f752659011e1fa8/v1.35.12-standalone-strict/",
+          "sha256": "b4c57d1fd034f3152f56e77d65d4da84025aa579106450833319a10e4b6fee2f"
+        },
+        "x86_64-macos": {
+          "url": "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/8f3a9bddccbbf525cf0ec3580f752659011e1fa8/v1.35.12-standalone-strict/",
+          "sha256": "b4c57d1fd034f3152f56e77d65d4da84025aa579106450833319a10e4b6fee2f"
+        }
+      }
+    },
+    {
+      "name": "agnix",
+      "version": "0.61.0",
+      "archive": "tar-gzip",
+      "binary": "agnix",
+      "targets": {
+        "aarch64-linux": {
+          "url": "https://github.com/agent-sh/agnix/releases/download/v0.61.0/agnix-aarch64-unknown-linux-gnu.tar.gz",
+          "sha256": "2aee359485056067da9919a8b8f3a357cfb996cf1b2b3f864380c4b8a43217a9"
+        },
+        "x86_64-linux": {
+          "url": "https://github.com/agent-sh/agnix/releases/download/v0.61.0/agnix-x86_64-unknown-linux-gnu.tar.gz",
+          "sha256": "cfc8f4c5a51d023bbc8742fb84f420b12d3d49b621c8ccfb7382c5f73944ad09"
+        },
+        "aarch64-macos": {
+          "url": "https://github.com/agent-sh/agnix/releases/download/v0.61.0/agnix-aarch64-apple-darwin.tar.gz",
+          "sha256": "fb5ea3752ffbfe4b6e19de22554032371d3b240ee4071ec3b8af4f3a4064151e"
         }
       }
     }

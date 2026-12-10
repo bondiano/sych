@@ -1,18 +1,23 @@
 //! Pinned linters on the head's changed files: ruff for Python, oxlint for JS/TS (also where no
 //! TypeScript backend applies), sqruff for SQL, squawk for PostgreSQL migrations, vacuum for
 //! `OpenAPI` and `AsyncAPI` 3 specifications, mago for PHP, jarl for R, clj-kondo for Clojure,
-//! actionlint and zizmor for GitHub workflows. Each is a single verified binary that reads source
+//! hadolint for Dockerfiles, shellcheck for shell scripts, kubeconform for Kubernetes manifests
+//! (against pinned schemas), agnix for coding-agent configuration, jactionlint and zizmor for
+//! GitHub workflows, actions and Dependabot. Each is a single verified binary that reads source
 //! and its own config but never executes repository code: it runs on a materialized head with an
 //! empty `PATH` and `HOME`, no network options, and a time bound. `oasdiff` checks `DIFF_BASE` vs
 //! `HEAD` `OpenAPI` specifications for breaking changes (see [`oasdiff`]), and `easement` checks the
 //! architecture of each project an `easement.yml` roots (see [`easement`]).
 
 pub(crate) mod easement;
+mod isolate;
+mod kubeconform;
 mod linters;
 mod oasdiff;
 pub(crate) mod run;
 mod specs;
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
@@ -126,6 +131,7 @@ pub fn collect(snapshot: &LocalSnapshot, options: &Options<'_>) -> Vec<LintFacts
             facts
         })
         .collect();
+    drop_workflow_overlaps(&mut out);
     out.extend(oasdiff::collect(
         snapshot,
         &oasdiff_pairs,
@@ -203,10 +209,11 @@ fn run_linter(
     }
 
     let mut args: Vec<String> = linter.args.iter().map(|a| (*a).to_owned()).collect();
-    if let Err(err) = isolate(
+    if let Err(err) = isolate::isolate(
         linter.tool,
         root,
         scratch,
+        resolve,
         &mut args,
         &mut facts.config,
         &mut facts.limitations,
@@ -267,8 +274,17 @@ fn run_batch(
     } else {
         match linter.format {
             Format::Sarif => sarif(&stdout, linter.tool),
-            Format::ActionlintJson => run::actionlint(&stdout),
             Format::SquawkJson => run::squawk(&stdout, out.status.code()),
+            Format::ShellcheckJson => run::shellcheck(&stdout, out.status.code()),
+            Format::KubeconformJson => kubeconform::parse(&stdout, root).map(|parsed| {
+                // shortcut: a batch that validated nothing marks the whole run unchecked; per-batch
+                // status would need per-file statuses in `LintFacts`.
+                if parsed.validated == 0 && !parsed.unchecked.is_empty() {
+                    facts.status = BackendStatus::Unsupported;
+                }
+
+                (parsed.diagnostics, parsed.unchecked)
+            }),
         }
     };
     match parsed {
@@ -295,6 +311,28 @@ fn run_batch(
                 linter.tool
             ));
         }
+    }
+}
+
+/// jactionlint's correctness profile shares rules such as `template-injection` with zizmor: one
+/// report per file, line and rule, zizmor's, as long as zizmor's report is usable.
+fn drop_workflow_overlaps(out: &mut [LintFacts]) {
+    let zizmor: HashSet<(String, u32, String)> = out
+        .iter()
+        .filter(|f| f.producer.name == "zizmor" && f.status == BackendStatus::Ready)
+        .flat_map(|f| &f.diagnostics)
+        .filter_map(|d| {
+            let rule = d.code.as_deref()?;
+            let rule = rule.strip_prefix("zizmor/").unwrap_or(rule);
+            Some((d.path.clone(), d.line, rule.to_owned()))
+        })
+        .collect();
+    for facts in out.iter_mut().filter(|f| f.producer.name == "jactionlint") {
+        facts.diagnostics.retain(|d| {
+            d.code
+                .as_ref()
+                .is_none_or(|rule| !zizmor.contains(&(d.path.clone(), d.line, rule.clone())))
+        });
     }
 }
 
@@ -331,76 +369,6 @@ fn changed_config(snapshot: &LocalSnapshot, configs: &[&str]) -> Option<String> 
             changed.join(", ")
         )
     })
-}
-
-/// Arguments that keep a linter off project code its configuration would run, each with the
-/// limitation it costs.
-fn isolate(
-    tool: &str,
-    root: &Path,
-    scratch: &Path,
-    args: &mut Vec<String>,
-    config: &mut Vec<String>,
-    limitations: &mut Vec<String>,
-) -> Result<(), String> {
-    if tool == "oxlint" && run::oxlint_runs_code(root) {
-        let isolated = scratch.join("oxlintrc.json");
-        fs::write(&isolated, "{}").map_err(|e| e.to_string())?;
-        args.extend([
-            "--disable-nested-config".into(),
-            "-c".into(),
-            isolated.display().to_string(),
-        ]);
-        config.clear();
-        limitations.push(
-            "the project's oxlint configuration loads JS plugins or a JS config, which would \
-             run repository code: default rules were used instead"
-                .into(),
-        );
-    }
-
-    if tool == "squawk" && !root.join(".squawk.toml").is_file() {
-        let empty = scratch.join("squawk.toml");
-        fs::write(&empty, "").map_err(|e| e.to_string())?;
-        args.extend(["--config".into(), empty.display().to_string()]);
-    }
-
-    if tool == "vacuum" {
-        let (present, unsafe_config) = specs::inspect_vacuum_config(root)?;
-        if unsafe_config {
-            let isolated = scratch.join("vacuum.conf.yaml");
-            fs::write(&isolated, "{}\n").map_err(|e| e.to_string())?;
-            args.extend(["--config".into(), isolated.display().to_string()]);
-            config.clear();
-            limitations.push(
-                "the project's vacuum configuration loads custom functions or external rulesets, \
-                 which could run repository code or make network calls: default rules were used \
-                 instead"
-                    .into(),
-            );
-        } else {
-            *config = present;
-        }
-    }
-
-    if tool == "clj-kondo" {
-        let empty = scratch.join("clj-kondo-config");
-        fs::create_dir_all(&empty).map_err(|e| e.to_string())?;
-        args.extend([
-            "--config-dir".into(),
-            empty.display().to_string(),
-            "--lint".into(),
-        ]);
-        if root.join(".clj-kondo").is_dir() {
-            limitations.push(
-                "the project's .clj-kondo configuration was not read: its hooks and imported \
-                 configs run repository code; default rules were used instead"
-                    .into(),
-            );
-        }
-    }
-
-    Ok(())
 }
 
 /// SARIF through the CI reader, so locations and limits follow one implementation.

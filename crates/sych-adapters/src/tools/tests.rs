@@ -45,6 +45,12 @@ fn manifest_pins_every_tool_for_supported_hosts() {
             "aarch64-macos",
             "x86_64-macos",
         ] {
+            // agnix publishes no Intel macOS build: that host reports it unsupported.
+            if (tool.name.as_str(), target) == ("agnix", "x86_64-macos") {
+                assert!(!tool.targets.contains_key(target));
+                continue;
+            }
+
             let artifact = &tool.targets[target];
             assert!(artifact.url.starts_with("https://"), "{}", tool.name);
             assert_eq!(artifact.sha256.len(), 64, "{}", tool.name);
@@ -63,8 +69,13 @@ fn manifest_pins_every_tool_for_supported_hosts() {
         "mago",
         "jarl",
         "clj-kondo",
-        "actionlint",
+        "jactionlint",
         "zizmor",
+        "hadolint",
+        "shellcheck",
+        "kubeconform",
+        "kubernetes-schemas",
+        "agnix",
         "easement",
         "node",
         "scip-go",
@@ -242,6 +253,62 @@ fn a_pnpm_lock_tool_is_pinned_by_its_lockfile() {
     for artifact in tool.targets.values() {
         assert_eq!(artifact.sha256, sha256(lock.as_bytes()).hex());
     }
+}
+
+#[test]
+fn a_file_list_tool_is_pinned_by_its_list() {
+    let tool = sole_pinned("kubernetes-schemas").expect("pinned");
+    assert_eq!(tool.archive, ArchiveKind::FileList);
+    let list = files::list(&tool.name).expect("list");
+    assert!(list.contains("  deployment-apps-v1.json\n"));
+    for artifact in tool.targets.values() {
+        assert_eq!(artifact.sha256, sha256(list.as_bytes()).hex());
+    }
+}
+
+#[tokio::test]
+async fn a_file_list_installs_each_verified_file_and_refuses_a_tampered_one() {
+    let list = format!(
+        "{}  a.json\n{}  b.json\n",
+        sha256(b"A").hex(),
+        sha256(b"B").hex()
+    );
+    let pinned = tool(ArchiveKind::FileList, "SUMS");
+    let artifact = Artifact {
+        url: "https://example.invalid/base/".into(),
+        sha256: sha256(list.as_bytes()).hex().to_owned(),
+        binary: None,
+    };
+    let root = tempfile::tempdir().expect("tempdir");
+    let dir = root.path().join("t/1/host");
+    let mut fetch = |url: String| async move {
+        assert!(url.starts_with("https://example.invalid/base/"), "{url}");
+        Ok(if url.ends_with("/a.json") { b"A" } else { b"B" }.to_vec())
+    };
+    files::install_list(&list, &pinned, &artifact, &dir, &mut fetch)
+        .await
+        .expect("install");
+    assert_eq!(fs::read(dir.join("b.json")).expect("b"), b"B");
+    assert_eq!(fs::read_to_string(dir.join("SUMS")).expect("list"), list);
+
+    let other = root.path().join("t/2/host");
+    let mut tampered = |_: String| async { Ok(b"X".to_vec()) };
+    let err = files::install_list(&list, &pinned, &artifact, &other, &mut tampered)
+        .await
+        .expect_err("tampered");
+    assert!(matches!(err, ToolError::Checksum { .. }), "{err}");
+    assert!(!other.exists());
+}
+
+#[tokio::test]
+async fn a_target_without_a_build_is_unsupported() {
+    let root = tempfile::tempdir().expect("cache");
+    let agnix = sole_pinned("agnix").expect("pinned");
+    let err = ToolCache::new(root.path().to_owned())
+        .ensure(agnix, "x86_64-macos")
+        .await
+        .expect_err("no build");
+    assert!(matches!(err, ToolError::Unsupported(_)), "{err}");
 }
 
 /// Installs the easement indexers that are built or installed rather than unpacked:

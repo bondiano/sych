@@ -31,8 +31,12 @@ issue `Pinned tool freshness report`, который закрывается са
 
 Линтеры закреплены по той же схеме (релиз GitHub, SHA-256 из дайджеста релиза): ruff `0.17.2`, oxlint `1.89.0`,
 sqruff `0.43.0`, squawk `2.72.0` (готовый бинарник), vacuum `0.43.0`, oasdiff `1.37.0`, mago `1.59.0`, jarl `0.7.1`,
-clj-kondo `2026.10.26`, actionlint `1.7.12`, zizmor `1.31.1`, easement `0.6.1` (`.tar.xz`); см. раздел
-[Закрепленные линтеры](#закрепленные-линтеры). Индексаторы easement: Node `26.13.0` (`.tar.xz`, SHA-256 из релизного
+clj-kondo `2026.10.26`, jactionlint `2.6.0`, zizmor `1.31.1`, hadolint `2.15.1` (готовый бинарник), shellcheck `0.11.0`
+(`.tar.xz`), kubeconform `0.8.0`, agnix `0.61.0` (сборки для Intel macOS нет: там `UNSUPPORTED`), easement `0.6.1`
+(`.tar.xz`); см. раздел [Закрепленные линтеры](#закрепленные-линтеры). kubeconform проверяет манифесты по
+standalone-strict JSON-схемам Kubernetes `1.35.12` из `yannh/kubernetes-json-schema` на фиксированном коммите: по файлу на
+вид ресурса, каждый закреплен в собственном [списке `sha256sum`](../../crates/sych-adapters/src/tools/kubernetes-schemas.sha256)
+(`archive: file-list`; `sha256` относится к списку). Индексаторы easement: Node `26.13.0` (`.tar.xz`, SHA-256 из релизного
 `SHASUMS256.txt`), scip-python `0.6.8` (архив npm с автономным бандлом), scip-typescript `0.6.1` (устанавливается
 закрепленным pnpm `12.14.0` по поддерживаемому Sych
 [lock-файлу](../../crates/sych-adapters/src/tools/npm/scip-typescript/pnpm-lock.yaml), содержащему контрольные суммы
@@ -283,12 +287,16 @@ workspace через `uv`); настройки читаются из `pyproject.
 | mago | `.php` | `--no-extensions --no-version-check lint --reporting-format sarif`; хосты расширений из конфига представляют собой неизолированные процессы и никогда не запускаются, `analyze` не вызывается (требует `vendor/`) | `mago.{toml,yaml,yml,json}`, `mago.dist.*` |
 | clj-kondo | `.clj`, `.cljs`, `.cljc` | `--repro --cache false --config '{:output {:format :sarif}}' --config-dir <empty> --lint` (релиз в zip; статическая сборка на x86_64 Linux) | не читается: проектный каталог `.clj-kondo` игнорируется, так как его хуки и импортируемые конфиги исполняют код Clojure из репозитория; при наличии каталога в ограничения пишется переход на стандартные правила |
 | jarl | `.r`, `.R` | `check --output-format sarif`; при пустом `PATH` бинарник не находит `Rscript`, поэтому привязанные к пакетам правила (запускающие R в проекте) пропускаются | `jarl.toml`, `.jarl.toml` |
-| actionlint | `.github/workflows/*.y(a)ml` | `-shellcheck= -pyflakes= -format '{{json .}}'` | `.github/actionlint.y(a)ml` |
+| hadolint | `Dockerfile`, `Dockerfile.*`, `Containerfile`, `*.dockerfile` (кроме `*.dockerignore`) | `--no-color --no-fail --format sarif`; скрипты `RUN` проверяет встроенный в hadolint ShellCheck | `.hadolint.y(a)ml` |
+| shellcheck | `*.sh`, `*.bash` и файлы без расширения, чей shebang называет sh, bash, dash или ksh | `--format=json1`; находки в файлах вне репозитория, куда ведет `source`, отбрасываются | `.shellcheckrc`, `shellcheckrc` (и вложенные рядом со скриптом) |
+| kubeconform | `*.y(a)ml` с `apiVersion:` и `kind:` верхнего уровня и без `{{` (Helm и другие шаблоны нельзя проверить до рендеринга) | `-strict -output json -verbose -schema-location <закрепленные схемы>/{{ .ResourceKind }}{{ .KindSuffix }}.json`, ничего удаленного. Находка привязывается к ключу, которым кончается ее JSON-путь, внутри документа ресурса. Вид ресурса вне закрепленных схем (`Deployment`, `StatefulSet`, `DaemonSet`, `Job`, `CronJob`, `Service`, `Ingress`, `NetworkPolicy`, `ConfigMap`, `Secret`, `ServiceAccount`, `Role`, `RoleBinding`, `ClusterRole`, `ClusterRoleBinding`, `PersistentVolumeClaim`, `Namespace`, `HorizontalPodAutoscaler` v1/v2, `PodDisruptionBudget`) дает ограничение с его названием; прогон, не проверивший ни одного ресурса, получает `UNSUPPORTED` | нет |
+| agnix | `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `SKILL.md`, `.mcp.json`, `.cursorrules`, `.windsurfrules`, `.github/copilot-instructions.md`, файлы в `.claude/`, `.claude-plugin/`, `.cursor/`, `.codex/`, `.gemini/`, `.clinerules/`, `.github/{instructions,agents,prompts}/` | `--format sarif` | `.agnix.toml`; если его `extend` называет файл вне репозитория, вместо него берется пустой конфиг (`-c`) с ограничением |
+| jactionlint | workflow-файлы, `action.y(a)ml`, `.github/dependabot.y(a)ml` | `--no-online --no-color --profile correctness --pyflakes= --format sarif --shellcheck=<закрепленный shellcheck>`: профиль correctness проверяет то же, что actionlint, плюс составные actions и Dependabot; безопасность покрывает zizmor | первый из `.github/jactionlint.y(a)ml`, `.github/actionlint.y(a)ml`, передается через `-c` (в рабочем каталоге нет `.git`, и сам jactionlint его не найдет); конфиг, чьи `extends` или `baseline` выходят за репозиторий, не используется, с ограничением |
 | zizmor | workflow-файлы, `action.y(a)ml`, `.github/dependabot.yml` | `--offline --format sarif` | `zizmor.yml`, `.github/zizmor.yml` |
 | easement | измененные файлы `.rs`, `.go`, TS/JS и `.py`, манифесты и файлы политики внутри каталога, содержащего на head `easement.yml` | `check --format json --no-cache` для каждого такого проекта в пределах лимитов `tooling.indexers` (по умолчанию 600 с и 4096 MiB резидентной памяти на проект) | `easement.yml`, наследуемые через `extends` файлы (один уровень), `baseline` (по умолчанию `easement.baseline.yml`) и `diagram` |
 
 Сторона head материализуется из объектов Git (так же, как для языковых серверов), и линтер запускается в ней с очищенным
-окружением: пустой `PATH` (actionlint не найдет shellcheck, oxlint не найдет node), пустой временный каталог в `HOME` (без
+окружением: пустой `PATH` (oxlint не найдет node; jactionlint получает закрепленный shellcheck по пути), пустой временный каталог в `HOME` (без
 пользовательских настроек и ключей) и таймаут не более 120 с. Линтеры и языковые серверы выполняются под
 `bwrap --unshare-net` (файловая система хоста как есть, сеть отключена) везде, где bwrap может создать сетевое пространство
 имен; где не может (например, внутри контейнера без пользовательских пространств имен), они работают с сетью хоста, а их
@@ -341,8 +349,10 @@ workspace через `uv`); настройки читаются из `pyproject.
 В пакете единицы ревью срабатывания на измененных строках head помечаются `REFUTING` (`lint <linter> <level> <rule>: …`);
 срабатывания на неизмененных строках в пакет не включаются, если только они не записаны в `introduced` (`easement`,
 `oasdiff`). Линтер, который не удалось скачать или запустить, дает пробел `LINT_UNAVAILABLE`: его молчание не трактуется
-как чистый результат. Находки по workflow-файлам (actionlint, zizmor) добавляются в пакет любого языка и дополняют правило
-`TEST-INTEGRITY`. Инструменты ESLint, clippy, golangci-lint и mypy/pyright напрямую не запускаются, так как они исполняют
+как чистый результат. Находки по workflow-файлам (jactionlint, zizmor) добавляются в пакет любого языка и дополняют правило
+`TEST-INTEGRITY`. Профиль correctness у jactionlint делит несколько правил с zizmor (`template-injection`,
+`hardcoded-container-credentials`): если оба сообщают одно правило на одной строке, остается только находка zizmor, если
+сам zizmor не упал. Инструменты ESLint, clippy, golangci-lint и mypy/pyright напрямую не запускаются, так как они исполняют
 проектные конфиги и плагины или требуют сборки; их отчеты принимаются из CI (SARIF, JSON от cargo и другие форматы).
 
 Языки, чьи серверы и линтеры требуют собственной среды выполнения и сборки (Java, Kotlin и Scala на JVM, Elixir на BEAM,

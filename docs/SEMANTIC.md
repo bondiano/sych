@@ -30,7 +30,11 @@ quiet gets `"stable_exception": "<reason>"` in its manifest entry.
 
 Linters are pinned the same way (GitHub release, SHA-256 from the release digest): ruff `0.17.2`, oxlint `1.89.0`, sqruff `0.43.0`,
 squawk `2.72.0` (raw binary), vacuum `0.43.0`, oasdiff `1.37.0`, mago `1.59.0`, jarl `0.7.1`, clj-kondo `2026.10.26`,
-actionlint `1.7.12`, zizmor `1.31.1`, easement `0.6.1` (`.tar.xz`); see [Pinned linters](#pinned-linters). easement's indexers: Node `26.13.0` (`.tar.xz`, SHA-256 from the release `SHASUMS256.txt`),
+jactionlint `2.6.0`, zizmor `1.31.1`, hadolint `2.15.1` (raw binary), shellcheck `0.11.0` (`.tar.xz`), kubeconform `0.8.0`,
+agnix `0.61.0` (no Intel macOS build: `UNSUPPORTED` there), easement `0.6.1` (`.tar.xz`); see [Pinned linters](#pinned-linters).
+kubeconform validates against the standalone-strict JSON schemas of Kubernetes `1.35.12` from
+`yannh/kubernetes-json-schema` at a fixed commit, one file per kind, each pinned in a Sych-owned
+[`sha256sum` list](../crates/sych-adapters/src/tools/kubernetes-schemas.sha256) (`archive: file-list`; `sha256` is the list's). easement's indexers: Node `26.13.0` (`.tar.xz`, SHA-256 from the release `SHASUMS256.txt`),
 scip-python `0.6.8` (the npm tarball, a self-contained bundle), scip-typescript `0.6.1` (installed by the pinned pnpm
 `12.14.0` from a Sych-owned [lockfile](../crates/sych-adapters/src/tools/npm/scip-typescript/pnpm-lock.yaml) that holds the
 integrity of every package, scripts off; `sha256` is the lockfile's) and scip-go `0.2.9` (built with the pinned Go, like gopls).
@@ -262,12 +266,16 @@ execute repository code and work without project setup:
 | mago | `.php` | `--no-extensions --no-version-check lint --reporting-format sarif` — extension hosts from the config are unsandboxed processes and are never started; `analyze` is not run (it needs `vendor/`) | `mago.{toml,yaml,yml,json}`, `mago.dist.*` |
 | clj-kondo | `.clj`, `.cljs`, `.cljc` | `--repro --cache false --config '{:output {:format :sarif}}' --config-dir <empty> --lint` (zip release; static build on x86_64 Linux) | none: the project's `.clj-kondo` is never read, because its hooks and imported configs run repository Clojure; when it exists, a limitation says default rules were used |
 | jarl | `.r`, `.R` | `check --output-format sarif`; with an empty `PATH` it finds no `Rscript`, so package-specific rules (which would start R in the project) are skipped | `jarl.toml`, `.jarl.toml` |
-| actionlint | `.github/workflows/*.y(a)ml` | `-shellcheck= -pyflakes= -format '{{json .}}'` | `.github/actionlint.y(a)ml` |
+| hadolint | `Dockerfile`, `Dockerfile.*`, `Containerfile`, `*.dockerfile` (not `*.dockerignore`) | `--no-color --no-fail --format sarif`; `RUN` scripts go through hadolint's built-in ShellCheck | `.hadolint.y(a)ml` |
+| shellcheck | `*.sh`, `*.bash`, and extension-less files whose shebang names sh, bash, dash or ksh | `--format=json1`; findings in files a `source` reaches outside the repository are dropped | `.shellcheckrc`, `shellcheckrc` (also nested ones next to a script) |
+| kubeconform | `*.y(a)ml` with a top-level `apiVersion:` and `kind:` and no `{{` (Helm and other templates cannot be validated before rendering) | `-strict -output json -verbose -schema-location <pinned schemas>/{{ .ResourceKind }}{{ .KindSuffix }}.json`, nothing remote. A finding is anchored at the key its JSON path ends with inside the resource's document. A kind outside the pinned schemas (`Deployment`, `StatefulSet`, `DaemonSet`, `Job`, `CronJob`, `Service`, `Ingress`, `NetworkPolicy`, `ConfigMap`, `Secret`, `ServiceAccount`, `Role`, `RoleBinding`, `ClusterRole`, `ClusterRoleBinding`, `PersistentVolumeClaim`, `Namespace`, `HorizontalPodAutoscaler` v1/v2, `PodDisruptionBudget`) is a limitation naming it; a run that validated no resource at all is `UNSUPPORTED` | none |
+| agnix | `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `SKILL.md`, `.mcp.json`, `.cursorrules`, `.windsurfrules`, `.github/copilot-instructions.md`, files under `.claude/`, `.claude-plugin/`, `.cursor/`, `.codex/`, `.gemini/`, `.clinerules/`, `.github/{instructions,agents,prompts}/` | `--format sarif` | `.agnix.toml`; if its `extend` names a file outside the repository, an empty config is used instead (`-c`) with a limitation |
+| jactionlint | workflows, `action.y(a)ml`, `.github/dependabot.y(a)ml` | `--no-online --no-color --profile correctness --pyflakes= --format sarif --shellcheck=<pinned shellcheck>`: the correctness profile is what actionlint checks, plus composite actions and Dependabot; zizmor covers the security posture | the first of `.github/jactionlint.y(a)ml`, `.github/actionlint.y(a)ml`, passed with `-c` (the workspace has no `.git`, so jactionlint would not find it); one whose `extends` or `baseline` leaves the repository is not used, with a limitation |
 | zizmor | workflows, `action.y(a)ml`, `.github/dependabot.yml` | `--offline --format sarif` | `zizmor.yml`, `.github/zizmor.yml` |
 | easement | changed `.rs`, `.go`, TS/JS and `.py` files, manifests and policy files under a directory whose head has `easement.yml` | `check --format json --no-cache` on each such project, within `tooling.indexers` (600 s and 4096 MiB resident by default) each | `easement.yml`, the files it `extends` (one level), its `baseline` (default `easement.baseline.yml`) and its `diagram` |
 
 Head is materialized from Git objects (as for language servers), and the linter runs in it with a cleared environment:
-empty `PATH` (actionlint will not find shellcheck, oxlint will not find node), `HOME` is an empty temporary directory (no
+empty `PATH` (oxlint will not find node; jactionlint gets the pinned shellcheck by its path), `HOME` is an empty temporary directory (no
 user configs or credentials), at most 120 s. Linters and language servers run under `bwrap --unshare-net` (the host
 file system as is, no network) where bwrap can make a network namespace; where it cannot (a container without user
 namespaces), they run with the host network and their facts carry `NOT_ISOLATED`. Absolute output paths are mapped to
@@ -313,8 +321,10 @@ or changed `.oasdiff.*` config) go into `introduced`, so both enter the specific
 
 In a unit's packet, findings on changed head lines are `REFUTING` (`lint <linter> <level> <rule>: …`); findings on
 unchanged lines do not enter the packet unless recorded in `introduced` (`easement`, `oasdiff`). A linter that could not be downloaded or run is the gap
-`LINT_UNAVAILABLE`: its silence is not read as a clean result. Workflow findings (actionlint, zizmor) go
-into the packet of any language and supplement TEST-INTEGRITY. ESLint, clippy, golangci-lint, mypy/pyright are not run:
+`LINT_UNAVAILABLE`: its silence is not read as a clean result. Workflow findings (jactionlint, zizmor) go
+into the packet of any language and supplement TEST-INTEGRITY. jactionlint's correctness profile shares a few rules
+with zizmor (`template-injection`, `hardcoded-container-credentials`): when both report the same rule on the same line,
+only zizmor's report is kept, unless zizmor itself failed. ESLint, clippy, golangci-lint, mypy/pyright are not run:
 they execute the project's config/plugins or require a build; their reports are accepted from CI (SARIF, cargo JSON, etc.).
 
 Languages whose servers and linters need their runtime and build — Java, Kotlin and Scala (JVM), Elixir (BEAM) and
