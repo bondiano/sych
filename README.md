@@ -132,7 +132,7 @@ just check      # what CI runs: lint + test + web-check
 | `just fmt` | format Rust code |
 | `just lint` | rustfmt check, Clippy (warnings are errors), `sych-style`, `cargo machete`, schema/workflow/script/doc gates |
 | `just test` | workspace tests; fails on stale `schemas/` |
-| `just web-check` | generate API types, lint, format check, type-check, test and build `web/` |
+| `just web-check` | generate API types, lint, Knip, format check, type-check, test, build `web/` and check its size budgets |
 | `just schemas` | regenerate JSON Schemas from the Rust DTOs |
 | `just style-fix` | apply the house style (blank line after an `if` block) |
 | `just run …` | run the CLI |

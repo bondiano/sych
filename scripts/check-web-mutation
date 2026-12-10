@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Changed-files mutation gate for the web UI (CI `web-mutation` job): runs StrykerJS on the
+# TypeScript sources under web/src that differ from the merge base with the base ref, and fails
+# when their mutation score is below `thresholds.break` in web/stryker.config.mjs. Tests,
+# declarations and shadcn-vue components are skipped, as in that config's `mutate`; single-file
+# components are skipped for the reason given there. Uncommitted changes count, so a local run
+# checks the working tree. Base ref defaults to `origin/main`; set SYCH_BASE_REF to override.
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+base="${SYCH_BASE_REF:-origin/main}"
+if ! git rev-parse --verify "${base}^{commit}" >/dev/null 2>&1; then
+    echo "check-web-mutation: base ref '$base' is missing; fetch '$base' or set SYCH_BASE_REF" >&2
+    exit 1
+fi
+
+merge_base="$(git merge-base "$base" HEAD)"
+
+files=()
+while IFS= read -r path; do
+    case "$path" in
+        *.spec.ts | *.d.ts | */__tests__/* | web/src/modules/Ui/components/ui/*) ;;
+        *) files+=("${path#web/}") ;;
+    esac
+done < <(git diff --name-only --diff-filter=AMR "$merge_base" -- 'web/src/*.ts')
+
+if ((${#files[@]} == 0)); then
+    echo "check-web-mutation: no TypeScript source under web/src changed since $base; nothing to mutate"
+    exit 0
+fi
+
+echo "check-web-mutation: mutating ${files[*]}"
+cd web
+pnpm install --frozen-lockfile
+pnpm exec stryker run --mutate "$(IFS=,; echo "${files[*]}")"

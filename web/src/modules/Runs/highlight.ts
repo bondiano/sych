@@ -17,7 +17,7 @@ import 'prismjs/components/prism-json'
 import 'prismjs/components/prism-toml'
 import 'prismjs/components/prism-bash'
 
-export type TokenKind =
+type TokenKind =
   | 'comment'
   | 'keyword'
   | 'string'
@@ -34,8 +34,8 @@ export interface HighlightSpan {
 }
 
 /** Upper bounds keeping 5,000-line or minified files instantaneous in offline reports. */
-export const MAX_HIGHLIGHT_CHARS = 80_000
-export const MAX_LINE_CHARS = 1_000
+const MAX_HIGHLIGHT_CHARS = 80_000
+const MAX_LINE_CHARS = 1_000
 
 const EXT_TO_GRAMMAR: Record<string, string> = {
   rs: 'rust',
@@ -69,7 +69,7 @@ const EXT_TO_GRAMMAR: Record<string, string> = {
   zsh: 'bash',
 }
 
-export function grammarForPath(path: string | undefined): Prism.Grammar | undefined {
+function grammarForPath(path: string | undefined): Prism.Grammar | undefined {
   if (!path) {
     return undefined
   }

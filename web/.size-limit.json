@@ -1,0 +1,9 @@
+[
+  { "name": "dashboard JS", "path": "dist/assets/*.js", "limit": "175 kB" },
+  { "name": "dashboard CSS", "path": "dist/assets/*.css", "limit": "10.5 kB" },
+  {
+    "name": "offline report",
+    "path": "../crates/sych-app/src/report_view/template.gen.html",
+    "limit": "95 kB"
+  }
+]
