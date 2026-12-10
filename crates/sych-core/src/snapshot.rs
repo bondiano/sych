@@ -26,9 +26,14 @@ pub enum ComparisonMode {
     MergeBase,
     /// `diff_base` was given explicitly for a two-dot comparison.
     ExplicitDiffBase,
-    /// A project review: `diff_base` is the empty tree, so every file of the head is in scope,
-    /// and `target_tip` is the committed head whose policy is read.
-    Project,
+}
+
+/// A project review: the whole head, or the files `paths` globs match, against the empty tree
+/// as an explicit diff base; `target_tip` is the committed head whose policy is read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectScope {
+    /// Globs the review was narrowed to; empty for the whole head.
+    pub paths: Vec<String>,
 }
 
 /// Where the reviewed head's content came from.
@@ -63,9 +68,9 @@ pub struct SourceSnapshot {
     #[serde(default, skip_serializing_if = "SnapshotHeadKind::is_committed")]
     pub head_kind: SnapshotHeadKind,
     pub comparison: ComparisonMode,
-    /// The globs a project review was narrowed to; empty for the whole head.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub paths: Vec<String>,
+    /// Set for a project review instead of a change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<ProjectScope>,
     pub source_manifest_hash: Sha256Digest,
     pub diff_manifest_hash: Sha256Digest,
     #[schemars(with = "crate::primitives::TimestampSchema")]
@@ -95,15 +100,20 @@ struct SnapshotIdentity<'a> {
     #[serde(skip_serializing_if = "SnapshotHeadKind::is_committed")]
     head_kind: SnapshotHeadKind,
     comparison: ComparisonMode,
-    #[serde(skip_serializing_if = "<[String]>::is_empty")]
-    paths: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    project: Option<&'a ProjectScope>,
     source_manifest_hash: &'a Sha256Digest,
     diff_manifest_hash: &'a Sha256Digest,
 }
 
 impl SourceSnapshot {
+    /// A project review rather than a change.
+    pub fn is_project(&self) -> bool {
+        self.project.is_some()
+    }
+
     /// Content identity: repository, three positions, uncommitted head kind, comparison mode,
-    /// a project review's paths and both manifests. Repeating the same inputs yields the same snapshot ID regardless of
+    /// a project review's scope and both manifests. Repeating the same inputs yields the same snapshot ID regardless of
     /// `target_ref`, `head_ref` or `created_at`.
     pub fn identity(&self) -> Result<SourceSnapshotId, serde_json::Error> {
         canonical_sha256(&SnapshotIdentity {
@@ -113,7 +123,7 @@ impl SourceSnapshot {
             head: &self.head,
             head_kind: self.head_kind,
             comparison: self.comparison,
-            paths: &self.paths,
+            project: self.project.as_ref(),
             source_manifest_hash: &self.source_manifest_hash,
             diff_manifest_hash: &self.diff_manifest_hash,
         })

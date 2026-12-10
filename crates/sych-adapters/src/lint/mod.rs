@@ -18,8 +18,8 @@ use std::path::Path;
 
 use serde_json::json;
 use sych_core::{
-    BackendStatus, ChangeStatus, CiDiagnostic, CiFacts, CiFormat, ComparisonMode, LintFacts,
-    Producer, SchemaVersion, SourceSide, SourceSnapshotId, canonical_sha256, sha256,
+    BackendStatus, ChangeStatus, CiDiagnostic, CiFacts, CiFormat, LintFacts, Producer,
+    SchemaVersion, SourceSide, SourceSnapshotId, canonical_sha256, sha256,
 };
 
 use crate::ci;
@@ -197,7 +197,7 @@ fn run_linter(
         .collect();
     let tracked = specs::tracked_configs_for(linter.tool, linter.configs, snapshot);
     // A project review has no change: every configuration is the project's own.
-    let project = snapshot.snapshot.comparison == ComparisonMode::Project;
+    let project = snapshot.snapshot.is_project();
     if !project {
         facts.limitations.extend(changed_config(snapshot, &tracked));
     }

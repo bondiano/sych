@@ -24,8 +24,8 @@ const lang = computed<Lang>(() => props.view.header.language ?? 'en')
 const t = computed(() => strings(lang.value))
 const c = computed(() => leadCopy(lang.value))
 const snapshot = computed(() => props.view.header.snapshot ?? null)
-const project = computed(() => snapshot.value?.comparison === 'PROJECT')
-const projectPaths = computed(() => (snapshot.value?.paths ?? []).map(safeText).join(', '))
+const project = computed(() => snapshot.value?.project != null)
+const projectPaths = computed(() => (snapshot.value?.project?.paths ?? []).map(safeText).join(', '))
 const remoteTarget = computed(() => props.view.header.target ?? null)
 const targetHref = computed(() =>
   remoteTarget.value ? safeHttpUrl(remoteTarget.value.url) : undefined,

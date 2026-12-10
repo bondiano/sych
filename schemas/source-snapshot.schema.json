@@ -32,12 +32,16 @@
     "id": {
       "$ref": "#/$defs/SourceSnapshotId"
     },
-    "paths": {
-      "description": "The globs a project review was narrowed to; empty for the whole head.",
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
+    "project": {
+      "description": "Set for a project review instead of a change.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProjectScope"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "repository": {
       "description": "Opaque repository identity, not a host path.",
@@ -84,17 +88,28 @@
           "description": "`diff_base` was given explicitly for a two-dot comparison.",
           "type": "string",
           "const": "EXPLICIT_DIFF_BASE"
-        },
-        {
-          "description": "A project review: `diff_base` is the empty tree, so every file of the head is in scope,\nand `target_tip` is the committed head whose policy is read.",
-          "type": "string",
-          "const": "PROJECT"
         }
       ]
     },
     "GitObjectId": {
       "type": "string",
       "pattern": "^(sha1:[0-9a-f]{40}|sha256:[0-9a-f]{64})$"
+    },
+    "ProjectScope": {
+      "description": "A project review: the whole head, or the files `paths` globs match, against the empty tree\nas an explicit diff base; `target_tip` is the committed head whose policy is read.",
+      "type": "object",
+      "properties": {
+        "paths": {
+          "description": "Globs the review was narrowed to; empty for the whole head.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "paths"
+      ]
     },
     "SchemaVersion": {
       "type": "integer",

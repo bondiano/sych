@@ -15,9 +15,9 @@ use sych_core::db_schema;
 use sych_core::model::{Limits as ModelLimits, Purpose};
 use sych_core::scan::scan;
 use sych_core::{
-    ComparisonMode, DEFAULT_ATTENTION_THRESHOLD, DiffManifest, Evidence, EvidenceManifest,
-    ExecutionOutcome, ExternalInputManifest, Provenance, ReduceInput, ResultId, ReviewResult,
-    ReviewUnitId, RunInfo, Timestamp, UsageSummary, finalize, lint_findings, reduce,
+    DEFAULT_ATTENTION_THRESHOLD, DiffManifest, Evidence, EvidenceManifest, ExecutionOutcome,
+    ExternalInputManifest, Provenance, ReduceInput, ResultId, ReviewResult, ReviewUnitId, RunInfo,
+    Timestamp, UsageSummary, finalize, lint_findings, reduce,
 };
 use sych_storage::{RunHandle, RunLedger, Storage};
 
@@ -378,7 +378,7 @@ impl Session<'_> {
     }
 
     fn project(&self) -> bool {
-        self.snap.snapshot.comparison == ComparisonMode::Project
+        self.snap.snapshot.is_project()
     }
 
     /// The model's `findings` and the deterministic ones, which stand beside them without a

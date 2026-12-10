@@ -32,8 +32,8 @@ sych review --project --worktree --out-dir .sych-output --open
 
 A project review runs only the free checks for now: a bare `--project` uses `fake` whatever
 `default_models` says, and `--models` with a real profile exits 2. The snapshot pins the head
-against the empty tree (comparison `PROJECT`), so every file is in scope, and the committed head
-is the target tip whose `.sych/` policy applies. With `--worktree` or `--staged` that is `HEAD`
+against the empty tree as an explicit diff base and records `project.paths`, so every file is in
+scope, and the committed head is the target tip whose `.sych/` policy applies. With `--worktree` or `--staged` that is `HEAD`
 under the synthetic commit.
 
 - **Architecture** checks every project of the head, root first, up to

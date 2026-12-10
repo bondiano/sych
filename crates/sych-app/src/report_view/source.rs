@@ -5,8 +5,8 @@ use std::ops::Range;
 
 use sych_adapters::git::LocalSnapshot;
 use sych_core::{
-    ComparisonMode, FileChange, FileSide, Hunk, Redactor, ReportAnchor, ReportExcerpt,
-    SnapshotReader, SourceSide, count_lines, is_secret_path, line_range,
+    FileChange, FileSide, Hunk, Redactor, ReportAnchor, ReportExcerpt, SnapshotReader, SourceSide,
+    count_lines, is_secret_path, line_range,
 };
 
 /// Extra source lines on either side of an anchor.
@@ -44,7 +44,7 @@ pub(super) fn enrich(snap: &LocalSnapshot, anchor: &mut ReportAnchor, redactor: 
     }
 
     // Against the empty tree a diff is the whole file: a project review shows excerpts only.
-    if snap.snapshot.comparison == ComparisonMode::Project {
+    if snap.snapshot.is_project() {
         return;
     }
 

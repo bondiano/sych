@@ -11,9 +11,8 @@ use sych_core::config::{Budgets, Rule, RuleException};
 use sych_core::db_schema::DbSchemaConfig;
 use sych_core::rule_checks::RuleChecksOutput;
 use sych_core::{
-    Candidate, ComparisonMode, Evidence, EvidenceManifest, ExternalInputManifest, PolicySnapshot,
-    ReviewPlan, ReviewResult, ReviewTarget, RunFacts, SchemaVersion, Sha256Digest, SourceSnapshot,
-    Timestamp,
+    Candidate, Evidence, EvidenceManifest, ExternalInputManifest, PolicySnapshot, ReviewPlan,
+    ReviewResult, ReviewTarget, RunFacts, SchemaVersion, Sha256Digest, SourceSnapshot, Timestamp,
 };
 use sych_storage::{
     ArtifactKind, LocalHeadPin, Partition, RunHandle, Storage, StorageError, StoreConfig,
@@ -103,15 +102,15 @@ pub(super) struct Session<'a> {
 /// change and an uncommitted head belongs to the branch it sits on; a detached head is its
 /// commit.
 fn local_change_key(snapshot: &SourceSnapshot) -> String {
-    if snapshot.comparison == ComparisonMode::Project {
+    if let Some(scope) = &snapshot.project {
         let head = snapshot
             .head_ref
             .as_deref()
             .unwrap_or_else(|| snapshot.head.hex());
-        return if snapshot.paths.is_empty() {
+        return if scope.paths.is_empty() {
             format!("project:{head}")
         } else {
-            format!("project:{head}:{}", snapshot.paths.join(","))
+            format!("project:{head}:{}", scope.paths.join(","))
         };
     }
 

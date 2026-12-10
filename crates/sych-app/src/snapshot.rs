@@ -25,8 +25,8 @@ fn reopen_at(saved: &SourceSnapshot, repo: &Path) -> Result<LocalSnapshot, Snaps
             .then(|| saved.diff_base.hex().to_owned()),
         fork: false,
     };
-    let mut snap = if saved.comparison == ComparisonMode::Project {
-        capture_project(&comparison, saved.head_kind, &saved.paths)?
+    let mut snap = if let Some(scope) = &saved.project {
+        capture_project(&comparison, saved.head_kind, &scope.paths)?
     } else {
         capture_with_kind(&comparison, saved.head_kind)?
     };

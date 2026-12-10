@@ -7,9 +7,9 @@ use std::sync::Mutex;
 use sych_core::config::PolicyFiles;
 use sych_core::{
     BLOB_TOO_LARGE, ChangeStatus, CodeRef, ComparisonMode, ContentKind, DiffManifest, FileChange,
-    FileSide, GitHashAlgorithm, GitObjectId, Hunk, ReadError, RepoPath, SchemaVersion,
-    SnapshotHeadKind, SnapshotTrees, SourceSide, SourceSnapshot, SourceSnapshotId, Timestamp,
-    canonical_sha256, count_lines, glob_match, is_secret_path, line_range, sha256,
+    FileSide, GitHashAlgorithm, GitObjectId, Hunk, ProjectScope, ReadError, RepoPath,
+    SchemaVersion, SnapshotHeadKind, SnapshotTrees, SourceSide, SourceSnapshot, SourceSnapshotId,
+    Timestamp, canonical_sha256, count_lines, glob_match, is_secret_path, line_range, sha256,
 };
 
 use super::attributes::mark_generated;
@@ -53,7 +53,8 @@ struct Positions<'a> {
     diff_base: GitObjectId,
     head: GitObjectId,
     comparison: ComparisonMode,
-    paths: &'a [String],
+    /// A project review's globs.
+    project: Option<&'a [String]>,
 }
 
 impl LocalSnapshot {
@@ -85,7 +86,7 @@ impl LocalSnapshot {
             diff_base,
             head,
             comparison,
-            paths: &[],
+            project: None,
         };
         Self::pin(git, algorithm, request, head_kind, positions)
     }
@@ -103,8 +104,8 @@ impl LocalSnapshot {
             target_tip: resolve(&git, algorithm, request.base, "--base")?,
             diff_base: empty_tree(algorithm)?,
             head: resolve(&git, algorithm, request.head, "--head")?,
-            comparison: ComparisonMode::Project,
-            paths,
+            comparison: ComparisonMode::ExplicitDiffBase,
+            project: Some(paths),
         };
         Self::pin(git, algorithm, request, head_kind, positions)
     }
@@ -121,9 +122,9 @@ impl LocalSnapshot {
             diff_base,
             head,
             comparison,
-            paths,
+            project,
         } = positions;
-        let project = comparison == ComparisonMode::Project;
+        let paths = project.unwrap_or_default();
         let trees = SnapshotTrees {
             target_tip: tree_of(&git, algorithm, &target_tip)?,
             diff_base: tree_of(&git, algorithm, &diff_base)?,
@@ -153,7 +154,15 @@ impl LocalSnapshot {
 
         let mut files = entries
             .iter()
-            .map(|entry| file_change(&git, algorithm, entry, request.max_blob_bytes, project))
+            .map(|entry| {
+                file_change(
+                    &git,
+                    algorithm,
+                    entry,
+                    request.max_blob_bytes,
+                    project.is_some(),
+                )
+            })
             .collect::<Result<Vec<_>, _>>()?;
         files.sort_by(|a, b| sort_key(a).cmp(sort_key(b)));
         mark_generated(&git, &trees.target_tip, &mut files)?;
@@ -184,7 +193,7 @@ impl LocalSnapshot {
             head_ref: head_branch(&git, request.head, head_kind),
             head_kind,
             comparison,
-            paths: paths.to_vec(),
+            project: project.map(|p| ProjectScope { paths: p.to_vec() }),
             source_manifest_hash,
             diff_manifest_hash,
             created_at: Timestamp::now(),

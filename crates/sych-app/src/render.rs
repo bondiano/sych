@@ -12,11 +12,10 @@ use sych_core::config::{PolicyDiff, Provenance};
 use sych_core::db_schema::DbSchemaFacts;
 use sych_core::effects::EffectLedger;
 use sych_core::{
-    CiFacts, CodeRef, ComparisonMode, DiffManifest, Evidence, EvidenceManifest,
-    ExternalInputManifest, LintFacts, Obligation, ObligationStatus, PolicySnapshot, PolicySource,
-    PullRequestStatus, ReportCodeLinks, ReportFinding, ReportView, ReviewResult, ReviewTarget,
-    SchemaVersion, SemanticFacts, Severity, SnapshotHeadKind, SourceSnapshot, SyntaxFacts,
-    UsageSummary, code_link, safe_http_url,
+    CiFacts, CodeRef, DiffManifest, Evidence, EvidenceManifest, ExternalInputManifest, LintFacts,
+    Obligation, ObligationStatus, PolicySnapshot, PolicySource, PullRequestStatus, ReportCodeLinks,
+    ReportFinding, ReportView, ReviewResult, ReviewTarget, SchemaVersion, SemanticFacts, Severity,
+    SnapshotHeadKind, SourceSnapshot, SyntaxFacts, UsageSummary, code_link, safe_http_url,
 };
 
 use crate::report_view::markdown as report_markdown;
@@ -419,18 +418,16 @@ fn policy(out: &mut String, report: &Report) {
 
 /// What a project review covers, and the rules it leaves out; `None` for a change review.
 pub(crate) fn project_label(snapshot: &SourceSnapshot) -> Option<String> {
-    if snapshot.comparison != ComparisonMode::Project {
-        return None;
-    }
+    let scope = snapshot.project.as_ref()?;
 
     let head = snapshot
         .head_ref
         .as_deref()
         .unwrap_or_else(|| snapshot.head.hex());
-    let paths = if snapshot.paths.is_empty() {
+    let paths = if scope.paths.is_empty() {
         String::new()
     } else {
-        format!(", paths {}", snapshot.paths.join(", "))
+        format!(", paths {}", scope.paths.join(", "))
     };
     Some(format!(
         "project review of {}{}: the rules written for changes (MIG-*, EFFECT-*, TEST-INTEGRITY, \
