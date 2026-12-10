@@ -14,11 +14,16 @@ pub struct Suggestion {
     pub fingerprint: String,
     pub rule_id: String,
     pub rule_version: u32,
-    /// `EXCEPTION`: add an expiring exception for `paths`; `DEMOTE`: make the rule not required.
+    /// `EXCEPTION`: add an expiring exception for `paths`; `DEMOTE`: make the rule not required;
+    /// `PROMOTE`: make an optional invariant required; `RETIRE`: remove a preference.
     pub kind: String,
     pub paths: Vec<String>,
-    /// Judgements against the rule: false positive, and for an exception won't fix too.
+    /// Outcomes against the rule: false positive (and won't fix for an exception, not useful too
+    /// for a retirement) and findings left open at merge, which weigh half; for a promotion, every
+    /// outcome that was not useful or resolved.
     pub against: i64,
+    /// Outcomes counted: each person's latest judgement of a finding of the rule's current
+    /// version, and how the unjudged ones of merged changes settled.
     pub judged: i64,
     pub finding_ids: Vec<i64>,
     /// The YAML to put into `.sych/rules.yaml`, built only from the policy, counts and dates.

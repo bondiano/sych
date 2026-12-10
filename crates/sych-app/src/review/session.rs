@@ -10,6 +10,7 @@ use sych_core::broker::{ContextPackets, EvidencePacket, Limits};
 use sych_core::config::{Budgets, Rule, RuleException};
 use sych_core::db_schema::DbSchemaConfig;
 use sych_core::rule_checks::RuleChecksOutput;
+use sych_core::suggest::RuleVersions;
 use sych_core::{
     Candidate, Evidence, EvidenceManifest, ExternalInputManifest, PolicySnapshot, ReviewPlan,
     ReviewResult, ReviewTarget, RunFacts, SchemaVersion, Sha256Digest, SourceSnapshot, Timestamp,
@@ -402,6 +403,14 @@ impl Session<'_> {
             now,
         )
         .await?;
+        let versions = RuleVersions {
+            schema_version: SchemaVersion,
+            rules: (self.rules.iter())
+                .map(|r| (r.id.clone(), r.version))
+                .collect(),
+        };
+        let kind = ArtifactKind::PolicySnapshot;
+        put(storage, run, "rule_versions", kind, &versions, now).await?;
         let kind = ArtifactKind::ExternalInputManifest;
         put(storage, run, "external_input_manifest", kind, external, now).await?;
         Ok(())

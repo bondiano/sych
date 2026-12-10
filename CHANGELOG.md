@@ -69,6 +69,15 @@ change CLI flags, JSON schemas, or the database schema.
   `confirm_above_micro_usd` (ten cents by default) asks first; `--yes` skips
   the question, and without a terminal it never asks.
 
+- **Calibrated rule suggestions.** A run records the version of the rule
+  behind each finding, and suggestions count only the findings of a rule's
+  current version, so bumping `version` starts the count afresh. Unjudged
+  findings of merged pull requests count too: `RESOLVED` for the rule, left
+  `OPEN` half against it. A noisy directory gets an exception without a
+  repository-wide `DEMOTE`; `PROMOTE` proposes requiring a proven optional
+  invariant and `RETIRE` removing a preference people mostly reject. A
+  database migration adds `findings.rule_version`.
+
 ### Fixed
 
 - **The model probe writes to the review store.** With the personal config,

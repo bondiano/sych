@@ -8,6 +8,7 @@ use sych_core::config::RuleException;
 use sych_core::lineage::decide;
 use sych_core::publication::{dismiss, problems};
 use sych_core::scm::{ChangeSignal, WebhookEvent};
+use sych_core::suggest::RuleVersions;
 use sych_core::{RunFacts, RunId};
 use sych_storage::{ChangeRow, Intent};
 
@@ -44,11 +45,16 @@ impl Engine {
                 .load_artifact(tenant, id, "facts")
                 .await
                 .unwrap_or_default();
+            // Runs stored before the versions were recorded have none: their findings get NULL.
+            let versions: RuleVersions = storage
+                .load_artifact(tenant, id, "rule_versions")
+                .await
+                .unwrap_or_default();
             let prior = storage.open_findings(*change).await?;
             let decisions = decide(&prior, &result, &manifest, &facts);
             let at = (self.now)().as_second();
             storage
-                .apply_lineage(*change, run, &result, &decisions, at)
+                .apply_lineage(*change, run, &result, &versions.rules, &decisions, at)
                 .await?;
         }
         Ok(pending.len())

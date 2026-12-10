@@ -22,8 +22,9 @@ const decided = computed(() => suggestions.data.value?.filter((s) => s.state !==
       <RepositorySelect v-model="repository" />
     </div>
     <p class="text-sm text-muted-foreground">
-      Computed from the feedback of the last 90 days against the repository's current policy, with
-      no model. Sych never edits <span class="font-mono">.sych/</span>: apply a suggestion by a pull
+      Computed with no model from the feedback of the last 90 days, and from how the unjudged
+      findings of merged pull requests settled, on each rule's current version in the repository's
+      policy. Sych never edits <span class="font-mono">.sych/</span>: apply a suggestion by a pull
       request, then record it here.
     </p>
     <p v-if="id === undefined" class="text-sm text-muted-foreground">Choose a repository.</p>

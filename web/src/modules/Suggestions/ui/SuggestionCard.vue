@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 import { counted } from '@/common/utilities/counted'
 import type { Schemas } from '@/modules/Api'
@@ -22,6 +22,29 @@ const props = defineProps<{
   repositoryId: number
   canDecide: boolean
 }>()
+
+// The edit, and how many of the counted outcomes back it: a promotion counts the ones for the rule.
+const shown = computed(() => {
+  const { kind, paths, against, judged } = props.suggestion
+  switch (kind) {
+    case 'EXCEPTION':
+      return {
+        edit: `exception for ${paths.join(', ')}`,
+        n: against,
+        were: "false positive, won't fix or left open at merge",
+      }
+    case 'PROMOTE':
+      return { edit: 'required', n: judged - against, were: 'useful or resolved' }
+    case 'RETIRE':
+      return {
+        edit: 'remove',
+        n: against,
+        were: "false positive, won't fix, not useful or left open at merge",
+      }
+    default:
+      return { edit: 'not required', n: against, were: 'false positive or left open at merge' }
+  }
+})
 
 const { mutate, isPending, error } = useDecideSuggestion()
 const pullRequest = ref('')
@@ -51,19 +74,14 @@ function record(state: 'DISMISSED' | 'DONE') {
     <CardHeader>
       <CardTitle class="flex flex-wrap items-center gap-2 text-base">
         <span class="font-mono">{{ suggestion.rule_id }}</span>
-        <Badge variant="outline">{{
-          suggestion.kind === 'EXCEPTION'
-            ? `exception for ${suggestion.paths.join(', ')}`
-            : 'not required'
-        }}</Badge>
+        <Badge variant="outline">{{ shown.edit }}</Badge>
         <Badge v-if="suggestion.state !== 'PENDING'" variant="secondary">{{
           suggestion.state === 'DONE' ? 'applied' : 'dismissed'
         }}</Badge>
       </CardTitle>
       <CardDescription>
-        {{ suggestion.against }} of {{ counted(suggestion.judged, 'judgement') }} of findings were
-        {{ suggestion.kind === 'EXCEPTION' ? "false positive or won't fix" : 'false positive' }}
-        (rule version {{ suggestion.rule_version }}). Findings:
+        {{ shown.n }} of {{ counted(suggestion.judged, 'outcome') }} of its findings were
+        {{ shown.were }} (rule version {{ suggestion.rule_version }}). Findings:
         <template v-for="(f, i) in suggestion.finding_ids" :key="f"
           ><RouterLink :to="`/findings/${f}`" class="underline">#{{ f }}</RouterLink
           >{{ i < suggestion.finding_ids.length - 1 ? ', ' : '' }}</template
