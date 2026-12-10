@@ -1,6 +1,8 @@
 //! Finding lineage, lifecycle history, feedback and waivers. One
 //! transaction applies a revision's lineage; history rows are only ever appended.
 
+use std::collections::BTreeMap;
+
 use serde_json::json;
 use sqlx::{Any, Row, Transaction};
 use sych_core::config::RuleException;
@@ -133,12 +135,14 @@ impl Storage {
             .collect())
     }
 
-    /// Records a revision's findings and the decisions about earlier open ones, once per run.
+    /// Records a revision's findings, with the `versions` of their rules in the run's policy, and
+    /// the decisions about earlier open ones, once per run.
     pub async fn apply_lineage(
         &self,
         change_id: i64,
         run_id: &str,
         result: &ReviewResult,
+        versions: &BTreeMap<String, u32>,
         decisions: &[(String, Decision)],
         at: i64,
     ) -> Result<bool, StorageError> {
@@ -153,7 +157,7 @@ impl Storage {
             return Ok(false);
         }
 
-        record_findings(&mut tx, change_id, run_id, result, at).await?;
+        record_findings(&mut tx, change_id, run_id, result, versions, at).await?;
         record_decisions(&mut tx, change_id, run_id, decisions, at).await?;
         tx.commit().await?;
         Ok(true)
@@ -404,6 +408,7 @@ async fn record_findings(
     change_id: i64,
     run_id: &str,
     result: &ReviewResult,
+    versions: &BTreeMap<String, u32>,
     at: i64,
 ) -> Result<(), StorageError> {
     for f in &result.findings {
@@ -415,14 +420,20 @@ async fn record_findings(
         let path = first.map(|a| a.path.as_str().to_owned());
         let start_line = first.map(|a| i64::from(a.start_line));
         let end_line = first.map(|a| i64::from(a.end_line));
+        let version = (f.rule_id.as_ref())
+            .and_then(|id| versions.get(id))
+            .copied();
+        // A run that found it again names the version still producing it.
         let inserted: Option<i64> = sqlx::query_scalar(
             "INSERT INTO findings (change_id, fingerprint, finding_id, category, rule_id, path,
-                 state, first_run_id, last_run_id, updated_at, severity, title, start_line, end_line)
-             VALUES ($1, $2, $3, $4, $5, $6, 'OPEN', $7, $8, $9, $11, $12, $13, $14)
+                 state, first_run_id, last_run_id, updated_at, severity, title, start_line, end_line,
+                 rule_version)
+             VALUES ($1, $2, $3, $4, $5, $6, 'OPEN', $7, $8, $9, $11, $12, $13, $14, $15)
              ON CONFLICT (change_id, fingerprint) DO UPDATE SET last_run_id = excluded.last_run_id,
                  updated_at = excluded.updated_at, severity = excluded.severity,
                  title = excluded.title, start_line = excluded.start_line,
-                 end_line = excluded.end_line
+                 end_line = excluded.end_line,
+                 rule_version = coalesce(excluded.rule_version, findings.rule_version)
              RETURNING CASE WHEN findings.first_run_id = $10 THEN findings.id END",
         )
         .bind(change_id)
@@ -439,6 +450,7 @@ async fn record_findings(
         .bind(&f.title)
         .bind(start_line)
         .bind(end_line)
+        .bind(version.map(i64::from))
         .fetch_one(&mut **tx)
         .await?;
         if let Some(id) = inserted {

@@ -6118,7 +6118,7 @@
         "description": "One proposed edit of a rule of the repository's current policy.",
         "properties": {
           "against": {
-            "description": "Judgements against the rule: false positive, and for an exception won't fix too.",
+            "description": "Outcomes against the rule: false positive (and won't fix for an exception, not useful too\nfor a retirement) and findings left open at merge, which weigh half; for a promotion, every\noutcome that was not useful or resolved.",
             "format": "int64",
             "type": "integer"
           },
@@ -6134,11 +6134,12 @@
             "type": "string"
           },
           "judged": {
+            "description": "Outcomes counted: each person's latest judgement of a finding of the rule's current\nversion, and how the unjudged ones of merged changes settled.",
             "format": "int64",
             "type": "integer"
           },
           "kind": {
-            "description": "`EXCEPTION`: add an expiring exception for `paths`; `DEMOTE`: make the rule not required.",
+            "description": "`EXCEPTION`: add an expiring exception for `paths`; `DEMOTE`: make the rule not required;\n`PROMOTE`: make an optional invariant required; `RETIRE`: remove a preference.",
             "type": "string"
           },
           "paths": {
