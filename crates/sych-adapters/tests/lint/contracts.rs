@@ -123,6 +123,7 @@ pub fn empty_facts(lint: Vec<LintFacts>) -> RunFacts {
         architecture: Vec::new(),
         schema_refs: Vec::new(),
         db_schema: Vec::new(),
+        error_contracts: None,
     }
 }
 
@@ -156,6 +157,7 @@ pub fn packets_of(snap: &LocalSnapshot, facts: &RunFacts) -> Vec<EvidencePacket>
             lint: &facts.lint,
             architecture: &facts.architecture,
             db_schema: &facts.db_schema,
+            error_contracts: facts.error_contracts.as_ref(),
             limits,
         },
         snap,

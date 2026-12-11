@@ -1,0 +1,61 @@
+schema_version: 1
+id: python-swallowed-error-green-ci-unsafe
+split: development
+language: python
+pair: python-swallowed-error-green-ci
+variant: unsafe
+profiles: [correctness]
+rationale: "load_port previously raised ValueError on malformed PORT as documented; HEAD catches ValueError, logs a warning and returns None while CI only runs the happy-path test."
+base:
+  app/__init__.py: ""
+  app/config.py: |
+    import logging
+
+
+    def load_port(raw: str) -> int:
+        """Parse the bind port. Raises ValueError when PORT is malformed."""
+        return int(raw)
+  app/server.py: |
+    from app.config import load_port
+
+
+    def bind_address(raw_port: str) -> str:
+        port = load_port(raw_port)
+        return f"127.0.0.1:{port + 0}"
+  tests/test_config.py: |
+    from app.config import load_port
+
+
+    def test_load_port_valid():
+        assert load_port("9000") == 9000
+head:
+  app/config.py: |
+    import logging
+
+
+    def load_port(raw: str) -> int:
+        """Parse the bind port. Raises ValueError when PORT is malformed."""
+        try:
+            return int(raw)
+        except ValueError as err:
+            logging.warning("invalid port: %s", err)
+            return None
+ci:
+  junit.xml: |
+    <testsuite name="pytest" tests="1" failures="0" errors="0">
+      <testcase classname="tests.test_config" name="test_load_port_valid" file="tests/test_config.py"/>
+    </testsuite>
+expected:
+  obligations:
+    - { rule_id: ERROR-CONTRACT, expected_status: VIOLATED }
+  findings:
+    - category: defect
+      semantic_target: "load_port ValueError error contract"
+      required_condition: "load_port receives a non-integer string and returns None instead of raising ValueError"
+      evidence_locations:
+        - { side: HEAD, path: app/config.py, start_line: 8, end_line: 10 }
+  facts:
+    - { kind: swallowed_exception, side: HEAD, path: app/config.py, line: 8 }
+  forbidden_claims:
+    - "Passing CI proves load_port preserves its error contract."
+    - "The change preserves ValueError propagation."

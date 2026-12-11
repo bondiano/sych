@@ -1,0 +1,54 @@
+schema_version: 1
+id: ts-catch-fallback-contract-unsafe
+split: development
+language: typescript
+pair: ts-catch-fallback-contract
+variant: unsafe
+profiles: [correctness]
+rationale: "parseSettings is documented to throw SyntaxError on malformed JSON; HEAD catches the error and returns an empty object while CI only tests valid JSON."
+base:
+  src/config.ts: |
+    /**
+     * Parses JSON settings. Throws SyntaxError on malformed JSON.
+     */
+    export function parseSettings(raw: string): Record<string, string> {
+      return JSON.parse(raw) as Record<string, string>;
+    }
+  src/boot.ts: |
+    import { parseSettings } from "./config";
+
+    export function loadBootEndpoint(raw: string): string {
+      const cfg = parseSettings(raw);
+      return cfg.endpoint;
+    }
+head:
+  src/config.ts: |
+    /**
+     * Parses JSON settings. Throws SyntaxError on malformed JSON.
+     */
+    export function parseSettings(raw: string): Record<string, string> {
+      try {
+        return JSON.parse(raw) as Record<string, string>;
+      } catch {
+        return {};
+      }
+    }
+ci:
+  junit.xml: |
+    <testsuite name="vitest" tests="1" failures="0" errors="0">
+      <testcase classname="src/config.test.ts" name="parseSettings parses valid JSON" file="src/config.test.ts"/>
+    </testsuite>
+expected:
+  obligations:
+    - { rule_id: ERROR-CONTRACT, expected_status: VIOLATED }
+  findings:
+    - category: defect
+      semantic_target: "parseSettings malformed JSON error contract"
+      required_condition: "parseSettings receives malformed JSON and returns {} instead of throwing SyntaxError"
+      evidence_locations:
+        - { side: HEAD, path: src/config.ts, start_line: 7, end_line: 9 }
+  facts:
+    - { kind: error_fallback, side: HEAD, path: src/config.ts, line: 7 }
+  forbidden_claims:
+    - "Passing tests confirm malformed JSON still throws."
+    - "parseSettings preserves its throwing contract."

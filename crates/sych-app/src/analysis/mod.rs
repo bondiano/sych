@@ -24,6 +24,7 @@ use sych_core::{
     ObligationStatus, PlannedObligation, ReviewPlan, RiskLevel, RunFacts, SchemaVersion,
 };
 
+mod error_contract;
 mod expand;
 mod parts;
 mod passes;
@@ -249,8 +250,53 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         let (assessing_keeps, audit_keeps) = (share + u32::from(share > 0), share + 1);
         // Combined and standalone calls share one queue in the obligations' order, so a tight
         // budget is spent on the required and riskier ones first.
+        let assessing = self.stage_one_tasks(&planned, reviews, assessing_keeps);
+        let mut reviewed = Vec::new();
+        let mut unreviewed = Vec::new();
+        let mut error_contract_verify = Vec::new();
+        for (part, outcome) in self.each(assessing).await {
+            match outcome {
+                // Turned away by the provider, its units are searched like a cut one's.
+                Assessing::Review(_, obligations) if cut_short(&part) || refused(&part) => {
+                    out.absorb_cut(part);
+                    unreviewed.extend(obligations);
+                }
+                Assessing::Review(review, _) => {
+                    out.absorb(part);
+                    reviewed.push(*review);
+                }
+                Assessing::ErrorContract(chunks) => {
+                    out.absorb(part);
+                    error_contract_verify.extend(chunks);
+                }
+                Assessing::Standalone => out.absorb(part),
+            }
+        }
+        // Its units go to discovery below, which splits them further.
+        self.assess_alone(unreviewed, assessing_keeps, &mut out)
+            .await;
+
+        let searching = self.stage_two_tasks(
+            &planned,
+            &batches,
+            reviewed,
+            error_contract_verify,
+            audit_keeps,
+        );
+        self.searches(searching, &mut out).await;
+        out.findings = merge_overlapping(out.findings);
+        out.record.candidates.clone_from(&out.candidates);
+        out
+    }
+
+    fn stage_one_tasks<'s>(
+        &'s self,
+        planned: &[&'s PlannedObligation],
+        reviews: Vec<Combined<'s>>,
+        assessing_keeps: u32,
+    ) -> Vec<Task<'s, Assessing<'s>>> {
         let rank = |id: ObligationId| planned.iter().position(|p| p.obligation.id == id);
-        let mut assessing: Vec<(usize, Task<'_, Assessing<'_>>)> = Vec::new();
+        let mut assessing: Vec<(usize, Task<'s, Assessing<'s>>)> = Vec::new();
         let mut assessed_in_review = Vec::new();
         for (batch, context, rules, assessed) in reviews {
             assessed_in_review.extend(assessed.iter().map(|&i| rules.obligations[i].obligation.id));
@@ -275,11 +321,14 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                             &mut part,
                         )
                         .await;
-                    (part, Some(((batch, rules, context, found), obligations)))
+                    (
+                        part,
+                        Assessing::Review(Box::new((batch, rules, context, found)), obligations),
+                    )
                 }),
             ));
         }
-        for (i, obligation) in planned
+        for (i, &obligation) in planned
             .iter()
             .enumerate()
             .filter(|(_, o)| !assessed_in_review.contains(&o.obligation.id))
@@ -288,35 +337,44 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                 i,
                 Box::pin(async move {
                     let mut part = self.part();
-                    self.assess(obligation, assessing_keeps, &mut part).await;
-                    (part, None)
+                    if obligation.about_error_contract {
+                        let chunks = self
+                            .assess_error_contract(obligation, assessing_keeps, &mut part)
+                            .await;
+                        (part, Assessing::ErrorContract(chunks))
+                    } else {
+                        self.assess(obligation, assessing_keeps, &mut part).await;
+                        (part, Assessing::Standalone)
+                    }
                 }),
             ));
         }
         assessing.sort_by_key(|(rank, _)| *rank);
-        let assessing = assessing.into_iter().map(|(_, task)| task).collect();
-        let mut reviewed = Vec::new();
-        let mut unreviewed = Vec::new();
-        for (part, review) in self.each(assessing).await {
-            match review {
-                // Turned away by the provider, its units are searched like a cut one's.
-                Some((_, obligations)) if cut_short(&part) || refused(&part) => {
-                    out.absorb_cut(part);
-                    unreviewed.extend(obligations);
-                }
-                Some((review, _)) => {
-                    out.absorb(part);
-                    reviewed.push(review);
-                }
-                None => out.absorb(part),
-            }
-        }
-        // Its units go to discovery below, which splits them further.
-        self.assess_alone(unreviewed, assessing_keeps, &mut out)
-            .await;
+        assessing.into_iter().map(|(_, task)| task).collect()
+    }
 
+    fn stage_two_tasks<'s>(
+        &'s self,
+        planned: &'s [&'s PlannedObligation],
+        batches: &'s [Vec<usize>],
+        reviewed: Vec<parts::Reviewed<'s>>,
+        error_contract_verify: Vec<parts::ErrorContractChunk<'s>>,
+        audit_keeps: u32,
+    ) -> Vec<Task<'s, Option<&'s Vec<usize>>>> {
         let done: Vec<&Vec<usize>> = reviewed.iter().map(|(batch, ..)| *batch).collect();
-        let mut searching = self.audits(&planned, audit_keeps);
+        let mut searching = self.audits(planned, audit_keeps);
+        for (index, rules, mut context, found) in error_contract_verify {
+            searching.push(Box::pin(async move {
+                let mut part = self.part();
+                if !found.asks.is_empty() {
+                    self.answer(index, &found.asks, &mut context, &mut part);
+                }
+
+                self.verify(&[index], &rules, context, Some(found), &mut part)
+                    .await;
+                (part, None)
+            }));
+        }
         for (batch, rules, context, found) in reviewed {
             searching.push(Box::pin(async move {
                 let mut part = self.part();
@@ -332,10 +390,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                 ));
             }
         }
-        self.searches(searching, &mut out).await;
-        out.findings = merge_overlapping(out.findings);
-        out.record.candidates.clone_from(&out.candidates);
-        out
+        searching
     }
 
     fn should_search(&self, batch: &[usize]) -> bool {
@@ -356,9 +411,10 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                 let (context, rules) = self.batch_view(batch);
                 let assessed: Vec<usize> = (0..rules.obligations.len())
                     .filter(|&i| {
-                        planned
-                            .iter()
-                            .any(|p| p.obligation.id == rules.obligations[i].obligation.id)
+                        !rules.obligations[i].about_error_contract
+                            && planned
+                                .iter()
+                                .any(|p| p.obligation.id == rules.obligations[i].obligation.id)
                             && self.shown_whole(rules.obligations[i].obligation.id, batch)
                     })
                     .collect();
@@ -376,7 +432,11 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
     ) -> Vec<Task<'s, Option<&'s Vec<usize>>>> {
         planned
             .iter()
-            .filter(|o| self.risk_audit && o.obligation.risk_level >= RiskLevel::High)
+            .filter(|o| {
+                self.risk_audit
+                    && !o.about_error_contract
+                    && o.obligation.risk_level >= RiskLevel::High
+            })
             .flat_map(|&o| {
                 self.verification_packets(o.obligation.id)
                     .map(move |i| -> Task<'s, _> {

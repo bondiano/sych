@@ -7,7 +7,7 @@ use std::{fs, io, mem};
 use anyhow::Context;
 
 use sych_adapters::git::{LocalHead, LocalSnapshot};
-use sych_adapters::{execution, rule_checks as adapter_checks, syntax};
+use sych_adapters::{error_contract, execution, rule_checks as adapter_checks, syntax};
 use sych_core::analysis::intent::{clean_intent, strip_intent_controls};
 use sych_core::broker::Limits;
 use sych_core::config::{
@@ -178,6 +178,14 @@ fn derived_facts(
     );
     let (db_schema, db_derived, db_external) =
         db_schema::collect_evidence(args, snap, effective, &ci, now)?;
+    let error_contracts = error_contract::collect(
+        snap,
+        &effective.repository.config.error_contracts,
+        &syntax,
+        &facts,
+        &lint,
+        &ci,
+    );
     let derived = facts
         .iter()
         .map(|f| f.to_evidence(&snap.snapshot, now))
@@ -186,6 +194,11 @@ fn derived_facts(
         .chain(lint.iter().map(|f| f.to_evidence(&snap.snapshot, now)))
         .chain(architecture.iter().map(|f| f.to_evidence(&snap.snapshot, now)))
         .chain(db_derived.into_iter().map(Ok))
+        .chain(
+            error_contracts
+                .as_ref()
+                .map(|ec| ec.to_evidence(&snap.snapshot, now)),
+        )
         // The MIG obligations cite it; they exist only when a migration path changed.
         .chain(snap.manifest.files.iter().any(migration_changed).then(|| {
             deploy::matrix(effective.repository.deployment.as_ref())
@@ -209,6 +222,7 @@ fn derived_facts(
         lint,
         architecture,
         db_schema,
+        error_contracts,
         schema_refs: schema::schema_refs(snap),
     };
     Ok((facts, rule_check_facts, derived, external, ci_gaps))
@@ -641,6 +655,7 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         lint_facts: facts.lint,
         architecture_facts: facts.architecture,
         db_schema_facts: facts.db_schema,
+        error_contract_facts: facts.error_contracts,
         context_packets: saved.packets,
         review_result: saved.result,
     };

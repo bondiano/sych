@@ -12,6 +12,7 @@ use crate::LintFacts;
 use crate::architecture::ArchitectureFacts;
 use crate::db_schema::DbSchemaFacts;
 use crate::effects::EffectLedger;
+use crate::error_contract::ErrorContractFacts;
 use crate::semantic::facts_evidence_id;
 use crate::{
     BindingKind, CodeRef, Completeness, Evidence, EvidenceBinding, EvidenceId, EvidenceKind,
@@ -122,6 +123,11 @@ pub enum SyntaxKind {
     UnpinnedModelDownload,
     /// The last `except` of a `try` that only re-raises what it caught: it handles nothing.
     NoOpRethrow,
+    /// A fallback or error-handling conversion that absorbs an error into a default or
+    /// alternative value instead of propagating it (Rust `.ok()` / `.unwrap_or*` / `.map_or*` /
+    /// `.or_else` / non-propagating `Err` arm, TS/JS `catch` or `.catch()` returning a fallback,
+    /// Python `except` returning or assigning a fallback without re-raising).
+    ErrorFallback,
 }
 
 impl SyntaxKind {
@@ -145,6 +151,7 @@ impl SyntaxKind {
                 | Self::UnsafeModelLoad
                 | Self::UnpinnedModelDownload
                 | Self::NoOpRethrow
+                | Self::ErrorFallback
         )
     }
 
@@ -221,6 +228,10 @@ pub struct RunFacts {
     /// Deterministic database and application schema linter facts when `schema_lint` is enabled.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub db_schema: Vec<DbSchemaFacts>,
+    /// Bounded error-handling changes matched to base-revision contracts, docs and callers,
+    /// kept separate from lint and CI status.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_contracts: Option<ErrorContractFacts>,
 }
 
 impl SyntaxFacts {

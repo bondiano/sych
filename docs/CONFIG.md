@@ -200,6 +200,23 @@ live database connections on the server are defined only in trusted `sych.yaml` 
 with `dsn_env`, `timeout_seconds` and a `repositories` allowlist (`[]` denies all repositories on a server). Full
 reference: [DB_SCHEMA.md](DB_SCHEMA.md).
 
+## Error-handling contracts
+
+`error_contracts` in `.sych/config.yaml` bounds Sych's base-revision error-handling contract pass
+(`ERROR-CONTRACT`, enabled under the default `correctness` profile):
+
+- `enabled` (default `true`): enables or disables collecting `ErrorContractFacts` and activating `ERROR-CONTRACT`.
+- `max_functions` (default `8`): maximum triggered functions analyzed per review; extra functions are listed in
+  limitations.
+- `max_callers_per_function` (default `4`): maximum caller references and caller test references included per function.
+- `max_function_lines` (default `160`): maximum lines extracted per enclosing `DIFF_BASE`/`HEAD` function span.
+- `max_doc_lines` (default `60`): maximum lines extracted for each function's preceding doc comment or docstring.
+
+Every numeric bound must be at least `1` (`0` is a config error). Like all repository policy, `error_contracts` is read
+strictly from the target tip, so a PR cannot disable or weaken the check on its own head. When every field stays at its
+default, `error_contracts` is omitted from the serialized policy snapshot so existing configs keep their `PolicySnapshotId`.
+Details: [SEMANTIC.md](SEMANTIC.md#error-handling-contract-facts) and [ANALYSIS.md](ANALYSIS.md#passes).
+
 ## Policy from head is not applied
 
 `sych review` reads `.sych/` only from the target tip. Changes to `.sych/` in the head under review go into
@@ -290,6 +307,7 @@ obligation only when the change concerns it; a repository rule with the same ID 
 | TF-CHANGE | infrastructure | `*.tf`, `*.tfvars` | model, against a Terraform plan imported for the head; `UNKNOWN` (`TERRAFORM_PLAN_MISSING`) without one |
 | K8S-ROLLOUT | infrastructure | `k8s/`, `helm/`, `charts/` | model, against rendered manifests imported for the head; `UNKNOWN` (`K8S_MANIFESTS_MISSING`) without them |
 | TEST-INTEGRITY | correctness | tests or CI gates changed, or a new skip/`#[ignore]` or suppressed lint in changed lines | model |
+| ERROR-CONTRACT | correctness | modified production Rust/TS/JS/Python code introduces `error_fallback`, `swallowed_exception`, or `discarded_result` and `error_contracts.enabled` is true | dedicated `error_contract@1` pass over enclosing `DIFF_BASE`/`HEAD` functions, docs, and callers with separate lint, CI and contract channels ([ANALYSIS.md](ANALYSIS.md#passes)) |
 
 All generic rules are required: a missing input does not make a rule optional but leaves `UNKNOWN` with
 the name of the missing evidence. Checking tests does not substitute for an accepted requirement: an assessment that relies only

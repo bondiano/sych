@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::{Problems, ServerConfig};
 use crate::architecture::Limits;
 use crate::db_schema::SchemaLintSettings;
+use crate::error_contract::ErrorContractSettings;
 use crate::{RepoPath, ReviewLanguage, SchemaVersion};
 
 /// Policy files live here; anything else in the directory is rejected.
@@ -273,6 +274,10 @@ pub struct RepoConfig {
     /// policy snapshot while at its default, so existing configs keep their policy id.
     #[serde(default, skip_serializing_if = "SchemaLintSettings::is_default")]
     pub schema_lint: SchemaLintSettings,
+    /// Bounded review of error-handling and fallback changes against base-revision contracts.
+    /// Left out of the policy snapshot while at its default, so existing configs keep their policy id.
+    #[serde(default, skip_serializing_if = "ErrorContractSettings::is_default")]
+    pub error_contracts: ErrorContractSettings,
 }
 
 impl Default for RepoConfig {
@@ -287,6 +292,7 @@ impl Default for RepoConfig {
             tour: TourSettings::default(),
             architecture: ArchitectureSettings::default(),
             schema_lint: SchemaLintSettings::default(),
+            error_contracts: ErrorContractSettings::default(),
         }
     }
 }
@@ -354,6 +360,20 @@ impl RepoConfig {
         }
 
         self.schema_lint.validate(p);
+
+        let ec = &self.error_contracts;
+        for (key, value) in [
+            ("max_functions", ec.max_functions),
+            ("max_callers_per_function", ec.max_callers_per_function),
+            ("max_function_lines", ec.max_function_lines),
+            ("max_doc_lines", ec.max_doc_lines),
+        ] {
+            p.check(
+                value > 0,
+                format!("error_contracts.{key}"),
+                "must be at least 1",
+            );
+        }
 
         for (i, report) in self.ci.expected_reports.iter().enumerate() {
             p.check(

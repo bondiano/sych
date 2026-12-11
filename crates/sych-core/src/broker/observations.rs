@@ -247,7 +247,7 @@ pub(super) fn db_schema(
     }
 }
 
-fn push_gap(gaps: &mut Vec<String>, gap: String) {
+pub(super) fn push_gap(gaps: &mut Vec<String>, gap: String) {
     if !gaps.contains(&gap) {
         gaps.push(gap);
     }

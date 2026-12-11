@@ -52,6 +52,7 @@ impl Session<'_> {
                     lint: &self.facts.lint,
                     architecture: &self.facts.architecture,
                     db_schema: &self.facts.db_schema,
+                    error_contracts: self.facts.error_contracts.as_ref(),
                     limits,
                 },
                 self.snap,

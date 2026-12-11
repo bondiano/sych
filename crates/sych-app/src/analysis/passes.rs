@@ -18,7 +18,7 @@ use super::{AskAnswer, Engine, MAX_REFS_PER_ANSWER, Outcome, Pass, PassStatus};
 pub(super) const QUOTA_MESSAGE: &str = "Model usage limit reached. Increase the provider limit or top up your balance, then rerun the review.";
 
 /// The finalization of an obligation whose assessment call failed.
-fn failed(planned: &PlannedObligation, failure: &TaskFailure) -> AssessmentRecord {
+pub(super) fn failed(planned: &PlannedObligation, failure: &TaskFailure) -> AssessmentRecord {
     match failure {
         failure if failure.quota_exhausted() => {
             not_assessed(planned, MODEL_QUOTA_EXHAUSTED, QUOTA_MESSAGE)
@@ -117,7 +117,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
     }
 
     /// `record` with a violation that rests only on unseen changed code made UNKNOWN.
-    fn checked(&self, record: AssessmentRecord) -> AssessmentRecord {
+    pub(super) fn checked(&self, record: AssessmentRecord) -> AssessmentRecord {
         unseen_violation(record, &unseen_spans(&self.facts.syntax))
     }
 

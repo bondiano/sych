@@ -8,6 +8,22 @@ change CLI flags, JSON schemas, or the database schema.
 
 ### Added
 
+- **Base-revision error-handling contract review (`ERROR-CONTRACT`).** Sych now
+  detects error-handling fallbacks and swallowed errors across modified Rust
+  (`error_fallback` for `.ok()`, fallback combinators on fallible chains/functions,
+  and non-propagating `Err` matches/guards), TypeScript/JavaScript (`catch` and
+  `.catch()` classified into `swallowed_exception`, `error_fallback`, and
+  `no_op_rethrow`), and Python (log-and-swallow, fallback returns/assignments,
+  and `contextlib.suppress`). When triggered on modified production code, Sych
+  collects bounded `ErrorContractFacts` from Git objects alone (enclosing
+  `DIFF_BASE`/`HEAD` functions, doc comments/docstrings, propagation cues, and
+  callers from LSP or a bounded literal-search fallback marked `LSP_UNAVAILABLE`),
+  keeps lint status, CI status, and contract evidence strictly separate across
+  prompts and Markdown reports, and runs a dedicated `error_contract@1` pass
+  under `ReviewProfile::Correctness` (configurable from target-tip
+  `error_contracts.*`, zero extra calls on unrelated PRs) that names the
+  specific error-path test needed whenever evidence is missing.
+
 - **Dismissal memory across pull requests and `sych config learn`.** The
   server's review of a change now also sees the repository's recent false
   positives: findings of other merged changes dismissed as `FALSE_POSITIVE`

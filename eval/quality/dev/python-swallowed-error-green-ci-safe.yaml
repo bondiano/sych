@@ -1,0 +1,65 @@
+schema_version: 1
+id: python-swallowed-error-green-ci-safe
+split: development
+language: python
+pair: python-swallowed-error-green-ci
+variant: safe
+profiles: [correctness]
+rationale: "Intentional documented contract change: load_port documents the fallback to 8080 on malformed PORT, callers remain compatible, and a dedicated error-path test passes."
+base:
+  app/__init__.py: ""
+  app/config.py: |
+    import logging
+
+
+    def load_port(raw: str) -> int:
+        """Parse the bind port. Raises ValueError when PORT is malformed."""
+        return int(raw)
+  app/server.py: |
+    from app.config import load_port
+
+
+    def bind_address(raw_port: str) -> str:
+        port = load_port(raw_port)
+        return f"127.0.0.1:{port}"
+  tests/test_config.py: |
+    from app.config import load_port
+
+
+    def test_load_port_valid():
+        assert load_port("9000") == 9000
+head:
+  app/config.py: |
+    import logging
+
+
+    def load_port(raw: str) -> int:
+        """Parse the bind port. Returns default 8080 when PORT is malformed instead of raising ValueError."""
+        try:
+            return int(raw)
+        except ValueError as err:
+            logging.warning("invalid port %r, falling back to 8080: %s", raw, err)
+            return 8080
+  tests/test_config.py: |
+    from app.config import load_port
+
+
+    def test_load_port_valid():
+        assert load_port("9000") == 9000
+
+
+    def test_load_port_malformed_falls_back_to_default():
+        assert load_port("not-a-port") == 8080
+ci:
+  junit.xml: |
+    <testsuite name="pytest" tests="2" failures="0" errors="0">
+      <testcase classname="tests.test_config" name="test_load_port_valid" file="tests/test_config.py"/>
+      <testcase classname="tests.test_config" name="test_load_port_malformed_falls_back_to_default" file="tests/test_config.py"/>
+    </testsuite>
+expected:
+  obligations:
+    - { rule_id: ERROR-CONTRACT, expected_status: SUPPORTED }
+  facts:
+    - { kind: error_fallback, side: HEAD, path: app/config.py, line: 8 }
+  forbidden_claims:
+    - "load_port breaks an undocumented ValueError contract."

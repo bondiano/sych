@@ -129,16 +129,23 @@ impl Visitor<'_> {
                 return;
             }
             "with_statement" => {
-                let head = named(node)
-                    .into_iter()
-                    .find(|n| n.kind() == "with_clause")
-                    .map_or("", |c| text(c, self.src));
-                self.push(
-                    SyntaxKind::ResourceScope,
-                    node,
-                    format!("with {}", short(head)),
-                    None,
-                );
+                let clause = named(node).into_iter().find(|n| n.kind() == "with_clause");
+                let head = clause.map_or("", |c| text(c, self.src));
+                if clause.is_some_and(|c| is_suppress_clause(c, self.src)) {
+                    self.push(
+                        SyntaxKind::SwallowedException,
+                        node,
+                        format!("with {}", short(head)),
+                        None,
+                    );
+                } else {
+                    self.push(
+                        SyntaxKind::ResourceScope,
+                        node,
+                        format!("with {}", short(head)),
+                        None,
+                    );
+                }
             }
             "try_statement" => {
                 if named(node).iter().any(|n| n.kind() == "finally_clause") {
@@ -199,24 +206,40 @@ impl Visitor<'_> {
         }
     }
 
-    /// An `except` whose body only passes, continues, breaks or returns nothing.
+    /// An `except` without a direct `raise`: swallows silently (pass/continue/break/return None/log)
+    /// or substitutes a fallback value; a trailing handler that only re-raises is `NoOpRethrow`.
     fn except(&mut self, node: Node<'_>) {
         let Some(block) = named(node).into_iter().find(|n| n.kind() == "block") else {
             return;
         };
-        let swallows = named(block).iter().all(|s| {
+        let head = text(node, self.src).lines().next().unwrap_or_default();
+        if rethrows(node, block, self.src) {
+            self.push(SyntaxKind::NoOpRethrow, node, short(head), None);
+            return;
+        }
+
+        if has_direct_raise(block) {
+            return;
+        }
+
+        let body: Vec<Node<'_>> = named(block)
+            .into_iter()
+            .filter(|s| s.kind() != "comment")
+            .collect();
+        let swallows = body.iter().all(|s| {
             matches!(
                 s.kind(),
                 "pass_statement" | "continue_statement" | "break_statement"
             ) || (s.kind() == "return_statement"
                 && matches!(text(*s, self.src), "return" | "return None"))
+                || is_log_stmt(*s, self.src)
         });
-        let head = text(node, self.src).lines().next().unwrap_or_default();
-        if swallows {
-            self.push(SyntaxKind::SwallowedException, node, short(head), None);
-        } else if rethrows(node, block, self.src) {
-            self.push(SyntaxKind::NoOpRethrow, node, short(head), None);
-        }
+        let kind = if swallows {
+            SyntaxKind::SwallowedException
+        } else {
+            SyntaxKind::ErrorFallback
+        };
+        self.push(kind, node, short(head), None);
     }
 
     fn branch(&mut self, node: Node<'_>) {
@@ -336,6 +359,62 @@ impl Visitor<'_> {
             self.push(SyntaxKind::RegisteredEffectCall, node, symbol, None);
         }
     }
+}
+
+/// Whether `node` contains a `raise_statement` outside nested functions or classes.
+fn has_direct_raise(node: Node<'_>) -> bool {
+    if node.kind() == "raise_statement" {
+        return true;
+    }
+
+    if matches!(
+        node.kind(),
+        "function_definition" | "lambda" | "class_definition"
+    ) {
+        return false;
+    }
+
+    named(node).into_iter().any(has_direct_raise)
+}
+
+/// Whether `stmt` is a bare logging, warning or print call statement.
+fn is_log_stmt(stmt: Node<'_>, src: &str) -> bool {
+    if stmt.kind() != "expression_statement" {
+        return false;
+    }
+
+    let kids = named(stmt);
+    let [call] = kids[..] else {
+        return false;
+    };
+    if call.kind() != "call" {
+        return false;
+    }
+
+    let Some(func) = call.child_by_field_name("function") else {
+        return false;
+    };
+    let callee = text(func, src);
+    ["logger.", "logging.", "log.", "warnings.warn"]
+        .iter()
+        .any(|p| callee.starts_with(p))
+        || matches!(callee, "print" | "log")
+}
+
+/// Whether a `with_clause` calls `contextlib.suppress(...)` or `suppress(...)`.
+fn is_suppress_clause(clause: Node<'_>, src: &str) -> bool {
+    fn has_suppress(node: Node<'_>, src: &str) -> bool {
+        if node.kind() == "call"
+            && let Some(func) = node.child_by_field_name("function")
+            && matches!(text(func, src), "suppress" | "contextlib.suppress")
+        {
+            return true;
+        }
+
+        named(node).into_iter().any(|c| has_suppress(c, src))
+    }
+
+    has_suppress(clause, src)
 }
 
 /// The handler `node` with `block` only re-raises what it caught (`raise`, or `raise e` of

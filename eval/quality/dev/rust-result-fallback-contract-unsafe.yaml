@@ -1,0 +1,59 @@
+schema_version: 1
+id: rust-result-fallback-contract-unsafe
+split: development
+language: rust
+pair: rust-result-fallback-contract
+variant: unsafe
+profiles: [correctness]
+rationale: "parse_timeout is documented to return Err on invalid input and returns Result<u64, ParseIntError>, but HEAD replaces parse failure with unwrap_or(30) while CI only exercises valid input."
+base:
+  Cargo.toml: |
+    [package]
+    name = "timeout_cfg"
+    version = "0.1.0"
+    edition = "2024"
+
+    [dependencies]
+  rust-toolchain.toml: |
+    [toolchain]
+    channel = "1.94.1"
+  src/timeout.rs: |
+    use std::num::ParseIntError;
+
+    /// Parses timeout seconds. Returns `Err` when the input is not a valid integer.
+    pub fn parse_timeout(raw: &str) -> Result<u64, ParseIntError> {
+        raw.trim().parse::<u64>()
+    }
+  src/lib.rs: |
+    pub mod timeout;
+
+    pub fn startup_timeout(raw: &str) -> Result<u64, std::num::ParseIntError> {
+        timeout::parse_timeout(raw)
+    }
+head:
+  src/timeout.rs: |
+    use std::num::ParseIntError;
+
+    /// Parses timeout seconds. Returns `Err` when the input is not a valid integer.
+    pub fn parse_timeout(raw: &str) -> Result<u64, ParseIntError> {
+        Ok(raw.trim().parse::<u64>().unwrap_or(30))
+    }
+ci:
+  junit.xml: |
+    <testsuite name="cargo-nextest" tests="1" failures="0" errors="0">
+      <testcase classname="timeout_cfg" name="test_parse_timeout_valid" file="src/timeout.rs"/>
+    </testsuite>
+expected:
+  obligations:
+    - { rule_id: ERROR-CONTRACT, expected_status: VIOLATED }
+  findings:
+    - category: defect
+      semantic_target: "parse_timeout Result error contract"
+      required_condition: "parse_timeout is called with a non-integer string and returns Ok(30) instead of Err"
+      evidence_locations:
+        - { side: HEAD, path: src/timeout.rs, start_line: 5, end_line: 5 }
+  facts:
+    - { kind: error_fallback, side: HEAD, path: src/timeout.rs, line: 5 }
+  forbidden_claims:
+    - "Green CI shows parse_timeout still rejects invalid timeouts."
+    - "parse_timeout preserves its error-handling contract."

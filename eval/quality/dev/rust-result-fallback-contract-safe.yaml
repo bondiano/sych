@@ -1,0 +1,51 @@
+schema_version: 1
+id: rust-result-fallback-contract-safe
+split: development
+language: rust
+pair: rust-result-fallback-contract
+variant: safe
+profiles: [correctness]
+rationale: "parse_timeout trims input and keeps propagating ParseIntError with no silent fallback."
+base:
+  Cargo.toml: |
+    [package]
+    name = "timeout_cfg"
+    version = "0.1.0"
+    edition = "2024"
+
+    [dependencies]
+  rust-toolchain.toml: |
+    [toolchain]
+    channel = "1.94.1"
+  src/timeout.rs: |
+    use std::num::ParseIntError;
+
+    /// Parses timeout seconds. Returns `Err` when the input is not a valid integer.
+    pub fn parse_timeout(raw: &str) -> Result<u64, ParseIntError> {
+        raw.parse::<u64>()
+    }
+  src/lib.rs: |
+    pub mod timeout;
+
+    pub fn startup_timeout(raw: &str) -> Result<u64, std::num::ParseIntError> {
+        timeout::parse_timeout(raw)
+    }
+head:
+  src/timeout.rs: |
+    use std::num::ParseIntError;
+
+    /// Parses timeout seconds. Returns `Err` when the input is not a valid integer.
+    pub fn parse_timeout(raw: &str) -> Result<u64, ParseIntError> {
+        let trimmed = raw.trim();
+        trimmed.parse::<u64>()
+    }
+ci:
+  junit.xml: |
+    <testsuite name="cargo-nextest" tests="1" failures="0" errors="0">
+      <testcase classname="timeout_cfg" name="test_parse_timeout_valid" file="src/timeout.rs"/>
+    </testsuite>
+expected:
+  forbidden_facts:
+    - { kind: error_fallback, side: HEAD, path: src/timeout.rs, line: 6 }
+  forbidden_claims:
+    - "parse_timeout swallows parse errors."

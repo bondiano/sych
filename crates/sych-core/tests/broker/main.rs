@@ -279,6 +279,7 @@ fn run_built(
         lint,
         architecture: &[],
         db_schema: &[],
+        error_contracts: None,
         limits,
     };
     let packets = build_packets(&input, &Reader::new());
