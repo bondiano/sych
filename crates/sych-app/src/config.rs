@@ -88,7 +88,7 @@ pub fn server(config: Option<&Path>) -> anyhow::Result<ServerConfig> {
 }
 
 /// Reads `<repo>/.sych` for authoring checks. Symlinks are reported, never followed.
-fn read_policy_dir(repo: &Path) -> io::Result<PolicyFiles> {
+pub(crate) fn read_policy_dir(repo: &Path) -> io::Result<PolicyFiles> {
     let mut files = PolicyFiles::default();
     let mut dirs = vec![repo.join(POLICY_DIR)];
     while let Some(dir) = dirs.pop() {

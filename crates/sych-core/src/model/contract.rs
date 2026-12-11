@@ -15,6 +15,8 @@ pub enum Purpose {
     Analysis,
     Tour,
     Followup,
+    /// `sych config learn`: one call proposing `.sych/` entries from recurring findings.
+    ConfigLearn,
 }
 
 impl Purpose {
@@ -23,6 +25,7 @@ impl Purpose {
             Self::Analysis => "ANALYSIS",
             Self::Tour => "TOUR",
             Self::Followup => "FOLLOWUP",
+            Self::ConfigLearn => "CONFIG_LEARN",
         }
     }
 }

@@ -19,6 +19,7 @@ pub mod metrics;
 pub mod mirrors;
 mod playground;
 mod policy;
+mod prior_revision;
 mod publisher;
 mod questions;
 mod queue;

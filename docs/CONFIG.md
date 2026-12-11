@@ -348,12 +348,30 @@ An expired exception is not applied and is recorded in limitations.
 sych setup --provider openrouter            # writes the personal config for one model (first-run setup)
 sych config init --personal                 # writes ./sych.yaml, leaves an existing file untouched (exit 2)
 sych config validate --config sych.yaml --repo .
+sych config learn --config sych.yaml --repo . [--since 90d] [--min-occurrences 3] [--write]
 sych doctor --config sych.yaml --repo .
 sych review --repo . --base main --head HEAD --config sych.yaml --models fake
 ```
 
 - `config validate` checks the schema, paths, role → profile → provider references, fallback chains and limits, reads
   `.sych/` from the **working tree** (for authoring) and prints the effective config as JSON. Errors go to stderr, exit 2.
+- `config learn` turns recurring settled findings without a rule into proposed `.sych/` entries. It reads, from the
+  store of `--config` (the server's, where lineage and feedback live), the repository's findings with no `rule_id`
+  that settled in the `--since` window: `RESOLVED`, or `DISMISSED` with a `FALSE_POSITIVE`/`WONT_FIX` rationale.
+  Without a model it groups them by category, directory glob (`dir/**`) and the informative words of the title, and
+  keeps a cluster of at least `--min-occurrences` findings on at least two changes (the largest 8). No cluster — no
+  model call, and it says why; `--models fake` prints the clusters and stops. Otherwise one structured call
+  (`config-learn@1`, the reviewer role's chain, `Purpose::ConfigLearn` in a run of its own with access scope
+  `config-learn`) gets the clusters' titles and rationales as redacted DATA and proposes `preference`/`invariant`
+  rules or effects, each citing at least two finding ids of its cluster. Each proposal is appended to the working
+  tree's `rules.yaml`/`effects.yaml` (after the existing entries, never `required`, owner of the first rule or
+  `maintainers`) and the whole `.sych/` is parsed again by the validators of `config validate`; one that fails, or a
+  file whose `rules:`/`effects:` list cannot take an appended item, is reported and left out. Stdout is a unified
+  diff with a `# derived from findings …` comment over each entry; `--write` appends it. `--repository OWNER/NAME`
+  picks the repository when the store holds several. Proposals are derived from authors' rationales: review them like
+  any policy change.
+- `budgets.config_learn` bounds that call (attempts, tokens, money, inside the tenant pools); while unset it is two
+  attempts of at most 4 000 output tokens each and 100 000 micro-USD, left out of the config hash.
 - `doctor` additionally checks the Git repository, the presence of environment variables (only «set/not set»),
   write access to the artifact store and parsing of the price catalog (format — [MODELS.md](MODELS.md)). It does not deploy, does not publish a comment, and
   calls a model only with `--probe-model PROFILE` (see [MODELS.md](MODELS.md)). With the personal config it checks

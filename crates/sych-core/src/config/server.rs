@@ -190,7 +190,23 @@ pub struct Budgets {
     /// the config hash while unset.
     #[serde(default, skip_serializing_if = "Budget::is_unset")]
     pub playground_daily: Budget,
+    /// One `sych config learn` call and its repair; [`CONFIG_LEARN_DEFAULT`] while unset, which
+    /// is left out of the config hash.
+    #[serde(default, skip_serializing_if = "Budget::is_unset")]
+    pub config_learn: Budget,
 }
+
+/// `budgets.config_learn` while unset: two attempts of at most 4 000 output tokens each and
+/// ten cents in all.
+pub const CONFIG_LEARN_DEFAULT: Budget = Budget {
+    max_cost_micro_usd: Some(MicroUsd(100_000)),
+    max_attempts: Some(2),
+    max_input_tokens: None,
+    max_output_tokens: None,
+    max_output_tokens_per_request: Some(4_000),
+    max_parallel_calls: None,
+    active_deadline_seconds: None,
+};
 
 fn cost(micro_usd: u64) -> Budget {
     Budget {
@@ -219,6 +235,7 @@ impl Default for Budgets {
             tenant_weekly: Budget::default(),
             tenant_monthly: cost(60_000_000),
             playground_daily: Budget::default(),
+            config_learn: Budget::default(),
         }
     }
 }
@@ -385,6 +402,7 @@ impl ServerConfig {
             ("tenant_weekly", &b.tenant_weekly),
             ("tenant_monthly", &b.tenant_monthly),
             ("playground_daily", &b.playground_daily),
+            ("config_learn", &b.config_learn),
         ] {
             let path = |field: &str| format!("budgets.{name}.{field}");
             positive(
@@ -426,6 +444,7 @@ impl ServerConfig {
             ("analysis", &b.analysis),
             ("tour", &b.tour),
             ("followup_session", &b.followup_session),
+            ("config_learn", &b.config_learn),
         ] {
             p.check(
                 within(cap(budget), cap(&b.tenant_daily)),
