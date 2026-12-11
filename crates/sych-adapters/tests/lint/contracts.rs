@@ -132,10 +132,13 @@ pub fn default_policy() -> RepositoryPolicy {
 }
 
 pub fn packets_for(snap: &LocalSnapshot, lint: &[LintFacts]) -> Vec<EvidencePacket> {
-    let facts = empty_facts(lint.to_vec());
+    packets_of(snap, &empty_facts(lint.to_vec()))
+}
+
+pub fn packets_of(snap: &LocalSnapshot, facts: &RunFacts) -> Vec<EvidencePacket> {
     let policy = default_policy();
     let limits = Limits::from_settings(&policy.config.context);
-    let planned = plan(&snap.snapshot.id, &snap.manifest, &policy, &facts);
+    let planned = plan(&snap.snapshot.id, &snap.manifest, &policy, facts);
     let policy_id = PolicySnapshotId(Sha256Digest::from_bytes([0; 32]));
     build_packets(
         &BrokerInput {
