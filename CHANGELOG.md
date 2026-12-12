@@ -8,6 +8,19 @@ change CLI flags, JSON schemas, or the database schema.
 
 ### Added
 
+- **Multi-angle defect hunting and gap-sweep review prompts.** Discovery,
+  combined review, risk audit and expansion prompts (`discovery@13`,
+  `review@13`, `risk_audit@11`, `discovery_expansion@5`) now guide five
+  structured correctness checks — line-by-line diff and enclosing-function
+  scans, removed/replaced/moved-code invariant audits, cross-file caller and
+  callee contract tracing via typed `context_requests`, concrete JS/TS, Python,
+  Go, Rust and cross-language pitfalls, and wrapper/proxy/cache delegation and
+  forwarding checks — alongside recall discipline for unrefuted concrete
+  failure scenarios, rare-trigger severity calibration and deduplication of
+  repeated mistakes. Expansion rounds act as a targeted gap sweep over newly
+  fetched spans, and `verify@10` keeps rare-trigger severity calibrated while
+  requiring concise user-visible explanations and actionable fixes.
+
 - **Base-revision error-handling contract review (`ERROR-CONTRACT`).** Sych now
   detects error-handling fallbacks and swallowed errors across modified Rust
   (`error_fallback` for `.ok()`, fallback combinators on fallible chains/functions,
