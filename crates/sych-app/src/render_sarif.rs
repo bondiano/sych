@@ -101,6 +101,24 @@ fn notifications(r: &ReviewResult) -> Vec<Value> {
     for q in &r.unresolved_questions {
         out.push(notification("note", q));
     }
+    if let Some(routing) = &r.routing {
+        let level = if routing.budget_exhausted || routing.verification_fallback {
+            "warning"
+        } else {
+            "note"
+        };
+        out.push(notification(
+            level,
+            &format!("review depth {}: {}", routing.selected_mode, routing.reason),
+        ));
+        for skip in &routing.skipped_checks {
+            out.push(notification(
+                if skip.degraded { "warning" } else { "note" },
+                &format!("skipped check `{}`: {}", skip.check, skip.reason),
+            ));
+        }
+    }
+
     out
 }
 
@@ -125,6 +143,15 @@ pub fn sarif(r: &ReviewResult) -> Value {
         ids.push(id);
         rules.push(json!({ "id": id, "shortDescription": { "text": description } }));
     }
+    let mut properties = json!({
+        "runId": r.run_id,
+        "recommendation": r.recommendation,
+        "coverage": r.coverage,
+    });
+    if let Some(routing) = &r.routing {
+        properties["routing"] = json!(routing);
+    }
+
     json!({
         "$schema": SCHEMA,
         "version": "2.1.0",
@@ -140,11 +167,7 @@ pub fn sarif(r: &ReviewResult) -> Value {
                 "toolExecutionNotifications": notifications(r),
             }],
             "results": findings.iter().map(|f| result(f)).collect::<Vec<_>>(),
-            "properties": {
-                "runId": r.run_id,
-                "recommendation": r.recommendation,
-                "coverage": r.coverage,
-            },
+            "properties": properties,
         }],
     })
 }

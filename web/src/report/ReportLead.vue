@@ -15,6 +15,7 @@ import {
 } from '@/modules/Runs'
 
 import { leadCopy } from './leadCopy'
+import ReportRouting from './ReportRouting.vue'
 
 const props = defineProps<{
   view: Schemas['ReportView']
@@ -27,6 +28,7 @@ const snapshot = computed(() => props.view.header.snapshot ?? null)
 const project = computed(() => snapshot.value?.project != null)
 const projectPaths = computed(() => (snapshot.value?.project?.paths ?? []).map(safeText).join(', '))
 const remoteTarget = computed(() => props.view.header.target ?? null)
+const routing = computed(() => props.view.header.routing ?? null)
 const targetHref = computed(() =>
   remoteTarget.value ? safeHttpUrl(remoteTarget.value.url) : undefined,
 )
@@ -195,6 +197,7 @@ const adapters = computed(() => props.view.header.provenance.model_adapters.map(
           {{ c.recommendationText[view.header.recommendation] }}
         </p>
         <p v-if="executionNote" class="lead-note">{{ executionNote }}</p>
+        <ReportRouting v-if="routing" :routing="routing" :lang="lang" variant="banner" />
         <p v-if="!snapshot" class="lead-note">{{ t.snapshotExpired }}</p>
 
         <ul
@@ -305,6 +308,7 @@ const adapters = computed(() => props.view.header.provenance.model_adapters.map(
           <dt>{{ c.status }}</dt>
           <dd>{{ c.execution[view.header.execution_outcome] }}</dd>
         </div>
+        <ReportRouting v-if="routing" :routing="routing" :lang="lang" variant="details" />
         <div>
           <dt>{{ t.modelCalls }}</dt>
           <dd class="tabular-nums">

@@ -128,6 +128,35 @@ pub fn summary(result: &ReviewResult, head_kind: SnapshotHeadKind) -> String {
         let _ = writeln!(out, "Head: {label}");
     }
 
+    if let Some(routing) = &result.routing {
+        match routing.requested_mode {
+            Some(req) if req != routing.selected_mode => {
+                let _ = writeln!(
+                    out,
+                    "Mode: {} (requested {req}) — {}",
+                    routing.selected_mode,
+                    terminal_line(&routing.reason)
+                );
+            }
+            _ => {
+                let _ = writeln!(
+                    out,
+                    "Mode: {} — {}",
+                    routing.selected_mode,
+                    terminal_line(&routing.reason)
+                );
+            }
+        }
+        if !routing.skipped_checks.is_empty() {
+            let skipped: Vec<String> = routing
+                .skipped_checks
+                .iter()
+                .map(|s| format!("{} ({})", terminal_line(&s.check), terminal_line(&s.reason)))
+                .collect();
+            let _ = writeln!(out, "Skipped checks: {}", skipped.join("; "));
+        }
+    }
+
     let _ = write!(
         out,
         "Recommendation: {}\nCoverage: {}\nFindings:",
@@ -451,6 +480,95 @@ pub(crate) fn uncommitted_label(kind: SnapshotHeadKind) -> Option<&'static str> 
     }
 }
 
+/// Inline Markdown code span: one line, no control/bidi characters, fenced past any backtick run.
+fn md_code(text: &str) -> String {
+    let cleaned = terminal_line(text);
+    let longest = cleaned.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let ticks = "`".repeat(longest + 1);
+    let pad = cleaned.starts_with('`')
+        || cleaned.ends_with('`')
+        || (cleaned.starts_with(' ') && cleaned.ends_with(' ') && !cleaned.trim().is_empty());
+    if pad {
+        format!("{ticks} {cleaned} {ticks}")
+    } else {
+        format!("{ticks}{cleaned}{ticks}")
+    }
+}
+
+fn write_markdown_routing(out: &mut String, routing: &sych_core::ReviewRouting) {
+    out.push_str("\n## Review depth\n\n");
+    let _ = writeln!(out, "- selected mode: `{}`", routing.selected_mode);
+    if let Some(req) = routing.requested_mode
+        && req != routing.selected_mode
+    {
+        let _ = writeln!(out, "- requested mode: `{req}`");
+    }
+
+    let _ = writeln!(out, "- reason: {}", md(&routing.reason));
+    if let Some(branch) = &routing.target_branch {
+        let _ = writeln!(out, "- target branch: {}", md_code(branch));
+    }
+
+    if let Some(branch) = &routing.head_branch {
+        let _ = writeln!(out, "- head branch: {}", md_code(branch));
+    }
+
+    if let Some(rule) = &routing.matched_branch_rule {
+        let _ = writeln!(out, "- matched branch rule: {}", md_code(rule));
+    }
+
+    if !routing.matched_change_classes.is_empty() {
+        let classes: Vec<&str> = routing
+            .matched_change_classes
+            .iter()
+            .map(|c| c.as_str())
+            .collect();
+        let _ = writeln!(out, "- change classes: {}", classes.join(", "));
+    }
+
+    if let Some(b) = &routing.effective_budget {
+        let mut caps = Vec::new();
+        if let Some(cost) = b.max_cost_micro_usd {
+            caps.push(format!("max_cost {} micro-USD", cost.0));
+        }
+
+        if let Some(n) = b.max_attempts {
+            caps.push(format!("max_attempts {n}"));
+        }
+
+        if let Some(n) = b.max_input_tokens {
+            caps.push(format!("max_input_tokens {n}"));
+        }
+
+        if let Some(n) = b.max_output_tokens {
+            caps.push(format!("max_output_tokens {n}"));
+        }
+
+        if let Some(s) = b.active_deadline_seconds {
+            caps.push(format!("active_deadline_seconds {s}"));
+        }
+
+        if !caps.is_empty() {
+            let _ = writeln!(out, "- effective budget: {}", caps.join(", "));
+        }
+    }
+
+    out.push_str("- skipped checks:\n");
+    if routing.skipped_checks.is_empty() {
+        out.push_str("  - none\n");
+    } else {
+        for skip in &routing.skipped_checks {
+            let tag_str = if skip.degraded { " [degraded]" } else { "" };
+            let _ = writeln!(
+                out,
+                "  - {}{tag_str}: {}",
+                md_code(&skip.check),
+                md(&skip.reason)
+            );
+        }
+    }
+}
+
 fn write_markdown_target(out: &mut String, target: Option<&ReviewTarget>) {
     let Some(target) = target else {
         return;
@@ -526,11 +644,37 @@ pub fn markdown(report: &Report, view: &ReportView) -> String {
     let _ = writeln!(out, "- recommendation: **{}**", tag(&r.recommendation));
     let _ = writeln!(out, "- coverage: **{}**", tag(&r.coverage));
     let _ = writeln!(out, "- execution outcome: {}", tag(&r.execution_outcome));
+    if let Some(routing) = &r.routing {
+        match routing.requested_mode {
+            Some(req) if req != routing.selected_mode => {
+                let _ = writeln!(
+                    out,
+                    "- review depth: **{}** (requested {}) — {}",
+                    routing.selected_mode,
+                    req,
+                    md(&routing.reason)
+                );
+            }
+            _ => {
+                let _ = writeln!(
+                    out,
+                    "- review depth: **{}** — {}",
+                    routing.selected_mode,
+                    md(&routing.reason)
+                );
+            }
+        }
+    }
+
     let _ = writeln!(
         out,
         "- run: {} (revision {}), result: {}, created {}",
         r.run_id, r.review_revision, r.result_id, r.created_at
     );
+    if let Some(routing) = &r.routing {
+        write_markdown_routing(&mut out, routing);
+    }
+
     snapshot_section(&mut out, report.snapshot.as_ref());
     policy(&mut out, report);
     let _ = writeln!(out, "## Scope (revision {})\n", r.scope_manifest.revision);

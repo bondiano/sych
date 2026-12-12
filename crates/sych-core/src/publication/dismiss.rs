@@ -326,6 +326,7 @@ mod tests {
             },
             language: ReviewLanguage::Ru,
             target: None,
+            routing: None,
         }
     }
 

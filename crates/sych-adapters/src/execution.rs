@@ -52,6 +52,10 @@ pub fn refused_for_fork(execution: &Execution, checks: &[CheckRequest]) -> Vec<C
 
 /// The requested checks, else every allowed profile with no parameters. A requested check on a
 /// disabled server stays, so `run_one` refuses it and the request leaves a gap.
+pub fn selected_checks(execution: &Execution, checks: &[CheckRequest]) -> Vec<CheckRequest> {
+    selected(execution, checks)
+}
+
 fn selected(execution: &Execution, checks: &[CheckRequest]) -> Vec<CheckRequest> {
     if !checks.is_empty() {
         return checks.to_vec();
@@ -211,9 +215,25 @@ fn run_side(
         cpu_millis: profile.cpu_millis,
         pids: profile.pids,
     };
-    // A non-zero exit is a result (tests failed), not a failure to run.
+    // Docker exits 125 when `docker run` itself fails (missing image, bad runtime flags),
+    // 126 when the command cannot be invoked, and 127 when it is not found in the image.
+    // Newer Docker CLIs (29+) exit 1 when the daemon socket is unreachable; probe the daemon only
+    // on that cold empty-stdout failure path so real test failures stay distinguishable.
     let exit = match sandbox::run_isolated(&profile.image, &job, &isolation, &stdout) {
         Ok(()) => None,
+        Err(SandboxError::Exited { status, output, .. })
+            if matches!(status.code(), Some(125..=127)) =>
+        {
+            return Err(format!("docker failed to run {name} ({status}): {output}"));
+        }
+        Err(SandboxError::Exited { status, output, .. })
+            if fs::metadata(&stdout).is_ok_and(|m| m.len() == 0)
+                && !sandbox::docker_daemon_reachable() =>
+        {
+            return Err(format!(
+                "docker daemon unavailable for {name} ({status}): {output}"
+            ));
+        }
         Err(SandboxError::Exited { status, .. }) => Some(format!("{name} exited with {status}")),
         Err(e) => return Err(e.to_string()),
     };

@@ -67,8 +67,11 @@ Invariant: settled charges + held reservations + unknown charges ≤ cap.
 call. No run is stored and the ledger is unchanged. It prints the units, the files left out of the models and why,
 the planned calls (discovery up to one per unit, rule review up to one per obligation, verification, expansion and
 repair within the attempt cap), and the ceilings: attempts, input and output tokens, and money. The money ceiling is
-the lower of `budgets.analysis.max_cost_micro_usd` and the dearest metered route's price card applied to every token
-the caps allow. The ledger enforces the same caps, so a real run's reservations never add up to more. Subscription
+the lower of `budgets.analysis.max_cost_micro_usd` (tightened by any active [`review_depth`](CONFIG.md#review-depth-routing)
+or CLI budget) and the dearest metered route's price card applied to every token
+the caps allow. The ledger enforces the same caps, so a real run's reservations never add up to more. When depth routing
+is active, `--estimate` also prints the selected mode, any fallback or budget downgrade reason, and skipped checks without
+launching execution containers or writing to storage. Subscription
 routes show attempts on included quota instead of money. `--format json` prints the same as JSON. Routing is resolved
 as for a real run, so the estimate needs the same credentials.
 

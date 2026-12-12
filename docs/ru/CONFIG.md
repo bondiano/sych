@@ -216,6 +216,88 @@ execution:
 сохраняя прежний `PolicySnapshotId`. Подробности: [SEMANTIC.md](SEMANTIC.md#факты-контрактов-обработки-ошибок) и
 [ANALYSIS.md](ANALYSIS.md#проходы).
 
+## Маршрутизация глубины ревью
+
+Секция `review_depth` в `.sych/config.yaml` направляет каждое изменение в один из режимов — `fast_static`, `standard`
+или `deep_verification` — по целевой (и при желании исходной) ветке, риску изменений и явному бюджету. Она читается
+строго из вершины целевой ветки, поэтому PR или MR не может понизить глубину проверки, убрать эскалацию или поднять
+потолок бюджета сервера. Если секция не задана, маршрутизация неактивна, а `PolicySnapshotId` и поведение ревью не
+меняются.
+
+| Режим | Что выполняется | Что пропускается |
+|---|---|---|
+| `fast_static` | сканер секретов (`SEC-*`), AST-синтаксис и реестр эффектов, закреплённые линтеры, детерминированные `check:`-правила, `schema_lint` (если включён) и однопроходное модельное ревью (`models.roles`, `expansion_rounds: 0`, `risk_audit: false`) | LSP-индексация (`semantic_lsp`), архитектурный анализ SCIP (`architecture_scip`; SCIP запускается только если он нужен детерминированному правилу `check:`), `error_contracts`, `discovery_expansion`, `risk_audit`, `deep_roles` и `execution_profiles` |
+| `standard` | полный статический анализ + LSP + SCIP-архитектура + `error_contracts` + `discovery_expansion` + `risk_audit` на базовых `models.roles` | `deep_roles` (если не запрошены вручную) и `execution_profiles` (если не переданы через `--check`) |
+| `deep_verification` | всё из `standard` плюс `models.deep_roles` (если настроены) и изолированные Docker-профили верификации (`verification_profiles` либо все `execution.allowed_profiles` сервера) | ничего, если верификация доступна и укладывается в бюджет |
+
+```yaml
+review_depth:
+  default_mode: fast_static
+  branches:
+    - match: ["main", "master", "release/**"]
+      mode: deep_verification
+    - match: ["develop"]
+      head_match: ["hotfix/**"]
+      mode: deep_verification
+    - match: ["feat/**", "develop"]
+      mode: fast_static
+      budget:
+        max_attempts: 4
+        max_cost_micro_usd: 150000
+  escalate:
+    - change_classes: [migration, auth, infrastructure, ci_config, error_handling]
+      to: deep_verification
+      budget:
+        max_attempts: 12
+        max_cost_micro_usd: 600000
+    - change_classes: [dependency_or_build, policy_change, security]
+      paths: ["payments/**"]
+      min_changed_files: 20
+      min_changed_lines: 500
+      to: standard
+  budget:
+    max_cost_micro_usd: 600000
+  budgets:
+    fast_static:
+      max_attempts: 4
+      max_cost_micro_usd: 150000
+    deep_verification:
+      max_attempts: 12
+      max_cost_micro_usd: 600000
+  min_verification_budget_micro_usd: 50000
+  verification_profiles: []
+  on_verification_unavailable: fallback_static   # или fallback_fast_static
+  on_budget_exhausted: downgrade                 # или enforce_cap
+```
+
+- **Сопоставление веток (`branches`)** проверяет правила по порядку (первое совпадение побеждает) по нормализованным
+  именам веток (`refs/heads/`, `refs/remotes/<remote>/` и `refs/remotes/origin/HEAD` приводятся к имени ветки; сырые SHA
+  и теги не совпадают ни с одним правилом и используют `default_mode`). `match` проверяет целевую ветку (`base.ref` в
+  GitHub, `target_branch` в GitLab), `head_match` — исходную ветку (`head.ref` / `source_branch`); если заданы оба поля,
+  должны совпасть оба.
+- **Эскалация (`escalate`)** повышает режим строго монотонно (`fast_static < standard < deep_verification` и никогда не
+  понижает); правило срабатывает при совпадении любого из указанных в нём условий. Поддерживаемые классы изменений
+  (`change_classes`): `migration`, `ci_config`, `infrastructure`, `auth`, `dependency_or_build`, `policy_change`,
+  `test_change`, `security`, `error_handling`, `side_effects`, `high_risk_rule`. Поля `paths`, `min_changed_files` и
+  `min_changed_lines` задают дополнительные условия репозитория.
+- **Явные бюджеты (`budget`, `budgets.<mode>`, `budget` на правиле, флаги CLI `--max-cost-micro-usd` / `--max-attempts`)**
+  только сужают потолок сервера `budgets.analysis` и проверяются командой `config validate`. Перед вызовами моделей Sych
+  переиспользует прайс-карты оценки стоимости (`#217`) и read-only учёт расхода тенанта (`tenant_daily`,
+  `tenant_weekly`, `tenant_monthly`): если остаток бюджета не покрывает `deep_verification` (меньше 3 попыток, ниже
+  `min_verification_budget_micro_usd` или меньше резерва одного вызова глубокого маршрута), политика
+  `on_budget_exhausted: downgrade` понижает режим до `fast_static`, записывает `BUDGET_EXHAUSTED` (`coverage: PARTIAL`,
+  `execution_outcome: LIMIT_REACHED`) и перечисляет пропущенные проверки. Если бюджет не позволяет сделать даже один
+  новый вызов, детерминированные статические проверки и переиспользование чекпоинтов (`#219`) продолжают работать без
+  новых трат, а новые вызовы моделей атомарно отклоняются журналом расходов.
+- **Откат при недоступности верификации (`on_verification_unavailable`)**: если запрошен `deep_verification`, но
+  исполнение недоступно (`execution.enabled: false`, нет разрешённых профилей, форк PR/MR, отклонённые параметры или
+  ошибка Docker), Sych откатывается к `standard` (`fallback_static`, по умолчанию) или `fast_static`
+  (`fallback_fast_static`), фиксирует `VERIFICATION_UNAVAILABLE` (`coverage: PARTIAL`) и перечисляет пропущенные
+  проверки.
+- **Прозрачность**: `ReviewResult.routing`, `ReportView.header.routing`, `--estimate`, краткая сводка в терминале,
+  Markdown, HTML, SARIF и сводка PR на GitHub показывают выбранный режим, запрошенный режим (при откате/понижении),
+  причину и список `skipped_checks`.
+
 ## Политика из head не применяется
 
 `sych review` читает `.sych/` только из вершины целевой ветки. Изменения `.sych/` в проверяемом `head` попадают в

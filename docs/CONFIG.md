@@ -217,6 +217,84 @@ strictly from the target tip, so a PR cannot disable or weaken the check on its 
 default, `error_contracts` is omitted from the serialized policy snapshot so existing configs keep their `PolicySnapshotId`.
 Details: [SEMANTIC.md](SEMANTIC.md#error-handling-contract-facts) and [ANALYSIS.md](ANALYSIS.md#passes).
 
+## Review depth routing
+
+`review_depth` in `.sych/config.yaml` routes each change to `fast_static`, `standard`, or `deep_verification` by target
+(and optionally head) branch, change risk, and an explicit budget. Read strictly from the target tip, so a PR or MR
+cannot downgrade its own depth, drop an escalation rule, or raise a server budget ceiling. When omitted, routing is
+inactive and existing `PolicySnapshotId` hashes and review behavior stay unchanged.
+
+| Mode | What runs | What is skipped |
+|---|---|---|
+| `fast_static` | security scan (`SEC-*`), AST syntax and effect ledger, pinned linters, deterministic `check:` rules, `schema_lint` (when enabled), and a single-pass bounded model review (`models.roles`, `expansion_rounds: 0`, `risk_audit: false`) | LSP semantic indexing (`semantic_lsp`), SCIP architecture checks (`architecture_scip`; SCIP still runs only if a deterministic `check:` rule needs it), `error_contracts`, `discovery_expansion`, `risk_audit`, `deep_roles`, and `execution_profiles` |
+| `standard` | full static + LSP semantic + SCIP architecture + `error_contracts` + `discovery_expansion` + `risk_audit` using base `models.roles` | `deep_roles` (unless manually requested) and `execution_profiles` (unless passed via `--check`) |
+| `deep_verification` | everything in `standard` plus `models.deep_roles` (when configured) and isolated Docker `execution` verification profiles (`verification_profiles`, or all server `execution.allowed_profiles`) | none when verification is available and within budget |
+
+```yaml
+review_depth:
+  default_mode: fast_static
+  branches:
+    - match: ["main", "master", "release/**"]
+      mode: deep_verification
+    - match: ["develop"]
+      head_match: ["hotfix/**"]
+      mode: deep_verification
+    - match: ["feat/**", "develop"]
+      mode: fast_static
+      budget:
+        max_attempts: 4
+        max_cost_micro_usd: 150000
+  escalate:
+    - change_classes: [migration, auth, infrastructure, ci_config, error_handling]
+      to: deep_verification
+      budget:
+        max_attempts: 12
+        max_cost_micro_usd: 600000
+    - change_classes: [dependency_or_build, policy_change, security]
+      paths: ["payments/**"]
+      min_changed_files: 20
+      min_changed_lines: 500
+      to: standard
+  budget:
+    max_cost_micro_usd: 600000
+  budgets:
+    fast_static:
+      max_attempts: 4
+      max_cost_micro_usd: 150000
+    deep_verification:
+      max_attempts: 12
+      max_cost_micro_usd: 600000
+  min_verification_budget_micro_usd: 50000
+  verification_profiles: []
+  on_verification_unavailable: fallback_static   # or fallback_fast_static
+  on_budget_exhausted: downgrade                 # or enforce_cap
+```
+
+- **Branch matching (`branches`)** evaluates rules in order (first match wins) against the normalized branch names
+  (`refs/heads/`, `refs/remotes/<remote>/`, and `refs/remotes/origin/HEAD` are resolved to bare branch names; raw SHAs
+  and tags match no branch rule and fall back to `default_mode`). `match` matches target branches (`base.ref` on GitHub,
+  `target_branch` on GitLab), `head_match` matches head/source branches (`head.ref` / `source_branch`); when both are set,
+  both must match.
+- **Escalation (`escalate`)** raises the mode monotonically (`fast_static < standard < deep_verification`, never
+  downgrades); a rule fires when any of its configured triggers matches. Supported `change_classes`: `migration`,
+  `ci_config`, `infrastructure`, `auth`, `dependency_or_build`, `policy_change`, `test_change`, `security`,
+  `error_handling`, `side_effects`, `high_risk_rule`. Optional `paths`, `min_changed_files`, and `min_changed_lines`
+  add repository-specific triggers.
+- **Explicit budgets (`budget`, `budgets.<mode>`, per-rule `budget`, CLI `--max-cost-micro-usd` / `--max-attempts`)**
+  always tighten strictly inside `server.budgets.analysis` and are validated against server ceilings by `config validate`.
+  Before model calls start, Sych reuses `#217` price-card math and read-only tenant spend (`tenant_daily`, `tenant_weekly`,
+  `tenant_monthly`): if remaining budget cannot cover `deep_verification` (fewer than 3 attempts, below
+  `min_verification_budget_micro_usd`, or below one call reservation on the deep route), `on_budget_exhausted: downgrade`
+  downgrades to `fast_static`, records `BUDGET_EXHAUSTED` (`coverage: PARTIAL`, `execution_outcome: LIMIT_REACHED`), and
+  lists every skipped check. When remaining budget cannot reserve even one fresh call, deterministic static checks and
+  `#219` checkpoint reuse still run at zero new cost while fresh model calls are denied atomically by the ledger.
+- **Verification fallback (`on_verification_unavailable`)**: when `deep_verification` is requested and execution is
+  unavailable (`execution.enabled: false`, no allowed profiles, fork PR/MR, refused parameters, or Docker failure), Sych
+  falls back to `standard` (`fallback_static`, default) or `fast_static` (`fallback_fast_static`), records
+  `VERIFICATION_UNAVAILABLE` (`coverage: PARTIAL`), and names every skipped verification check.
+- **Visibility**: `ReviewResult.routing`, `ReportView.header.routing`, `--estimate`, terminal summary, Markdown, HTML,
+  SARIF, and GitHub advisory summaries show the selected mode, requested mode (if degraded), rationale, and `skipped_checks`.
+
 ## Policy from head is not applied
 
 `sych review` reads `.sych/` only from the target tip. Changes to `.sych/` in the head under review go into
