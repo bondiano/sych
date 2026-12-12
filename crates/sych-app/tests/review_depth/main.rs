@@ -382,9 +382,11 @@ fn re_review_and_depth_escalation_reuse_219_checkpoints() {
         u1["cost"]["known"].as_u64().expect("c") <= fast_est["max_cost"].as_u64().expect("cap")
     );
 
-    fs::write(repo.join("src/a.rs"), "pub fn a() -> u32 { 11 }\n").expect("edit a 1");
+    // Change byte length on each write so Git's index stat cache never treats a same-second
+    // worktree edit as unmodified after a second boundary (racy-git).
+    fs::write(repo.join("src/a.rs"), "pub fn a() -> u32 { 101 }\n").expect("edit a 1");
     let _wt1 = review_roles(dir.path(), &repo, &cfg, "develop", &["--worktree"]);
-    fs::write(repo.join("src/a.rs"), "pub fn a() -> u32 { 12 }\n").expect("edit a 2");
+    fs::write(repo.join("src/a.rs"), "pub fn a() -> u32 { 1002 }\n").expect("edit a 2");
     let run2 = review_roles(dir.path(), &repo, &cfg, "develop", &["--worktree"]);
     assert_eq!(run2["review_result"]["usage_summary"]["model_attempts"], 1);
     assert_eq!(run2["review_result"]["usage_summary"]["reused_calls"], 1);
