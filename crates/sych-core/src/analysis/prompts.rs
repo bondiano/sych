@@ -11,11 +11,11 @@ use crate::{Candidate, PlannedObligation, PlannedPreference, RepoPath, Sha256Dig
 pub use super::prompt_rules::SECURITY_RULE;
 pub(super) use super::prompt_rules::{CANDIDATES_CONTRACT, shared_rules};
 
-pub const DISCOVERY: &str = "discovery@12";
-pub const RISK_AUDIT: &str = "risk_audit@10";
+pub const DISCOVERY: &str = "discovery@13";
+pub const RISK_AUDIT: &str = "risk_audit@11";
 pub const ASSESSMENT: &str = "assessment@6";
-pub const VERIFY: &str = "verify@9";
-pub const REVIEW: &str = "review@12";
+pub const VERIFY: &str = "verify@10";
+pub const REVIEW: &str = "review@13";
 
 /// The fields of one assessment; `ob` names the obligation id the answer must carry.
 pub(super) fn assessment_fields(ob: &str) -> String {

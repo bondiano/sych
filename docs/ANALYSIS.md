@@ -27,39 +27,49 @@ sending, and the `budgets.analysis` budgets (attempts, tokens, $, deadline) are 
    risk audit leave one attempt per standalone discovery batch, at most half of `max_attempts` less the
    verifier's attempt, so a PR with many required rules is still searched. If a discovery batch (item 3) shows an obligation's verification packet
    in full (each of its spans lies within the batch spans, nothing required is excluded), the assessment
-   runs in the same call as discovery: `review@7` returns `assessments` and hypotheses. For a small PR this is
-   one call instead of assessment + discovery. The remaining obligations each get a separate `assessment@5`.
+   runs in the same call as discovery: `review@13` returns `assessments` and hypotheses. For a small PR this is
+   one call instead of assessment + discovery. The remaining obligations each get a separate `assessment@6`.
    Combined and separate calls share one queue in that obligation order (a combined call ranks by its most
-   important obligation). An obligation without exactly one assessment in the `review@7` reply is
+   important obligation). An obligation without exactly one assessment in the `review@13` reply is
    `UNKNOWN/MODEL_FAILED` ("ob-N has no single assessment"); a criterion without exactly one result is `UNKNOWN`. An obligation whose verification packet was split into chunks gets one
-   `assessment@5` per chunk; `context_limited` merges them per rule: a violation in any chunk stands, then an
+   `assessment@6` per chunk; `context_limited` merges them per rule: a violation in any chunk stands, then an
    unknown, then support. The packet holding a required span that fits no chunk (`REQUIRED_OVER_BUDGET`) gets
    no call, and the obligation stays `UNKNOWN/CONTEXT_LIMIT` unless another chunk shows a violation.
 
-2. **Risk audit** (`risk_audit@7`) — for HIGH/CRITICAL risk obligations, a separate search over each chunk of the
+2. **Risk audit** (`risk_audit@11`) — for HIGH/CRITICAL risk obligations, a separate search over each chunk of the
    obligation's verification packet.
    It does not see the discovery output and runs even when discovery is empty; this is not a promise of
    statistical independence of errors.
 
-3. **Discovery** (`discovery@10`) — over the discovery packets of review units with the list of their obligations. A
+3. **Discovery** (`discovery@13`) — over the discovery packets of review units with the list of their obligations. A
    review unit is one changed file, so each file gets its own code budget (`context.initial_tokens_per_unit`). Adjacent
    packets are merged into one call as long as their tokens fit in `context.max_tokens_per_request`: for a
    small PR this is one discovery instead of a call per unit. The reviewer's primary profile may bound a call further
    with `max_units_per_call` and `max_shown_tokens_per_call` ([MODELS.md](MODELS.md)). Its rules put defects
-   before nits: check each changed function's boundary inputs, early-return and error paths, state across calls and
-   non-default flags; trace one concrete triggering input through HEAD per defect; check a premise against the spans
-   before claiming it; and file code that contradicts its own comment, message or name as a defect. The limit of
-   4 candidates counts defects and rule violations only, nits come on top.
+   before nits and search from five angles: line-by-line scan of every changed hunk and its enclosing function
+   (boundary inputs, inverted conditions, off-by-one, null/None dereference, copy-paste errors, early returns, error
+   paths, cross-call state, non-default flags and flipped defaults); auditing removed, replaced and moved code for
+   dropped guards, invariants, validations, lock scopes or tests; tracing callers and callees across files (issuing
+   typed `context_requests` rather than guessing); language and subtle pitfalls across JS/TS, Python, Go, Rust and
+   cross-language patterns (regex escaping, timezone/DST, float equality, lock scope, side-effecting predicates, test
+   setup/teardown asymmetry); and wrapper/proxy/cache/decorator/adapter delegation and forwarding. Each defect traces
+   one concrete input, state or timing through HEAD, checks premises against the spans, proposes unrefuted concrete
+   failure scenarios for the verifier rather than silently dropping them, keeps reachable rare-trigger bugs at their
+   impact severity, files comment/doc mismatches as defects, reports repeated identical mistakes once while keeping
+   distinct defects separate, and counts the 4-candidate limit over defects and rule violations only (nits come on top).
 
    **Intent.** Discovery, the combined review and expansion rounds get the author's description of the change
    (pull request description, `--intent-file`, or commit messages; [LOCAL_REVIEW.md](LOCAL_REVIEW.md)) as the first data block, of low trust:
    it points at code that may do something else, and no verifier or audit sees it.
 
-   **Expansion rounds** (`discovery_expansion@2`, `context.expansion_rounds`, default 2; 0 turns them off).
+   **Expansion rounds** (`discovery_expansion@5`, `context.expansion_rounds`, default 2; 0 turns them off).
    Discovery's context requests are answered before verification. When the answers add spans, the same batch
    gets one more discovery call.
-   - The call sees those spans and the hypotheses already proposed (claim and anchors, as data). It is asked
-     only for hypotheses the list does not hold, and may ask again.
+   - The call sees those spans and the hypotheses already proposed (claim and anchors, as data). It runs as a gap
+     sweep over the newly shown spans and enclosing functions for defects missed earlier (caller/callee contract
+     mismatches, dropped guards in moved or extracted code, flipped defaults, narrowed lock scopes, wrapper-delegation
+     bugs, test setup/teardown asymmetry), without restating listed hypotheses, and may ask again only for questions
+     the answers raised.
    - An operation already answered for the batch is not answered again. A round whose answers add no span ends
      the rounds, as does a failed call, which keeps what earlier rounds found.
    - Each round is a search attempt, so it never spends the verifier's reserve.
@@ -68,15 +78,17 @@ sending, and the `budgets.analysis` budgets (attempts, tokens, $, deadline) are 
 
 4. **Error-handling contract pass** (`error_contract@1`, schema `error_contract_review`) — runs only when
    `ERROR-CONTRACT` activates on modified Rust/TS/JS/Python error-handling code (zero calls on unrelated PRs; excluded
-   from combined `review@12` and redundant `risk_audit`). Its prompt presents **Lint status**, **CI status**, and
+   from combined `review@13` and redundant `risk_audit`). Its prompt presents **Lint status**, **CI status**, and
    **Contract evidence** (`ev-N`, `EvidenceKind::Contract` from `DIFF_BASE`/`HEAD` functions, docs, and callers) in
    three separate DATA blocks so passing CI or clean lint never substitutes for contract proof. Intentional documented
    contract changes with aligned callers/tests settle as `SUPPORTED` with zero verifier calls; regressions emit
-   candidates verified by `verify@9`; missing evidence stays `UNKNOWN` and names the specific error-path test needed
+   candidates verified by `verify@10`; missing evidence stays `UNKNOWN` and names the specific error-path test needed
    (preserved even when `CONTEXT_LIMIT` or `SEMANTIC_GAP` overrides the status).
 
-5. **Verify** (`verify@9`) — a verdict for each candidate of a pass, on the same packets plus the answers to context
-   requests. Before the first round the engine also searches HEAD for each effect the ledger saw removed or left
+5. **Verify** (`verify@10`) — a verdict for each candidate of a pass, on the same packets plus the answers to context
+   requests. Its rules keep severity separate from support and trigger rarity, and ask confirmed verdicts to state the
+   user-visible failure and location in `explanation` and the concrete edit in `suggested_action` (or what to check when
+   `UNRESOLVED`). Before the first round the engine also searches HEAD for each effect the ledger saw removed or left
    unresolved in a file the candidates point at (by the target's last name of 3 to 64 bytes, four per call, registered effects first), and the
    first round sees those answers too: the ledger reads only the changed files, and a wrapper, worker or middleware
    outside them may now run the effect. When the verifier
@@ -347,5 +359,5 @@ instead of source text.
 (`model_attempts.scope`) while the tenant day and month pools stay shared. The prompt holds the stop's spans, the
 review's findings and obligations of the stop and the overview; context requests are answered once through the broker's
 typed operations (`ContextAsk::answer`, shared with analysis). Hypotheses pass the discovery checks and then the regular
-verifier (`verify@6`, role verifier) under the same session budget; they stay in the exchange (`tour_exchanges`, one
+verifier (`verify@10`, role verifier) under the same session budget; they stay in the exchange (`tour_exchanges`, one
 actor's rows) and never reach the `ReviewResult`, the `TourArtifact` or a publication.

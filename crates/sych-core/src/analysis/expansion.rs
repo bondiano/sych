@@ -7,7 +7,7 @@ use super::prompts::discovery;
 use crate::model::{DataBlock, Prompt};
 use crate::{Candidate, PlannedObligation, PlannedPreference};
 
-pub const EXPANSION: &str = "discovery_expansion@4";
+pub const EXPANSION: &str = "discovery_expansion@5";
 
 pub fn expansion(
     context: &Context,
@@ -20,9 +20,12 @@ pub fn expansion(
     prompt.template = EXPANSION.into();
     prompt.rules.push(
         "This is a further round of the same review: the answers to your earlier context \
-         requests are now among the spans. Propose only hypotheses the list of proposed ones \
-         does not hold; restating one in other words is not new. Ask for more context only for \
-         a question the answers raised."
+         requests are now among the spans. Sweep only for defects not already in the proposed \
+         list — do not re-derive or restate listed hypotheses in other words. Check the newly \
+         shown spans and enclosing functions for missed gaps: caller/callee contract mismatches, \
+         dropped guards in moved or extracted code, flipped defaults, narrowed lock scopes, \
+         wrapper-delegation bugs and test setup/teardown asymmetry. If nothing new holds, return \
+         no candidates; ask for more context only for a question the answers raised."
             .into(),
     );
     let listed: Vec<String> = proposed

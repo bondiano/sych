@@ -43,20 +43,41 @@ pub(super) const NIT_RULES: [&str; 4] = [
      defect, ask about one concrete scenario in the claim instead of asserting it.",
 ];
 
-/// How a defect is hunted and stated: most missed bugs were on shown lines, with the wrong
-/// mechanism claimed, no candidate at all, or a nit in its place.
-pub(super) const DEFECT_RULES: [&str; 4] = [
-    "Before any nit, check each changed function for defects: the first, last, empty and \
-     boundary inputs; what each early return, error or exception path skips; state kept across \
-     calls or iterations; each non-default flag or configuration branch.",
-    "A DEFECT names one concrete input or state that triggers it and traces it through the HEAD \
-     code to the wrong result. \"The change lost X\" holds only if HEAD does not do X another \
-     way; a premise (a default, a caller, a guard) is checked against the spans first, and a \
-     claim the spans contradict is dropped.",
-    "Code that does something other than its comment, message, name or documentation says is a \
-     DEFECT, not a nit, unless the spans show the code is the intended behaviour.",
+/// Defect-hunting rules for discovery, combined review, risk audit and expansion rounds.
+pub(super) const DEFECT_RULES: [&str; 8] = [
+    "Before any nit, scan every changed hunk and its enclosing function (including unchanged lines \
+     the change relies on, breaks or re-exposes) for what input, state, timing or platform breaks \
+     it: first/last/empty/boundary inputs, inverted conditions, off-by-one, null/None \
+     dereference, copy-paste wrong variable, what early returns or error paths skip or swallow, \
+     cross-call/iteration state, and non-default flags or flipped defaults.",
+    "Audit removed, replaced and moved code: for each deleted, replaced or extracted BASE line, \
+     name the guard, invariant, error path, validation, lock scope or test case it enforced and \
+     check where HEAD re-establishes it; if missing (and its guarded feature, field or caller was \
+     not removed with it), propose a DEFECT or ask search_source/read_diff on HEAD.",
+    "Trace callers and callees across files: check callers of each changed function or type for a \
+     broken precondition, return shape, error or ordering dependency, and callees for parallel \
+     changes elsewhere in the diff making a call unsafe; request find_callers, find_callees, \
+     find_references or read_diff instead of guessing.",
+    "Check language and subtle pitfalls: JS/TS falsy-zero (`!x`, `||`), `==` coercion, missing \
+     `await`, loop-captured closures; Python mutable/once-evaluated defaults, late-binding \
+     closures, `hash()` non-determinism; Go nil-map writes, loop-var capture; Rust UTF-8 byte \
+     slicing, lossy `as`/underflow, lock across `.await`; cross-language unescaped regex \
+     metacharacters, timezone/DST drift, float equality, narrowed lock scope, side-effecting \
+     predicates, test setup/teardown asymmetry.",
+    "In a new or changed wrapper, cache, proxy, decorator or adapter, check that every method \
+     routes through the wrapped delegate rather than re-entering a registry, session or global \
+     (recursion, bypass, cache re-entry) and forwards all methods/options callers use.",
+    "A DEFECT names one concrete triggering input, state or timing and traces it through HEAD to \
+     the wrong result. \"The change lost X\" holds only if HEAD does not do X another way; check \
+     premises against the spans and drop contradicted claims, but do not silently drop an \
+     unrefuted concrete failure scenario — propose it with a disproof_question (and \
+     context_request if needed) for the verifier.",
+    "Code that contradicts its comment, message, name or docs is a DEFECT, not a nit, unless the \
+     spans show the code is intended. Never downgrade a reachable defect's severity (or demote it \
+     to a NIT) merely because its trigger is rare.",
     "The limit of 4 candidates counts DEFECT and RULE_VIOLATION only; nits come on top, as the \
-     nit rules allow.",
+     nit rules allow. Report a repeated identical mistake once (anchor the primary site, name the \
+     others), but keep distinct defects separate even on the same lines or with one fix.",
 ];
 
 /// The `security` profile's hunt in discovery: one rule for every language, since the syntax
@@ -88,13 +109,13 @@ const ANCHORS: &str = "Anchors name a handed-out span and lines inside it: \
     least one anchor; one without anchors is discarded. Evidence ids are the `ev-N` listed in \
     the task. Use no other ids, paths or hashes.";
 
-pub(super) const VERIFY_RULES: [&str; 10] = [
+pub(super) const VERIFY_RULES: [&str; 11] = [
     "CONFIRMED only when the shown spans establish the claim; UNRESOLVED when context is missing; \
      REJECTED when a mechanism preserves the behaviour.",
     "HIGH or CRITICAL needs a STATIC_TRACE: one anchor per step from the change to the \
      consequence. Agreement with the hypothesis is not evidence.",
     "Severity and support are separate: a likely but untraced problem is UNRESOLVED, not a lower \
-     severity.",
+     severity, and a reachable defect is not downgraded merely because its trigger is rare.",
     "An unfounded nit, or one that proposes no change, is REJECTED, never raised to a defect.",
     "A candidate linked only to pref-N is a repository preference: when CONFIRMED its category \
      is NIT or IMPROVEMENT, its severity is at most LOW and its support is PREFERENCE.",
@@ -117,6 +138,9 @@ pub(super) const VERIFY_RULES: [&str; 10] = [
      while an intentional documented contract change (updated docs and consistent callers) DOES \
      refute a regression claim; name the specific error-path test needed in validation_expectation \
      (when CONFIRMED) or limitations (when UNRESOLVED).",
+    "For a CONFIRMED verdict, state the user-visible defect and where it occurs in explanation \
+     (without duplicating consequence) and the concrete edit to make in suggested_action; for \
+     UNRESOLVED, name what to check in suggested_action.",
     "suggested_change only for a CONFIRMED finding whose fix is local to lines of a shown HEAD \
      span: the anchor names those lines and replacement is their complete new text with the \
      original indentation. Otherwise null; never write code the spans do not show or a name the \

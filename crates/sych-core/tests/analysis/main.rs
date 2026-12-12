@@ -16,6 +16,7 @@ mod effects;
 mod lost_names;
 mod moves;
 mod preferences;
+mod prompts;
 mod removals;
 mod verify;
 
