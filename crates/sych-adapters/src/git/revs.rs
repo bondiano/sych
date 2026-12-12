@@ -2,6 +2,7 @@
 
 use std::str;
 
+use sych_core::depth::normalize_branch_name;
 use sych_core::{GitHashAlgorithm, GitObjectId, SnapshotHeadKind};
 
 use super::{Git, SnapshotError};
@@ -79,6 +80,42 @@ pub(super) fn head_branch(git: &Git, rev: &str, head_kind: SnapshotHeadKind) -> 
         .or_else(|| full.strip_prefix("refs/remotes/"))
         .filter(|name| !name.is_empty())
         .map(str::to_owned)
+}
+
+/// Resolves a symbolic target ref (such as `refs/remotes/origin/HEAD` or `origin/main`) through
+/// Git when available, then normalizes it to a branch name; falls back to normalizing the raw ref
+/// for bare mirrors whose remote target branch name came from a provider API.
+pub(super) fn target_branch(git: &Git, raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    if trimmed.starts_with("refs/remotes/")
+        && trimmed.ends_with("/HEAD")
+        && let Ok(out) = git.output(["symbolic-ref", "--quiet", trimmed])
+        && out.status.success()
+        && let Ok(sym) = str::from_utf8(&out.stdout)
+        && let Some(branch) = normalize_branch_name(sym)
+    {
+        return Some(branch);
+    }
+
+    if let Ok(out) = git.output([
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "--symbolic-full-name",
+        "--end-of-options",
+        trimmed,
+    ]) && out.status.success()
+        && let Ok(full) = str::from_utf8(&out.stdout)
+        && !full.trim().is_empty()
+    {
+        return normalize_branch_name(full);
+    }
+
+    normalize_branch_name(trimmed)
 }
 
 pub(super) fn tree_of(

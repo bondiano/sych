@@ -58,6 +58,7 @@ impl Engine {
                 _ => Parent::None,
             },
             repository_full_name: Some(full_name.to_owned()),
+            target_ref: Some(claim.inputs.base_ref.clone()),
             ..Request::new(comparison, Some(self.review.models.clone()))
         }
     }

@@ -8,7 +8,7 @@ use anyhow::Context;
 use sych_adapters::git::capture_local_head;
 use sych_core::config::{Mode, RunMode, ServerConfig};
 use sych_core::scm::ScmErrorKind;
-use sych_core::{MicroUsd, SnapshotHeadKind, redact};
+use sych_core::{MicroUsd, RoutingBudget, SnapshotHeadKind, redact};
 use sych_storage::Storage;
 use tokio::time;
 
@@ -176,6 +176,14 @@ fn request(args: &ReviewArguments, resolved: target::ResolvedTarget) -> review::
         schema_lint: args.schema_lint,
         db_dsn: args.db_dsn.clone(),
         db_model_manifest: args.db_model_manifest.clone(),
+        depth: args.depth.map(Into::into),
+        budget_override: (args.max_cost_micro_usd.is_some() || args.max_attempts.is_some()).then(
+            || RoutingBudget {
+                max_cost_micro_usd: args.max_cost_micro_usd.map(MicroUsd),
+                max_attempts: args.max_attempts,
+                ..RoutingBudget::default()
+            },
+        ),
         parent: match (args.parent, args.fresh) {
             (Some(run), _) => review::Parent::Run(run),
             (None, true) => review::Parent::None,

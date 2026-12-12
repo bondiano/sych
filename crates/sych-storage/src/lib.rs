@@ -58,6 +58,7 @@ pub use digest::{DIGEST_RETRY_SECONDS, MAX_DIGEST_ATTEMPTS};
 pub use gc::{PruneCandidate, PruneReason, PruneReport};
 pub use jobs::{Claim, Fence};
 pub use learn::BoundRepository;
+pub use ledger::TenantSpend;
 pub use lineage::{FindingRow, WaiverRecord};
 pub use local_heads::{LocalHeadPin, PrunableLocalHead};
 pub use outbox::{INVALID_ANCHOR, Operation};

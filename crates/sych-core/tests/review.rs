@@ -567,6 +567,7 @@ fn violated_run_bundle_matches_fixture() {
             created_at: at(),
             language: sych_core::ReviewLanguage::En,
             target: None,
+            routing: None,
         },
         &plan,
         &policy,

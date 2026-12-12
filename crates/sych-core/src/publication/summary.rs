@@ -9,8 +9,8 @@ use super::prose::prose;
 use super::{Placement, Planned, reason_text, tr};
 use crate::model::MODEL_QUOTA_EXHAUSTED;
 use crate::{
-    Candidate, Coverage, ExecutionOutcome, Finding, FindingCategory, Lifecycle, ReviewResult,
-    Severity, SourceSide,
+    Candidate, Coverage, ExecutionOutcome, Finding, FindingCategory, Lifecycle, ReviewLanguage,
+    ReviewResult, ReviewRouting, Severity, SourceSide,
 };
 
 mod lists;
@@ -164,6 +164,31 @@ fn render(
     out
 }
 
+fn code_span(text: &str) -> String {
+    let cleaned: String = text
+        .chars()
+        .map(|c| {
+            if c.is_control()
+                || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{2028}' | '\u{2029}')
+            {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let longest = cleaned.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let ticks = "`".repeat(longest + 1);
+    let pad = cleaned.starts_with('`')
+        || cleaned.ends_with('`')
+        || (cleaned.starts_with(' ') && cleaned.ends_with(' ') && !cleaned.trim().is_empty());
+    if pad {
+        format!("{ticks} {cleaned} {ticks}")
+    } else {
+        format!("{ticks}{cleaned}{ticks}")
+    }
+}
+
 fn header(
     out: &mut String,
     result: &ReviewResult,
@@ -251,6 +276,43 @@ fn header(
                 "A budget or size limit stopped part of the review before it finished.",
                 "Часть ревью остановил лимит бюджета или размера, не дав ей закончиться.",
             )
+        );
+    }
+
+    if let Some(routing) = &result.routing {
+        header_routing(out, l, routing);
+    }
+}
+
+fn header_routing(out: &mut String, l: ReviewLanguage, routing: &ReviewRouting) {
+    let mode_line = match routing.requested_mode {
+        Some(requested) if requested != routing.selected_mode => format!(
+            "{}: `{}` ({} `{}`) — {}",
+            tr(l, "Mode", "Режим"),
+            routing.selected_mode,
+            tr(l, "from", "вместо"),
+            requested,
+            prose(&routing.reason)
+        ),
+        _ => format!(
+            "{}: `{}` — {}",
+            tr(l, "Mode", "Режим"),
+            routing.selected_mode,
+            prose(&routing.reason)
+        ),
+    };
+    let _ = writeln!(out, "> {mode_line}");
+    if !routing.skipped_checks.is_empty() {
+        let checks: Vec<String> = routing
+            .skipped_checks
+            .iter()
+            .map(|s| format!("{} ({})", code_span(&s.check), prose(&s.reason)))
+            .collect();
+        let _ = writeln!(
+            out,
+            "> {}: {}",
+            tr(l, "Skipped checks", "Пропущенные проверки"),
+            checks.join("; ")
         );
     }
 }
@@ -353,6 +415,15 @@ fn footer(out: &mut String, result: &ReviewResult, ctx: &SummaryContext<'_>) {
             " · {}: {}",
             tr(l, "profiles", "профили"),
             profiles.join(", ")
+        );
+    }
+
+    if let Some(routing) = &result.routing {
+        let _ = write!(
+            out,
+            " · {}: `{}`",
+            tr(l, "mode", "режим"),
+            routing.selected_mode
         );
     }
 

@@ -12,9 +12,9 @@ use crate::architecture::{ArchitectureFacts, PICTURE};
 use crate::{
     AlsoFinding, CandidateId, CodeRef, Coverage, Evidence, ExecutionOutcome, Finding,
     FindingCategory, FindingId, Lifecycle, Obligation, ObligationId, ObligationStatus, PathGap,
-    PolicySnapshot, Provenance, Recommendation, ResultId, ReviewLanguage, ReviewResult, RunId,
-    SchemaVersion, ScopeManifest, Severity, Sha256Digest, SourceSnapshot, Support, Timestamp,
-    UsageSummary, VerificationStatus, redact,
+    PolicySnapshot, Provenance, Recommendation, ResultId, ReviewLanguage, ReviewResult,
+    ReviewRouting, RunId, SchemaVersion, ScopeManifest, Severity, Sha256Digest, SkippedCheck,
+    SourceSnapshot, Support, Timestamp, UsageSummary, VerificationStatus, redact,
 };
 
 mod links;
@@ -115,6 +115,8 @@ pub struct ReportHeader {
     pub snapshot: Option<SourceSnapshot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<ReviewTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing: Option<ReviewRouting>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code_links: Option<ReportCodeLinks>,
     pub recommendation: Recommendation,
@@ -368,6 +370,31 @@ fn clean_target(target: &ReviewTarget) -> ReviewTarget {
     }
 }
 
+fn clean_routing(routing: &ReviewRouting) -> ReviewRouting {
+    ReviewRouting {
+        selected_mode: routing.selected_mode,
+        requested_mode: routing.requested_mode,
+        reason: prose(&routing.reason),
+        target_branch: routing.target_branch.as_deref().map(prose),
+        head_branch: routing.head_branch.as_deref().map(prose),
+        matched_branch_rule: routing.matched_branch_rule.as_deref().map(prose),
+        matched_change_classes: routing.matched_change_classes.clone(),
+        escalated: routing.escalated,
+        budget_exhausted: routing.budget_exhausted,
+        verification_fallback: routing.verification_fallback,
+        effective_budget: routing.effective_budget,
+        skipped_checks: routing
+            .skipped_checks
+            .iter()
+            .map(|s| SkippedCheck {
+                check: prose(&s.check),
+                reason: prose(&s.reason),
+                degraded: s.degraded,
+            })
+            .collect(),
+    }
+}
+
 fn clean_obligation(ob: &Obligation) -> Obligation {
     let mut cleaned = ob.clone();
     cleaned.rule_id = prose(&ob.rule_id);
@@ -456,6 +483,7 @@ impl ReportView {
                 review_revision: result.review_revision,
                 snapshot: snapshot.cloned(),
                 target: result.target.as_ref().map(clean_target),
+                routing: result.routing.as_ref().map(clean_routing),
                 code_links: links::code_links_for(result.target.as_ref(), snapshot),
                 recommendation: result.recommendation,
                 coverage: result.coverage,

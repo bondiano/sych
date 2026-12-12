@@ -16,7 +16,9 @@ use super::attributes::mark_generated;
 use super::parse::{self, RawEntry};
 use super::policy::read_policy_files;
 use super::reader::BlobCache;
-use super::revs::{empty_tree, head_branch, merge_base, object_format, resolve, tree_of};
+use super::revs::{
+    empty_tree, head_branch, merge_base, object_format, resolve, target_branch, tree_of,
+};
 use super::{Git, Materialized, SnapshotError};
 
 /// Recorded in the manifest and therefore in snapshot identity.
@@ -237,6 +239,39 @@ impl LocalSnapshot {
             .identity()
             .map_err(|e| SnapshotError::Git(format!("hashing: {e}")))?;
         Ok(self)
+    }
+
+    /// Attaches symbolic target/head ref names (for example from a server PR payload) without
+    /// altering repository identity or [`SourceSnapshotId`].
+    #[must_use]
+    pub fn with_refs(mut self, target_ref: Option<String>, head_ref: Option<String>) -> Self {
+        if target_ref.is_some() {
+            self.snapshot.target_ref = target_ref;
+        }
+
+        if head_ref.is_some() {
+            self.snapshot.head_ref = head_ref;
+        }
+
+        self
+    }
+
+    /// Normalized target branch name resolved through Git symbolic refs when available.
+    #[must_use]
+    pub fn resolved_target_branch(&self) -> Option<String> {
+        self.snapshot
+            .target_ref
+            .as_deref()
+            .and_then(|raw| target_branch(&self.git, raw))
+    }
+
+    /// Normalized head branch name.
+    #[must_use]
+    pub fn resolved_head_branch(&self) -> Option<String> {
+        self.snapshot
+            .head_ref
+            .as_deref()
+            .and_then(|raw| target_branch(&self.git, raw))
     }
 
     /// The `.sych/` tree at `side`; only the target tip is trusted policy.

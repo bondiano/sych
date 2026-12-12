@@ -76,7 +76,75 @@ fn opt(value: Option<u64>) -> Option<i64> {
     value.map(int)
 }
 
+/// Committed tenant spend across UTC day, week (Monday 00:00 UTC) and calendar month pools
+/// (settled charges + held reservations + unknown charges + allocated monthly subscription fees).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TenantSpend {
+    pub day: MicroUsd,
+    pub week: MicroUsd,
+    pub month: MicroUsd,
+}
+
+const TENANT_SPEND_QUERY: &str = "SELECT
+         CAST(coalesce(sum(CASE WHEN day = $2 THEN CASE state
+             WHEN 'SETTLED' THEN coalesce(charge_micro_usd, 0)
+             WHEN 'RELEASED' THEN 0 ELSE reserved_micro_usd END END), 0) AS BIGINT),
+         CAST(coalesce(sum(CASE WHEN day >= $4 THEN CASE state
+             WHEN 'SETTLED' THEN coalesce(charge_micro_usd, 0)
+             WHEN 'RELEASED' THEN 0 ELSE reserved_micro_usd END END), 0) AS BIGINT),
+         CAST(coalesce(sum(CASE WHEN month = $3 THEN CASE state
+             WHEN 'SETTLED' THEN coalesce(charge_micro_usd, 0)
+             WHEN 'RELEASED' THEN 0 ELSE reserved_micro_usd END END), 0) AS BIGINT)
+     FROM model_attempts
+     WHERE tenant_id = $1 AND (month = $3 OR day >= $4)";
+
 impl Storage {
+    /// Committed tenant spend for UTC day, week and calendar month at `at`.
+    pub async fn tenant_spend(
+        &self,
+        tenant_id: &str,
+        at: Timestamp,
+    ) -> Result<TenantSpend, StorageError> {
+        let day = utc(at, "%Y-%m-%d");
+        let week = week_start(at);
+        let month = utc(at, "%Y-%m");
+        let row = sqlx::query(TENANT_SPEND_QUERY)
+            .bind(tenant_id)
+            .bind(&day)
+            .bind(&month)
+            .bind(&week)
+            .fetch_one(self.pool())
+            .await?;
+        let fees = sqlx::query(
+            "SELECT CAST(coalesce(sum(allocated_micro_usd), 0) AS BIGINT)
+             FROM subscription_fees WHERE tenant_id = $1 AND month = $2",
+        )
+        .bind(tenant_id)
+        .bind(&month)
+        .fetch_one(self.pool())
+        .await?;
+        Ok(TenantSpend {
+            day: micro(row.get(0)),
+            week: micro(row.get(1)),
+            month: MicroUsd(micro(row.get(2)).0.saturating_add(micro(fees.get(0)).0)),
+        })
+    }
+
+    /// Reads [`Self::tenant_spend`] from an existing migrated store without creating a database
+    /// file or writing sidecars; returns `None` when the store does not exist or is not migrated.
+    pub async fn tenant_spend_if_exists(
+        config: &crate::StoreConfig,
+        tenant_id: &str,
+        at: Timestamp,
+    ) -> Result<Option<TenantSpend>, StorageError> {
+        let Some(storage) = Self::open_readonly_existing(config).await? else {
+            return Ok(None);
+        };
+        let spend = storage.tenant_spend(tenant_id, at).await?;
+        storage.pool().close().await;
+        Ok(Some(spend))
+    }
+
     pub async fn reserve_attempt(
         &self,
         r: &Reservation,

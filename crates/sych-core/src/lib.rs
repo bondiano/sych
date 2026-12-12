@@ -8,6 +8,7 @@ mod ci;
 pub mod config;
 pub mod db_schema;
 pub mod deploy;
+pub mod depth;
 pub mod effects;
 pub mod error_contract;
 mod evidence;
@@ -51,6 +52,10 @@ pub mod tour;
 mod version;
 
 pub use ci::*;
+pub use depth::{
+    BudgetExhaustedPolicy, ChangeClass, DEEP_MIN_ATTEMPTS, DepthInput, DepthPlan, ReviewDepthMode,
+    ReviewDepthSettings, ReviewRouting, RoutingBudget, SkippedCheck, VerificationFallbackPolicy,
+};
 pub use evidence::*;
 pub use finding::*;
 pub use freeze::*;

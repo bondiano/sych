@@ -302,6 +302,23 @@
         }
       ]
     },
+    "ChangeClass": {
+      "description": "Configured change classes that can escalate a review to a deeper mode.",
+      "type": "string",
+      "enum": [
+        "migration",
+        "ci_config",
+        "infrastructure",
+        "auth",
+        "dependency_or_build",
+        "policy_change",
+        "test_change",
+        "security",
+        "error_handling",
+        "side_effects",
+        "high_risk_rule"
+      ]
+    },
     "Check": {
       "type": "string",
       "enum": [
@@ -1360,6 +1377,16 @@
           "format": "uint64",
           "minimum": 0
         },
+        "routing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewRouting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "run_id": {
           "type": "string",
           "format": "uuid"
@@ -1522,12 +1549,119 @@
         "limitations"
       ]
     },
+    "ReviewDepthMode": {
+      "description": "Review depth mode selected for a run.\n\nOrdered from lightest to deepest so escalation is strictly monotonic (`max`).",
+      "oneOf": [
+        {
+          "description": "Fast static review: deterministic checks (security scan, syntax, pinned linters,\ndeterministic `check:` rules, schema lint) and a single-pass bounded model review without\nLSP/SCIP indexing, expansion rounds, high-risk audit, deep model roles or execution.",
+          "type": "string",
+          "const": "fast_static"
+        },
+        {
+          "description": "Full static, semantic (LSP/SCIP/error-contracts) and model review using base roles.",
+          "type": "string",
+          "const": "standard"
+        },
+        {
+          "description": "Deeper verification: `Standard` plus `models.deep_roles` (when configured) and isolated\nexecution verification profiles (when enabled and allowed for the head).",
+          "type": "string",
+          "const": "deep_verification"
+        }
+      ]
+    },
     "ReviewLanguage": {
       "description": "The language of every human-readable text a review writes (`review.language`): model\nprose and the static text of published comments. Code, paths, ids and enum values stay as\nthey are.",
       "type": "string",
       "enum": [
         "en",
         "ru"
+      ]
+    },
+    "ReviewRouting": {
+      "description": "Durable depth-routing telemetry recorded on `ReviewResult`, `ReportView` and `Estimate`.",
+      "type": "object",
+      "properties": {
+        "budget_exhausted": {
+          "description": "True when budget exhaustion downgraded or stopped part of the review.",
+          "type": "boolean"
+        },
+        "effective_budget": {
+          "description": "Effective analysis budget applied to this run (tightened inside server ceilings).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RoutingBudget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "escalated": {
+          "description": "True when change-risk escalation raised the depth above the branch default.",
+          "type": "boolean"
+        },
+        "head_branch": {
+          "description": "Normalized head/source branch name, when known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "matched_branch_rule": {
+          "description": "Matched rule pattern from `review_depth.branches`, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "matched_change_classes": {
+          "description": "Detected change risk classes for this change.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChangeClass"
+          }
+        },
+        "reason": {
+          "description": "Human-readable rationale explaining how the mode was selected and any downgrade/fallback.",
+          "type": "string"
+        },
+        "requested_mode": {
+          "description": "Requested mode before fallback or budget downgrade, when it differs from `selected_mode`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewDepthMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selected_mode": {
+          "description": "Mode actually executed after branch matching, risk escalation, budget and availability checks.",
+          "$ref": "#/$defs/ReviewDepthMode"
+        },
+        "skipped_checks": {
+          "description": "Concrete checks skipped due to mode selection, budget exhaustion or fallback.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SkippedCheck"
+          }
+        },
+        "target_branch": {
+          "description": "Normalized target branch name, when known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verification_fallback": {
+          "description": "True when deeper verification was unavailable and fell back to static analysis.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "selected_mode",
+        "reason"
       ]
     },
     "ReviewTarget": {
@@ -1693,6 +1827,63 @@
         "quota_attempts"
       ]
     },
+    "RoutingBudget": {
+      "description": "Explicit budget bounds attached to a routing rule, mode, or CLI override.\n\nRepository and CLI budgets can only tighten server `budgets.analysis` ceilings.",
+      "type": "object",
+      "properties": {
+        "active_deadline_seconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_attempts": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_cost_micro_usd": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MicroUsd"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_input_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_output_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_output_tokens_per_request": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
     "RuleUsage": {
       "description": "Model calls and spend attributed to one prompt-evaluated rule in this run.",
       "type": "object",
@@ -1800,6 +1991,28 @@
     "Sha256Digest": {
       "type": "string",
       "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "SkippedCheck": {
+      "description": "One check or pipeline stage skipped due to selected mode, budget exhaustion or verification\nunavailability.",
+      "type": "object",
+      "properties": {
+        "check": {
+          "description": "Stable check identifier (e.g. `execution_profiles`, `risk_audit`, `discovery_expansion`,\n`deep_roles`, `semantic_lsp`, `architecture_scip`, `execution:<profile>`, `model:<pass>`).",
+          "type": "string"
+        },
+        "degraded": {
+          "description": "True when skipping degraded the requested depth (fallback or budget exhaustion); false when\nintentionally omitted by a branch's configured `fast_static` policy.",
+          "type": "boolean"
+        },
+        "reason": {
+          "description": "Why this check was skipped.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "check",
+        "reason"
+      ]
     },
     "SnapshotHeadKind": {
       "description": "Where the reviewed head's content came from.",

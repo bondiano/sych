@@ -18,7 +18,10 @@ via Sign in with ChatGPT; the router and pass roles are in [MODELS.md](MODELS.md
 ## Passes
 
 All calls go through the shared gateway and ledger of a single run: each attempt reserves money and tokens before
-sending, and the `budgets.analysis` budgets (attempts, tokens, $, deadline) are shared by all passes and repair.
+sending, and the `budgets.analysis` budgets (attempts, tokens, $, deadline) are shared by all passes and repair. When
+`review_depth` is configured ([CONFIG.md](CONFIG.md#review-depth-routing)), `fast_static` skips risk audit, expansion
+rounds, error-contract extraction, semantic indexing, and execution profiles while tightening budgets inside
+`budgets.analysis`.
 
 1. **Assessment** — required ones first, then by descending risk; this is the verification reserve: discovery cannot
    spend the budget the obligations need. Rules with `check:` ([CONFIG.md](CONFIG.md#deterministic-rule-checks)) are

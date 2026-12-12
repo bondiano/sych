@@ -20,6 +20,11 @@ export interface LeadCopy {
   noRequiredOpen: string
   retriesExhausted: string
   inputUnavailable: string
+  reviewMode: string
+  requestedMode: string
+  modeReason: string
+  skippedChecks: string
+  modeLabels: Record<Schemas['ReviewDepthMode'], string>
 }
 
 const RU: LeadCopy = {
@@ -61,6 +66,15 @@ const RU: LeadCopy = {
   noRequiredOpen: 'Обязательных проверок без результата нет.',
   retriesExhausted: 'Повторы исчерпаны: отчёт сохраняет частичный результат.',
   inputUnavailable: 'Содержательная проверка не состоялась: входные данные недоступны.',
+  reviewMode: 'Режим ревью',
+  requestedMode: 'запрошен',
+  modeReason: 'Причина режима',
+  skippedChecks: 'Пропущенные проверки',
+  modeLabels: {
+    fast_static: 'Быстрый статический (fast_static)',
+    standard: 'Стандартный (standard)',
+    deep_verification: 'Глубокая верификация (deep_verification)',
+  },
 }
 
 const EN: LeadCopy = {
@@ -102,6 +116,15 @@ const EN: LeadCopy = {
   noRequiredOpen: 'No required checks are without a result.',
   retriesExhausted: 'Retries were exhausted; the report keeps an honest partial result.',
   inputUnavailable: 'Substantive review was impossible: the input was unavailable.',
+  reviewMode: 'Review mode',
+  requestedMode: 'requested',
+  modeReason: 'Mode reason',
+  skippedChecks: 'Skipped checks',
+  modeLabels: {
+    fast_static: 'Fast static (fast_static)',
+    standard: 'Standard (standard)',
+    deep_verification: 'Deep verification (deep_verification)',
+  },
 }
 
 export function leadCopy(lang: Lang): LeadCopy {

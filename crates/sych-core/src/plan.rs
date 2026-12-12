@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{RepositoryPolicy, RuleCheck, RuleException, RuleSeverity};
+use crate::depth::PATH_RISK_TABLE;
 use crate::{
     BLOB_TOO_LARGE, ContentKind, DiffManifest, FileChange, Obligation, PathGap, RepoPath,
     ReviewUnit, ReviewUnitId, RiskHint, RiskLevel, RunFacts, ScopeManifest, Severity, Sha256Digest,
@@ -140,75 +141,16 @@ fn unreviewed_reason(file: &FileChange) -> Option<String> {
     }
 }
 
-const RISK_TABLE: &[(&[&str], RiskLevel, &str)] = &[
-    (
-        &["**/migrations/**", "**/migrate/**", "**/*.sql"],
-        RiskLevel::High,
-        "MIGRATION",
-    ),
-    (
-        &[
-            ".github/workflows/**",
-            ".gitlab-ci.yml",
-            "**/.gitlab-ci.yml",
-        ],
-        RiskLevel::High,
-        "CI_CONFIG",
-    ),
-    (
-        &[
-            "**/*.tf",
-            "**/*.tfvars",
-            "**/k8s/**",
-            "**/helm/**",
-            "**/charts/**",
-        ],
-        RiskLevel::High,
-        "INFRASTRUCTURE",
-    ),
-    (
-        &["**/auth/**", "**/*auth*", "**/*tenant*", "**/*permission*"],
-        RiskLevel::High,
-        "AUTH",
-    ),
-    (
-        &[
-            "**/Cargo.toml",
-            "**/Cargo.lock",
-            "**/package.json",
-            "**/*.lock",
-            "**/go.mod",
-            "**/go.sum",
-            "**/Dockerfile",
-            "**/build.rs",
-        ],
-        RiskLevel::Medium,
-        "DEPENDENCY_OR_BUILD",
-    ),
-    (
-        &[
-            "**/tests/**",
-            "**/test/**",
-            "**/*_test.*",
-            "**/*.test.*",
-            "**/*.spec.*",
-        ],
-        RiskLevel::Medium,
-        "TEST_CHANGE",
-    ),
-    (&[".sych/**"], RiskLevel::Medium, "POLICY_CHANGE"),
-];
-
 fn risk_hints(file: &FileChange) -> Vec<RiskHint> {
     let Some(side) = reporting_side(file) else {
         return Vec::new();
     };
-    let mut hints: Vec<RiskHint> = RISK_TABLE
+    let mut hints: Vec<RiskHint> = PATH_RISK_TABLE
         .iter()
-        .filter(|(globs, _, _)| {
+        .filter(|(globs, _, _, _)| {
             paths(file).any(|p| globs.iter().any(|g| glob_match(g, p.as_str())))
         })
-        .map(|(_, level, code)| RiskHint {
+        .map(|(_, level, code, _)| RiskHint {
             level: *level,
             code: (*code).into(),
             path: side.path.clone(),

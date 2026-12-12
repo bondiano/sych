@@ -25,6 +25,7 @@ use crate::analysis::{DiscoveryScope, Engine, Outcome, PassStatus};
 use crate::backend::Routing;
 
 use super::checkpoints;
+use super::routing;
 use super::session::Session;
 use super::usage::usage;
 
@@ -196,19 +197,13 @@ impl Session<'_> {
         Vec<Evidence>,
     )> {
         let (plan, policy, now) = (self.plan, self.policy, self.now);
-        let outcome = match analysis.map(|a| &a.outcome) {
-            _ if plan.limit_reached => ExecutionOutcome::LimitReached,
-            Some(a) if a.limit_reached => ExecutionOutcome::LimitReached,
-            Some(a)
-                if a.record
-                    .passes
-                    .iter()
-                    .any(|p| matches!(p.status, PassStatus::Failed { .. })) =>
-            {
-                ExecutionOutcome::RetriesExhausted
-            }
-            _ => ExecutionOutcome::PlanExecuted,
-        };
+        let mut routing_info = self.routing.clone();
+        if let (Some(routing_info), Some(a)) = (routing_info.as_mut(), analysis) {
+            routing::record_analysis_budget_skips(routing_info, &a.outcome.record);
+        }
+
+        let budget_exhausted = routing_info.as_ref().is_some_and(|r| r.budget_exhausted);
+        let outcome = execution_outcome(plan.limit_reached, budget_exhausted, analysis);
         let external = ExternalInputManifest::freeze(
             &plan.source_snapshot_id,
             &policy.id,
@@ -258,6 +253,7 @@ impl Session<'_> {
         }
 
         task_gaps.extend(self.ci_gaps.iter().cloned());
+        task_gaps.extend(self.routing_gaps.iter().cloned());
         task_gaps.extend(architecture::gaps(&self.facts.architecture, self.project()));
         task_gaps.extend(db_schema::gaps(&self.facts.db_schema));
         let mut questions = self.deterministic.questions.clone();
@@ -292,6 +288,7 @@ impl Session<'_> {
             created_at: now,
             language: self.language,
             target: self.target.clone(),
+            routing: routing_info,
         };
         let result = finalize(info, plan, policy, &evidence, outcome, reduced);
         Ok((external, evidence, result, all))
@@ -434,5 +431,25 @@ impl Session<'_> {
             now,
         ));
         out
+    }
+}
+
+fn execution_outcome(
+    plan_limit_reached: bool,
+    budget_exhausted: bool,
+    analysis: Option<&ModelAnalysis>,
+) -> ExecutionOutcome {
+    match analysis.map(|a| &a.outcome) {
+        _ if plan_limit_reached || budget_exhausted => ExecutionOutcome::LimitReached,
+        Some(a) if a.limit_reached => ExecutionOutcome::LimitReached,
+        Some(a)
+            if a.record
+                .passes
+                .iter()
+                .any(|p| matches!(p.status, PassStatus::Failed { .. })) =>
+        {
+            ExecutionOutcome::RetriesExhausted
+        }
+        _ => ExecutionOutcome::PlanExecuted,
     }
 }

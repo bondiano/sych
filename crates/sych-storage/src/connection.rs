@@ -239,6 +239,76 @@ impl Storage {
         })
     }
 
+    /// Opens an existing migrated store read-only (never creates a SQLite database or WAL file);
+    /// returns `None` if the SQLite file does not exist or has not been migrated yet.
+    pub(crate) async fn open_readonly_existing(
+        config: &StoreConfig,
+    ) -> Result<Option<Self>, StorageError> {
+        let postgres = matches!(&config.database, Database::Postgres(_));
+        let options = match &config.database {
+            Database::Sqlite(path) => {
+                if !path.exists() {
+                    return Ok(None);
+                }
+
+                let file = Url::from_file_path(path::absolute(path)?).map_err(|()| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "invalid SQLite database path")
+                })?;
+                format!("sqlite://{}?mode=ro", file.path()).parse()?
+            }
+            Database::Postgres(_) => connection_options(&config.database, false)?,
+        };
+        install_default_drivers();
+        let pool = AnyPoolOptions::new()
+            .max_connections(1)
+            .after_connect(move |connection, _| {
+                Box::pin(async move {
+                    if !postgres {
+                        sqlx::raw_sql(
+                            "PRAGMA busy_timeout = 30000;
+                             PRAGMA query_only = ON;",
+                        )
+                        .execute(connection)
+                        .await?;
+                    }
+
+                    Ok(())
+                })
+            })
+            .connect_with(options)
+            .await
+            .map_err(|error| {
+                if postgres {
+                    postgres_connect_error(error)
+                } else {
+                    error
+                }
+            })?;
+        let applied = applied(&pool, postgres).await?;
+        let migrator = if postgres {
+            &POSTGRES_MIGRATOR
+        } else {
+            &MIGRATOR
+        };
+        if applied.iter().any(|version| {
+            !migrator
+                .iter()
+                .any(|migration| migration.version == *version)
+        }) || migrator
+            .iter()
+            .any(|migration| !applied.contains(&migration.version))
+        {
+            pool.close().await;
+            return Ok(None);
+        }
+
+        Ok(Some(Self {
+            pool,
+            store: ArtifactStore::new(&config.artifacts),
+            postgres,
+        }))
+    }
+
     pub(crate) fn pool(&self) -> &AnyPool {
         &self.pool
     }

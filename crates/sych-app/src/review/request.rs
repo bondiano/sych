@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use sych_core::analysis::{Discovered, PriorRevisionContext};
 use sych_core::config::{CheckRequest, Execution, RuleException, RunMode};
-use sych_core::{ReviewTarget, RunId, SnapshotHeadKind};
+use sych_core::{ReviewDepthMode, ReviewTarget, RoutingBudget, RunId, SnapshotHeadKind};
 
 use super::Gate;
 use crate::args::{Comparison, ModelSelection, Switch};
@@ -77,6 +77,10 @@ pub struct Request {
     pub repository_full_name: Option<String>,
     /// Prior revision findings and dismissed rationales of the same change (server runs).
     pub prior_revision: PriorRevisionContext,
+    /// Explicit review depth override (`--depth`).
+    pub depth: Option<ReviewDepthMode>,
+    /// Explicit per-run budget cap override (`--max-cost-micro-usd`, `--max-attempts`).
+    pub budget_override: Option<RoutingBudget>,
 }
 
 impl Request {
@@ -117,6 +121,8 @@ impl Request {
             db_model_manifest: None,
             repository_full_name: None,
             prior_revision: PriorRevisionContext::default(),
+            depth: None,
+            budget_override: None,
         }
     }
 }

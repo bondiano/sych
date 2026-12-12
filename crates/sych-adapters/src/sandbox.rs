@@ -215,6 +215,17 @@ fn docker(job: &Job<'_>, image: &str, container: &str, isolation: Option<&Isolat
     cmd
 }
 
+/// Whether the Docker CLI can talk to a running daemon right now.
+pub fn docker_daemon_reachable() -> bool {
+    Command::new("docker")
+        .args(["info", "--format", "{{.ServerVersion}}"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 /// Whether `backend` can start a trivial command here.
 pub fn available(backend: SandboxBackend, image: Option<&str>) -> bool {
     let mut probe = match backend {
