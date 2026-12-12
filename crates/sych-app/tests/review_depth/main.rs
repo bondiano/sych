@@ -272,12 +272,14 @@ review_depth:
     assert_eq!(reused["review_result"]["routing"]["budget_exhausted"], true);
 
     // 3. New secret under exhausted tenant pool: 0 new model calls, SEC-SECRET still fires.
+    // Split so this test source holds no literal token for scanners, Sych included.
+    let synthetic_secret = format!(
+        "pub const KEY: &str = \"{}\";\n",
+        concat!("AKIA", "IOSFODNN7EXAMPLE")
+    );
     commit(
         &repo,
-        &[(
-            "src/secret.rs",
-            "pub const KEY: &str = \"AKIAIOSFODNN7EXAMPLE\";\n",
-        )],
+        &[("src/secret.rs", &synthetic_secret)],
         "leak secret",
     );
     let secret_run = review_roles(dir.path(), &repo, &exhausted_cfg, "main", &[]);
