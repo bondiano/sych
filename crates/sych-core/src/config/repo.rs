@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::{Problems, ServerConfig};
 use crate::architecture::Limits;
 use crate::db_schema::SchemaLintSettings;
+use crate::depth::ReviewDepthSettings;
 use crate::error_contract::ErrorContractSettings;
 use crate::{RepoPath, ReviewLanguage, SchemaVersion};
 
@@ -278,6 +279,10 @@ pub struct RepoConfig {
     /// Left out of the policy snapshot while at its default, so existing configs keep their policy id.
     #[serde(default, skip_serializing_if = "ErrorContractSettings::is_default")]
     pub error_contracts: ErrorContractSettings,
+    /// Per-branch review depth routing, change-risk escalation and explicit budgets.
+    /// Left out of the policy snapshot while at its default, so existing configs keep their policy id.
+    #[serde(default, skip_serializing_if = "ReviewDepthSettings::is_default")]
+    pub review_depth: ReviewDepthSettings,
 }
 
 impl Default for RepoConfig {
@@ -293,6 +298,7 @@ impl Default for RepoConfig {
             architecture: ArchitectureSettings::default(),
             schema_lint: SchemaLintSettings::default(),
             error_contracts: ErrorContractSettings::default(),
+            review_depth: ReviewDepthSettings::default(),
         }
     }
 }
@@ -382,5 +388,7 @@ impl RepoConfig {
                 "needs an id and at least one applies_to pattern",
             );
         }
+
+        self.review_depth.validate(server, p);
     }
 }

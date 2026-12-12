@@ -353,6 +353,7 @@ fn finish_report(parts: ReportParts<'_>, outcome: &Outcome) -> (ReviewResult, Re
             created_at: parts.now,
             language: ReviewLanguage::En,
             target: None,
+            routing: None,
         },
         parts.planned,
         &parts.policy_snap,

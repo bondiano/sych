@@ -389,6 +389,7 @@ pub struct RunInfo {
     pub created_at: Timestamp,
     pub language: crate::ReviewLanguage,
     pub target: Option<crate::ReviewTarget>,
+    pub routing: Option<crate::ReviewRouting>,
 }
 
 /// Assembles the immutable result; the plan's scope is carried unchanged.
@@ -429,5 +430,6 @@ pub fn finalize(
         provenance: run.provenance,
         language: run.language,
         target: run.target,
+        routing: run.routing,
     }
 }

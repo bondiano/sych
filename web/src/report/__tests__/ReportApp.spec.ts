@@ -284,4 +284,42 @@ describe('ReportApp', () => {
     expect(lead).toContain('+3 reused from an earlier run')
     expect(lead).toContain('not spent again')
   })
+
+  it('displays review depth mode, reason and skipped checks in English and Russian', () => {
+    const enView = sampleView('en')
+    enView.header.routing = {
+      selected_mode: 'standard',
+      requested_mode: 'deep_verification',
+      reason: 'branch rule `main` defaults to deep_verification; verification unavailable',
+      target_branch: 'main',
+      head_branch: 'feat/auth',
+      matched_branch_rule: 'main',
+      matched_change_classes: ['auth'],
+      escalated: false,
+      budget_exhausted: false,
+      verification_fallback: true,
+      skipped_checks: [
+        {
+          check: 'execution_profiles',
+          reason: 'execution is disabled on this server',
+          degraded: true,
+        },
+      ],
+    }
+    const enLead = mount(ReportApp, { props: { view: enView } })
+      .get('[data-section="lead"]')
+      .text()
+    expect(enLead).toContain('Standard (standard)')
+    expect(enLead).toContain('requested: deep_verification')
+    expect(enLead).toContain('execution_profiles (execution is disabled on this server)')
+
+    const ruView = sampleView('ru')
+    ruView.header.routing = enView.header.routing
+    const ruLead = mount(ReportApp, { props: { view: ruView } })
+      .get('[data-section="lead"]')
+      .text()
+    expect(ruLead).toContain('Стандартный (standard)')
+    expect(ruLead).toContain('запрошен: deep_verification')
+    expect(ruLead).toContain('Пропущенные проверки')
+  })
 })

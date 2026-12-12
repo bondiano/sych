@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use serde::Serialize;
-use sych_core::config::{BillingKind, Budget};
-use sych_core::{MicroUsd, ReviewPlan};
+use sych_core::config::{BillingKind, Budget, Role};
+use sych_core::{MicroUsd, ReviewDepthMode, ReviewPlan, ReviewRouting};
 
 use crate::backend::Routing;
 use crate::errors::Failure;
@@ -35,6 +35,9 @@ pub struct Estimate {
     /// Attempts that may spend included subscription quota rather than money.
     pub quota_attempts: Option<u32>,
     pub routes: Vec<RouteBound>,
+    /// Depth-routing decision (selected mode, rationale, skipped checks), when active.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing: Option<ReviewRouting>,
 }
 
 #[derive(Debug, Serialize)]
@@ -81,12 +84,13 @@ pub(super) fn check(
     plan: &ReviewPlan,
     routing: Option<&Routing>,
     budget: &Budget,
+    depth: Option<&ReviewRouting>,
 ) -> Result<Option<Estimate>, Failure> {
     match gate {
         Gate::Run => Ok(None),
-        Gate::Estimate => Ok(Some(of(plan, routing, budget))),
+        Gate::Estimate => Ok(Some(of(plan, routing, budget, depth))),
         Gate::Confirm { above, ask } => {
-            let estimate = of(plan, routing, budget);
+            let estimate = of(plan, routing, budget, depth);
             if estimate.above(above) && !ask(&estimate) {
                 return Err(Failure::Cancelled(
                     "not confirmed; no model was called and no run was stored".into(),
@@ -107,7 +111,12 @@ impl Estimate {
 
 /// The estimate of a review with this plan, over `routing` (none: no model, no cost) within
 /// the analysis `budget`.
-pub fn of(plan: &ReviewPlan, routing: Option<&Routing>, budget: &Budget) -> Estimate {
+pub fn of(
+    plan: &ReviewPlan,
+    routing: Option<&Routing>,
+    budget: &Budget,
+    depth: Option<&ReviewRouting>,
+) -> Estimate {
     let units = plan.scope.units.iter().map(|u| u.title.clone()).collect();
     let left_out = plan
         .unreviewed
@@ -129,12 +138,20 @@ pub fn of(plan: &ReviewPlan, routing: Option<&Routing>, budget: &Budget) -> Esti
         max_cost: Some(MicroUsd(0)),
         quota_attempts: None,
         routes: Vec::new(),
+        routing: depth.cloned(),
     };
     let Some(routing) = routing else {
         return estimate;
     };
 
-    let names: BTreeSet<&String> = routing.plan.chains.values().flatten().collect();
+    let fast_static = depth.is_some_and(|d| d.selected_mode == ReviewDepthMode::FastStatic);
+    let names: BTreeSet<&String> = routing
+        .plan
+        .chains
+        .iter()
+        .filter(|(role, _)| !fast_static || **role != Role::RiskAuditor)
+        .flat_map(|(_, chain)| chain)
+        .collect();
     estimate.routes = names
         .into_iter()
         .filter_map(|name| routing.profiles.get(name)?.as_ref().ok())
@@ -156,7 +173,11 @@ pub fn of(plan: &ReviewPlan, routing: Option<&Routing>, budget: &Budget) -> Esti
             up_to: Some(plan.obligations.len()),
         },
         Calls {
-            pass: "verification, expansion and repair",
+            pass: if fast_static {
+                "verification and repair"
+            } else {
+                "verification, expansion and repair"
+            },
             up_to: None,
         },
     ];
@@ -222,6 +243,24 @@ pub fn text(e: &Estimate) -> String {
     let mut out = String::from(
         "Estimate: an upper bound, not a forecast; no model was called and no run was stored.\n",
     );
+    if let Some(r) = &e.routing {
+        match r.requested_mode {
+            Some(req) if req != r.selected_mode => {
+                let _ = writeln!(out, "Mode: {} (requested {req})", r.selected_mode);
+            }
+            _ => {
+                let _ = writeln!(out, "Mode: {}", r.selected_mode);
+            }
+        }
+        let _ = writeln!(out, "Reason: {}", r.reason);
+        if !r.skipped_checks.is_empty() {
+            let _ = writeln!(out, "Skipped checks: {}", r.skipped_checks.len());
+            for skip in &r.skipped_checks {
+                let _ = writeln!(out, "- {}: {}", skip.check, skip.reason);
+            }
+        }
+    }
+
     let _ = writeln!(out, "Units: {}", e.units.len());
     for unit in &e.units {
         let _ = writeln!(out, "- {unit}");
@@ -316,6 +355,7 @@ mod tests {
             max_cost: None,
             quota_attempts: None,
             routes,
+            routing: None,
         };
         bound(&mut e, budget);
         e

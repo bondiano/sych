@@ -13,7 +13,8 @@ use sych_core::rule_checks::RuleChecksOutput;
 use sych_core::suggest::RuleVersions;
 use sych_core::{
     Candidate, Evidence, EvidenceManifest, ExternalInputManifest, PolicySnapshot, ReviewPlan,
-    ReviewResult, ReviewTarget, RunFacts, SchemaVersion, Sha256Digest, SourceSnapshot, Timestamp,
+    ReviewResult, ReviewRouting, ReviewTarget, RunFacts, SchemaVersion, Sha256Digest,
+    SourceSnapshot, Timestamp,
 };
 use sych_storage::{
     ArtifactKind, LocalHeadPin, Partition, RunHandle, Storage, StorageError, StoreConfig,
@@ -77,6 +78,10 @@ pub(super) struct Session<'a> {
     pub(super) replay: Option<&'a [Discovered]>,
     /// Expected CI reports that are not evidence; each is a task gap.
     pub(super) ci_gaps: &'a [String],
+    /// Review depth routing decision recorded on the result, when routing is active.
+    pub(super) routing: Option<ReviewRouting>,
+    /// Gaps introduced by verification fallback or pre-flight budget exhaustion.
+    pub(super) routing_gaps: &'a [String],
     /// The parent run whose checkpoints may answer this run's tasks.
     pub(super) parent: Parent,
     /// `review.language` of the trusted policy.
