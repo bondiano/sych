@@ -20,6 +20,9 @@ pub(crate) enum Trigger {
     Lifetime(&'static [SyntaxKind]),
     /// Changed tests or CI gates, or a newly skipped test or suppressed lint.
     TestIntegrity,
+    /// Modified non-test functions with error-handling or fallback changes matched to
+    /// base-revision contracts (`facts.error_contracts`).
+    ErrorContract,
 }
 
 pub(crate) struct GenericRule {
@@ -30,6 +33,8 @@ pub(crate) struct GenericRule {
 
 /// The rule whose subject is the tests themselves, so test files are its evidence.
 pub(crate) const TEST_INTEGRITY: &str = "TEST-INTEGRITY";
+/// The rule reviewing modified error handling and fallbacks against base-revision contracts.
+pub(crate) const ERROR_CONTRACT: &str = "ERROR-CONTRACT";
 const MIGRATION: &[&str] = &["**/migrations/**", "**/migrate/**", "**/*.sql"];
 const TEST_PATHS: &[&str] = &[
     "**/tests/**",
@@ -200,6 +205,22 @@ pub(crate) fn pack() -> Vec<GenericRule> {
             Correctness,
             Trigger::TestIntegrity,
         ),
+        {
+            let mut r = rule(
+                ERROR_CONTRACT,
+                "Error-handling changes respect base-revision contracts",
+                Medium,
+                "Error-handling and fallback changes preserve the base-revision contract unless the contract change is intentionally documented and consistent with callers.",
+                &[
+                    "Changed error handling or fallback behaviour preserves the base-revision error contract (enclosing function, base docs and callers), or represents an intentional documented contract change consistent with callers; clean lint and green CI alone do not establish this.",
+                ],
+            );
+            if let Some(acceptance) = &mut r.acceptance {
+                acceptance.evidence_kinds.insert(0, EvidenceKind::Contract);
+            }
+
+            generic(r, Correctness, Trigger::ErrorContract)
+        },
     ]
 }
 
@@ -296,5 +317,11 @@ pub(crate) fn activated(
                 || shape_on(&[SyntaxKind::TestSkipped, SyntaxKind::LintSuppressed], true)
                 || added_focus_skip()
         }
+        Trigger::ErrorContract => facts.error_contracts.as_ref().is_some_and(|ec| {
+            let unit_paths: Vec<&RepoPath> = existing_paths().collect();
+            ec.cases
+                .iter()
+                .any(|case| unit_paths.iter().any(|p| case.touches(p)))
+        }),
     }
 }

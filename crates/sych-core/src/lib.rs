@@ -9,6 +9,7 @@ pub mod config;
 pub mod db_schema;
 pub mod deploy;
 pub mod effects;
+pub mod error_contract;
 mod evidence;
 mod finding;
 mod freeze;

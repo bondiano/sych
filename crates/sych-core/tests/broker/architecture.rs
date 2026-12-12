@@ -70,6 +70,7 @@ fn reasons(architecture: &[ArchitectureFacts]) -> Vec<(String, Priority)> {
         lint: &[],
         architecture,
         db_schema: &[],
+        error_contracts: None,
         limits: limits(),
     };
     // The first packet is the file's discovery packet.

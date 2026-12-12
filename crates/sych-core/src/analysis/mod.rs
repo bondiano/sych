@@ -5,6 +5,7 @@
 mod assess;
 mod context;
 mod discovery;
+pub mod error_contract;
 pub mod expansion;
 pub mod followup;
 pub mod history;
@@ -26,6 +27,7 @@ pub use discovery::{
     drop_fixture_claims, effect_asks, obligation_id, preference_id, refuting_asks,
     validate as validate_discovery,
 };
+pub use error_contract::ErrorContractOutput;
 pub use history::{
     DismissedFindingSummary, HistoryRole, PriorFindingSummary, PriorRevisionContext,
     with_prior_revision,

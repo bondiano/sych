@@ -88,7 +88,7 @@ const ANCHORS: &str = "Anchors name a handed-out span and lines inside it: \
     least one anchor; one without anchors is discarded. Evidence ids are the `ev-N` listed in \
     the task. Use no other ids, paths or hashes.";
 
-pub(super) const VERIFY_RULES: [&str; 9] = [
+pub(super) const VERIFY_RULES: [&str; 10] = [
     "CONFIRMED only when the shown spans establish the claim; UNRESOLVED when context is missing; \
      REJECTED when a mechanism preserves the behaviour.",
     "HIGH or CRITICAL needs a STATIC_TRACE: one anchor per step from the change to the \
@@ -112,6 +112,11 @@ pub(super) const VERIFY_RULES: [&str; 9] = [
      or function they read), the removal belongs to that change and the claim is REJECTED unless \
      a shown HEAD span still relies on the old behaviour. A HEAD search with no match for a \
      removed name shows the name is gone, not that nothing replaces it.",
+    "For error-handling or fallback candidates: keep lint status, CI status and contract evidence \
+     separate — clean lint or green happy-path CI never refutes a broken BASE error contract, \
+     while an intentional documented contract change (updated docs and consistent callers) DOES \
+     refute a regression claim; name the specific error-path test needed in validation_expectation \
+     (when CONFIRMED) or limitations (when UNRESOLVED).",
     "suggested_change only for a CONFIRMED finding whose fix is local to lines of a shown HEAD \
      span: the anchor names those lines and replacement is their complete new text with the \
      original indentation. Otherwise null; never write code the spans do not show or a name the \

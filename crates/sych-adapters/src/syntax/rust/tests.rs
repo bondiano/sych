@@ -101,3 +101,77 @@ fn a_multi_line_use_is_one_import() {
         .collect();
     assert_eq!(imports, [(1, 4), (5, 5)]);
 }
+
+#[test]
+fn result_fallbacks_and_swallowing_arms_are_flagged_without_noise_on_plain_options_or_drop() {
+    let source = r#"pub fn parse_cfg(raw: &str) -> Result<u64, Error> {
+    let a = raw.parse::<u64>().unwrap_or_default();
+    let b = raw.parse::<u64>().ok();
+    let c = match load(raw) {
+        Ok(v) => v,
+        Err(_) => 0,
+    };
+    let d = match load(raw) {
+        Ok(v) => v,
+        Err(e) => return Err(e),
+    };
+    if let Err(e) = notify(a) {
+        tracing::warn!("{e}");
+    }
+    if let Ok(v) = load(raw) {
+        use_val(v);
+    }
+    let Ok(x) = load(raw) else {
+        return Ok(0);
+    };
+    Ok(a + c + d + x + b.unwrap_or(0))
+}
+
+pub fn plain_option(opt: Option<u64>) -> u64 {
+    opt.unwrap_or_default()
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        let _ = self.close();
+        let _ = self.flush().ok();
+    }
+}
+"#;
+    let found = facts(source, &[]).expect("parses");
+    let fallbacks: Vec<(u32, Option<&str>)> = found
+        .iter()
+        .filter(|r| r.kind == SyntaxKind::ErrorFallback)
+        .map(|r| (r.start, r.subject.as_deref()))
+        .collect();
+    assert!(
+        fallbacks.contains(&(2, Some("fallback_combinator"))),
+        "{fallbacks:?}"
+    );
+    assert!(fallbacks.contains(&(3, Some("result_ok"))), "{fallbacks:?}");
+    assert!(fallbacks.contains(&(6, Some("err_arm"))), "{fallbacks:?}");
+    assert!(
+        !fallbacks.iter().any(|(line, _)| *line == 10),
+        "propagating Err arm is not a fallback: {fallbacks:?}"
+    );
+    assert!(
+        fallbacks.contains(&(12, Some("if_let_err"))),
+        "{fallbacks:?}"
+    );
+    assert!(
+        fallbacks.contains(&(15, Some("if_let_ok"))),
+        "{fallbacks:?}"
+    );
+    assert!(
+        fallbacks.contains(&(18, Some("let_ok_else"))),
+        "{fallbacks:?}"
+    );
+    assert!(
+        !fallbacks.iter().any(|(line, _)| *line == 25),
+        "plain Option::unwrap_or_default outside Result fn is not flagged: {fallbacks:?}"
+    );
+    assert!(
+        !fallbacks.iter().any(|(line, _)| *line >= 28),
+        "Drop teardown is not flagged as ErrorFallback: {fallbacks:?}"
+    );
+}

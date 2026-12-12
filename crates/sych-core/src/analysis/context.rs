@@ -431,6 +431,16 @@ impl Context {
         }
     }
 
+    /// Registers or upgrades the description of contract evidence in `# Evidence ids` so it stays
+    /// distinct from generic static or CI evidence entries.
+    pub(crate) fn cite_contract(&mut self, id: EvidenceId, what: &str) {
+        if let Some((_, existing)) = self.evidence.iter_mut().find(|(e, _)| *e == id) {
+            what.clone_into(existing);
+        } else {
+            self.evidence.push((id, what.to_owned()));
+        }
+    }
+
     /// The evidence index for the task text; ids and descriptions are harness-made.
     pub fn evidence_index(&self) -> String {
         let mut out = String::new();

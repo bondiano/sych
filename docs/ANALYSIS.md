@@ -66,7 +66,16 @@ sending, and the `budgets.analysis` budgets (attempts, tokens, $, deadline) are 
    - Candidates of every round are verified together, and a claim repeated word for word is kept once.
    - The audit of a high-risk obligation runs no expansion rounds.
 
-4. **Verify** (`verify@6`) — a verdict for each candidate of a pass, on the same packets plus the answers to context
+4. **Error-handling contract pass** (`error_contract@1`, schema `error_contract_review`) — runs only when
+   `ERROR-CONTRACT` activates on modified Rust/TS/JS/Python error-handling code (zero calls on unrelated PRs; excluded
+   from combined `review@12` and redundant `risk_audit`). Its prompt presents **Lint status**, **CI status**, and
+   **Contract evidence** (`ev-N`, `EvidenceKind::Contract` from `DIFF_BASE`/`HEAD` functions, docs, and callers) in
+   three separate DATA blocks so passing CI or clean lint never substitutes for contract proof. Intentional documented
+   contract changes with aligned callers/tests settle as `SUPPORTED` with zero verifier calls; regressions emit
+   candidates verified by `verify@9`; missing evidence stays `UNKNOWN` and names the specific error-path test needed
+   (preserved even when `CONTEXT_LIMIT` or `SEMANTIC_GAP` overrides the status).
+
+5. **Verify** (`verify@9`) — a verdict for each candidate of a pass, on the same packets plus the answers to context
    requests. Before the first round the engine also searches HEAD for each effect the ledger saw removed or left
    unresolved in a file the candidates point at (by the target's last name of 3 to 64 bytes, four per call, registered effects first), and the
    first round sees those answers too: the ledger reads only the changed files, and a wrapper, worker or middleware

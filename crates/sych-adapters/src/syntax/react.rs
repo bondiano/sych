@@ -3,13 +3,14 @@
 //! inputs, form submit and async state flags. Names come from source text by span, so the
 //! shapes hold across `React.useEffect` and `useEffect` alike.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    ArrowFunctionExpression, AwaitExpression, CallExpression, Expression, Function,
-    ImportDeclaration, JSXAttributeItem, JSXOpeningElement, NewExpression, ReturnStatement,
-    VariableDeclarator,
+    ArrowFunctionExpression, AwaitExpression, CallExpression, CatchClause, Class, Expression,
+    Function, ImportDeclaration, JSXAttributeItem, JSXOpeningElement, MethodDefinition,
+    NewExpression, ReturnStatement, VariableDeclarator,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -17,7 +18,10 @@ use oxc_span::{GetSpan, SourceType, Span};
 use oxc_syntax::scope::ScopeFlags;
 use sych_core::SyntaxKind;
 
+mod errors;
+
 use super::Raw;
+use errors::{classify_catch_clause, classify_promise_catch};
 
 const BUILTIN_HOOKS: &[&str] = &[
     "useState",
@@ -147,11 +151,17 @@ impl Visitor<'_> {
             kind,
             start: self.line(span.start),
             end: self.line(span.end.saturating_sub(1).max(span.start)),
-            symbol: self.symbols.last().cloned(),
+            symbol: (!self.symbols.is_empty()).then(|| self.symbols.join(".")),
             detail,
             subject: None,
             guard: None,
         });
+    }
+
+    fn promise_catch(&mut self, it: &CallExpression<'_>) {
+        if let Some((kind, detail)) = classify_promise_catch(self.src, it) {
+            self.push(kind, it.span, detail);
+        }
     }
 
     fn effect(&mut self, it: &CallExpression<'_>, hook: &str) {
@@ -268,11 +278,47 @@ impl<'a> Visit<'a> for Visitor<'_> {
             }
             _ => {}
         }
+        if name == "catch" && callee.contains('.') {
+            self.promise_catch(it);
+        }
+
         if let Some((_, symbol)) = self.wrappers.iter().find(|(call, _)| *call == name) {
             self.push(SyntaxKind::RegisteredEffectCall, it.span, symbol.clone());
         }
 
         walk::walk_call_expression(self, it);
+    }
+
+    fn visit_catch_clause(&mut self, it: &CatchClause<'a>) {
+        if let Some((kind, detail)) = classify_catch_clause(self.src, it) {
+            self.push(kind, it.span, detail);
+        }
+
+        walk::walk_catch_clause(self, it);
+    }
+
+    fn visit_class(&mut self, it: &Class<'a>) {
+        let name = it.id.as_ref().map(|id| id.name.to_string());
+        if let Some(name) = &name {
+            self.symbols.push(name.clone());
+        }
+
+        walk::walk_class(self, it);
+        if name.is_some() {
+            self.symbols.pop();
+        }
+    }
+
+    fn visit_method_definition(&mut self, it: &MethodDefinition<'a>) {
+        let key = it.key.name().map(Cow::into_owned);
+        if let Some(key) = &key {
+            self.symbols.push(key.clone());
+        }
+
+        walk::walk_method_definition(self, it);
+        if key.is_some() {
+            self.symbols.pop();
+        }
     }
 
     fn visit_variable_declarator(&mut self, it: &VariableDeclarator<'a>) {
@@ -403,106 +449,4 @@ pub fn facts(source: &str, path: &str, wrappers: &[(String, String)]) -> Result<
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn kinds(source: &str) -> Vec<(SyntaxKind, u32)> {
-        facts(source, "a.tsx", &[])
-            .expect("parses")
-            .into_iter()
-            .map(|r| (r.kind, r.start))
-            .collect()
-    }
-
-    #[test]
-    fn imports_are_found_with_their_source() {
-        let found = facts(
-            "import { a } from \"./a\";\nimport type {\n  B,\n} from \"./b\";\n",
-            "x.ts",
-            &[],
-        )
-        .expect("parses");
-        let imports: Vec<_> = found
-            .iter()
-            .filter(|r| r.kind == SyntaxKind::Import)
-            .map(|r| (r.start, r.end, r.detail.as_str()))
-            .collect();
-        assert_eq!(imports, [(1, 1, "./a"), (2, 4, "./b")]);
-    }
-
-    #[test]
-    fn effect_cleanup_and_unpaired_resources() {
-        let leaky = "function A() {\n  useEffect(() => {\n    window.addEventListener('resize', f);\n    setInterval(tick, 1000);\n  }, []);\n  return null;\n}\n";
-        let found = kinds(leaky);
-        for k in [
-            SyntaxKind::EffectWithoutCleanup,
-            SyntaxKind::UnpairedListener,
-            SyntaxKind::UnpairedTimer,
-        ] {
-            assert!(found.contains(&(k, 2)), "{k:?} in {found:?}");
-        }
-        let clean = "function A() {\n  React.useEffect(() => {\n    window.addEventListener('resize', f);\n    return () => window.removeEventListener('resize', f);\n  }, []);\n}\n";
-        let found = kinds(clean);
-        assert!(
-            found.contains(&(SyntaxKind::EffectWithCleanup, 2)),
-            "{found:?}"
-        );
-        assert!(
-            !found
-                .iter()
-                .any(|(k, _)| *k == SyntaxKind::UnpairedListener)
-        );
-    }
-
-    #[test]
-    fn stale_async_response_versus_guarded_fetch() {
-        let stale = "function A({ id }) {\n  useEffect(() => {\n    fetch(`/o/${id}`).then(r => r.json()).then(setOrder);\n  }, [id]);\n}\n";
-        assert!(kinds(stale).contains(&(SyntaxKind::AsyncEffectUnguarded, 2)));
-        let guarded = "function A({ id }) {\n  useEffect(() => {\n    let ignore = false;\n    fetch(`/o/${id}`).then(r => r.json()).then(o => { if (!ignore) setOrder(o); });\n    return () => { ignore = true; };\n  }, [id]);\n}\n";
-        let found = kinds(guarded);
-        assert!(
-            found.contains(&(SyntaxKind::AsyncEffectGuarded, 2)),
-            "{found:?}"
-        );
-        assert!(found.contains(&(SyntaxKind::EffectWithCleanup, 2)));
-    }
-
-    #[test]
-    fn inputs_forms_mutations_and_custom_hooks() {
-        let source = "export const Form = () => {\n  const [isSaving, setIsSaving] = useState(false);\n  const save = useMutation({ onSuccess: () => client.invalidateQueries(['o']) });\n  const user = useCurrentUser();\n  return (<form onSubmit={submit}>\n    <input value={name} />\n    <input defaultValue=\"x\" />\n  </form>);\n};\n";
-        let found = facts(source, "a.tsx", &[]).expect("parses");
-        let has = |k: SyntaxKind, line: u32| found.iter().any(|r| r.kind == k && r.start == line);
-        assert!(
-            !has(SyntaxKind::AsyncStateFlag, 2),
-            "isSaving is not a listed flag name"
-        );
-        assert!(has(SyntaxKind::MutationCall, 3) && has(SyntaxKind::InvalidationCall, 3));
-        assert!(has(SyntaxKind::CustomHookCall, 4));
-        assert!(has(SyntaxKind::FormSubmit, 5));
-        assert!(
-            has(SyntaxKind::ControlledInput, 6) && has(SyntaxKind::ControlledWithoutHandler, 6)
-        );
-        assert!(has(SyntaxKind::UncontrolledInput, 7));
-        assert!(found.iter().all(|r| r.symbol.as_deref() == Some("Form")));
-        let skipped = facts(
-            "it.skip('saves', () => {});\ndescribe.only('x', () => {});\n",
-            "a.test.ts",
-            &[],
-        )
-        .expect("parses");
-        assert_eq!(
-            skipped
-                .iter()
-                .filter(|r| r.kind == SyntaxKind::TestSkipped)
-                .count(),
-            2
-        );
-        let flags = facts(
-            "function A() { const [isLoading, setIsLoading] = useState(false); }",
-            "a.ts",
-            &[],
-        )
-        .expect("parses");
-        assert!(flags.iter().any(|r| r.kind == SyntaxKind::AsyncStateFlag));
-    }
-}
+mod tests;

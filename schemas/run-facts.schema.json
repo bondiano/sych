@@ -25,6 +25,17 @@
         "$ref": "#/$defs/DbSchemaFacts"
       }
     },
+    "error_contracts": {
+      "description": "Bounded error-handling changes matched to base-revision contracts, docs and callers,\nkept separate from lint and CI status.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ErrorContractFacts"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "ledger": {
       "description": "Effects of the changed code on both sides and the registry bound to its implementation.",
       "$ref": "#/$defs/EffectLedger",
@@ -246,6 +257,14 @@
         }
       ]
     },
+    "CallerSource": {
+      "description": "How callers of a triggered function were resolved.",
+      "type": "string",
+      "enum": [
+        "lsp",
+        "text_search_fallback"
+      ]
+    },
     "Change": {
       "oneOf": [
         {
@@ -321,6 +340,66 @@
           "type": "string",
           "const": "UNVERIFIED"
         }
+      ]
+    },
+    "CiChannelStatus": {
+      "description": "Separate status of one imported CI report; green CI proves executed paths passed,\nnot that error-handling contracts are tested.",
+      "type": "object",
+      "properties": {
+        "build_success": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "diagnostics": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "format": {
+          "$ref": "#/$defs/CiFormat"
+        },
+        "head_bound": {
+          "type": "boolean"
+        },
+        "report": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "tests_errored": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "tests_failed": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "tests_passed": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "tests_skipped": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "report",
+        "format",
+        "head_bound",
+        "tests_passed",
+        "tests_failed",
+        "tests_errored",
+        "tests_skipped",
+        "diagnostics",
+        "summary"
       ]
     },
     "CiCoverage": {
@@ -1822,6 +1901,23 @@
         "message"
       ]
     },
+    "DocContract": {
+      "description": "A function's doc comment or docstring span on one revision.",
+      "type": "object",
+      "properties": {
+        "code_ref": {
+          "$ref": "#/$defs/CodeRef"
+        },
+        "mentions_errors": {
+          "description": "Hint whether the doc text names errors, exceptions, throws or panics.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code_ref",
+        "mentions_errors"
+      ]
+    },
     "EdgeSet": {
       "description": "One query's result: resolved spans inside the snapshot, locations outside it, and what\ncould not be mapped.",
       "type": "object",
@@ -1944,6 +2040,186 @@
           "type": "string",
           "const": "changed"
         }
+      ]
+    },
+    "ErrorContractCase": {
+      "description": "Bounded contract evidence collected for one modified function with an error-handling change.",
+      "type": "object",
+      "properties": {
+        "base_docs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocContract"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "base_function": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CodeRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "base_path": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepoPath"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "base_propagation_removed": {
+          "description": "Propagation cues present on `DIFF_BASE` and missing or reduced on `HEAD`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "caller_source": {
+          "$ref": "#/$defs/CallerSource"
+        },
+        "caller_tests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CodeRef"
+          }
+        },
+        "callers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CodeRef"
+          }
+        },
+        "docs_changed": {
+          "type": "boolean"
+        },
+        "head_docs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocContract"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "head_function": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CodeRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "language": {
+          "$ref": "#/$defs/Language"
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "path": {
+          "$ref": "#/$defs/RepoPath"
+        },
+        "suggested_error_test": {
+          "description": "Concrete error-path test needed to verify or witness this function's error contract.",
+          "type": "string"
+        },
+        "symbol": {
+          "type": "string"
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ErrorTrigger"
+          }
+        }
+      },
+      "required": [
+        "path",
+        "language",
+        "symbol",
+        "triggers",
+        "docs_changed",
+        "caller_source",
+        "suggested_error_test"
+      ]
+    },
+    "ErrorContractFacts": {
+      "description": "Separate lint status, CI status and bounded error-handling contract evidence for one run.",
+      "type": "object",
+      "properties": {
+        "cases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ErrorContractCase"
+          }
+        },
+        "ci_status": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CiChannelStatus"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lint_status": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LintChannelStatus"
+          }
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "source_snapshot_id": {
+          "$ref": "#/$defs/SourceSnapshotId"
+        },
+        "truncated_functions": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "schema_version",
+        "source_snapshot_id"
+      ]
+    },
+    "ErrorTrigger": {
+      "description": "One changed AST error-handling or fallback trigger inside a function.",
+      "type": "object",
+      "properties": {
+        "code_ref": {
+          "$ref": "#/$defs/CodeRef"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/SyntaxKind"
+        }
+      },
+      "required": [
+        "kind",
+        "code_ref",
+        "detail"
       ]
     },
     "EvidenceStage": {
@@ -2295,6 +2571,38 @@
         }
       },
       "additionalProperties": false
+    },
+    "LintChannelStatus": {
+      "description": "Separate status of one pinned linter touching the triggered files.",
+      "type": "object",
+      "properties": {
+        "changed_line_diagnostics": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "linter": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/BackendStatus"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "total_diagnostics": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "linter",
+        "status",
+        "changed_line_diagnostics",
+        "total_diagnostics",
+        "summary"
+      ]
     },
     "LintFacts": {
       "type": "object",
@@ -3196,6 +3504,11 @@
           "description": "The last `except` of a `try` that only re-raises what it caught: it handles nothing.",
           "type": "string",
           "const": "no_op_rethrow"
+        },
+        {
+          "description": "A fallback or error-handling conversion that absorbs an error into a default or\nalternative value instead of propagating it (Rust `.ok()` / `.unwrap_or*` / `.map_or*` /\n`.or_else` / non-propagating `Err` arm, TS/JS `catch` or `.catch()` returning a fallback,\nPython `except` returning or assigning a fallback without re-raising).",
+          "type": "string",
+          "const": "error_fallback"
         }
       ]
     },

@@ -209,6 +209,7 @@ fn obligation(criteria: &[&str]) -> PlannedObligation {
         exceptions: Vec::new(),
         contracts: Vec::new(),
         about_tests: false,
+        about_error_contract: false,
         check: None,
         linked_paths: Vec::new(),
     }

@@ -97,19 +97,36 @@ pub fn context_limited(
         limited
             .into_iter()
             .filter(|rule_id| !decided.contains(*rule_id))
-            .map(|rule_id| Assessment {
-                rule_id: rule_id.to_owned(),
-                status: ObligationStatus::Unknown {
-                    reason_code: "CONTEXT_LIMIT".into(),
-                    next_evidence_needed:
-                        "split the review unit so its required guard fits the request budget"
-                            .into(),
-                },
-                evidence_ids: Vec::new(),
-                limitations: vec![format!(
-                    "required context exceeded the packet budget ({REQUIRED_OVER_BUDGET})"
-                )],
-                triggering_conditions: Vec::new(),
+            .map(|rule_id| {
+                let next_evidence_needed = plan
+                    .obligations
+                    .iter()
+                    .find(|o| o.obligation.rule_id == rule_id && o.about_error_contract)
+                    .and_then(|o| match &o.obligation.status {
+                        ObligationStatus::Unknown {
+                            next_evidence_needed,
+                            ..
+                        } if !next_evidence_needed.trim().is_empty() => Some(format!(
+                            "split the review unit so the enclosing function and base docs fit \
+                             the request budget, or run: {next_evidence_needed}"
+                        )),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| {
+                        "split the review unit so its required guard fits the request budget".into()
+                    });
+                Assessment {
+                    rule_id: rule_id.to_owned(),
+                    status: ObligationStatus::Unknown {
+                        reason_code: "CONTEXT_LIMIT".into(),
+                        next_evidence_needed,
+                    },
+                    evidence_ids: Vec::new(),
+                    limitations: vec![format!(
+                        "required context exceeded the packet budget ({REQUIRED_OVER_BUDGET})"
+                    )],
+                    triggering_conditions: Vec::new(),
+                }
             }),
     );
     out
@@ -137,13 +154,30 @@ fn unseen_unknown(plan: &ReviewPlan, packets: &[EvidencePacket], a: Assessment) 
         return a;
     }
 
+    let error_test = plan
+        .obligations
+        .iter()
+        .find(|o| o.obligation.rule_id == a.rule_id && o.about_error_contract)
+        .and_then(|o| match &o.obligation.status {
+            ObligationStatus::Unknown {
+                next_evidence_needed,
+                ..
+            } if !next_evidence_needed.trim().is_empty() => Some(next_evidence_needed.as_str()),
+            _ => None,
+        });
+    let next_evidence_needed = match error_test {
+        Some(test) => {
+            format!("analyse the unseen code the gap names and add the error-path test: {test}")
+        }
+        None => "analyse the gated code in its build, the macro's expansion, \
+                 the type's Debug impl, the dynamic callee or the changed \
+                 effect wrapper the gap names"
+            .into(),
+    };
     Assessment {
         status: ObligationStatus::Unknown {
             reason_code: "SEMANTIC_GAP".into(),
-            next_evidence_needed: "analyse the gated code in its build, the macro's expansion, \
-                                   the type's Debug impl, the dynamic callee or the changed \
-                                   effect wrapper the gap names"
-                .into(),
+            next_evidence_needed,
         },
         limitations: gaps,
         ..a

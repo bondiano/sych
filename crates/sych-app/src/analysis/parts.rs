@@ -68,9 +68,17 @@ pub(super) type Combined<'a> = (&'a Vec<usize>, Context, BatchRules<'a>, Vec<usi
 /// A discovery batch that also assessed obligations, waiting for verification.
 pub(super) type Reviewed<'a> = (&'a Vec<usize>, BatchRules<'a>, Context, Option<Discovered>);
 
-/// A review and the obligations it assessed, which are assessed alone when it is cut short;
-/// a standalone assessment has none.
-pub(super) type Assessing<'a> = Option<(Reviewed<'a>, Vec<&'a PlannedObligation>)>;
+/// A chunk of the bounded error-contract pass waiting for stage-2 verification.
+pub(super) type ErrorContractChunk<'a> = (usize, BatchRules<'a>, Context, Discovered);
+
+/// Result of one stage-1 assessment task: a standalone assessment, a combined review whose
+/// obligations fall back to standalone assessments when cut short, or the bounded error-contract
+/// pass whose chunks carry any candidates to verify in stage 2.
+pub(super) enum Assessing<'a> {
+    Standalone,
+    Review(Box<Reviewed<'a>>, Vec<&'a PlannedObligation>),
+    ErrorContract(Vec<ErrorContractChunk<'a>>),
+}
 
 impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
     /// An empty outcome for one pass.

@@ -14,11 +14,11 @@ pub(super) use super::prompt_rules::{CANDIDATES_CONTRACT, shared_rules};
 pub const DISCOVERY: &str = "discovery@12";
 pub const RISK_AUDIT: &str = "risk_audit@10";
 pub const ASSESSMENT: &str = "assessment@6";
-pub const VERIFY: &str = "verify@8";
+pub const VERIFY: &str = "verify@9";
 pub const REVIEW: &str = "review@12";
 
 /// The fields of one assessment; `ob` names the obligation id the answer must carry.
-fn assessment_fields(ob: &str) -> String {
+pub(super) fn assessment_fields(ob: &str) -> String {
     format!(
         "obligation_id ({ob}), applicability (APPLIES, DOES_NOT_APPLY, UNKNOWN), \
          proposed_status (SUPPORTED, VIOLATED, UNKNOWN, NOT_APPLICABLE), criterion_results \
@@ -29,7 +29,7 @@ fn assessment_fields(ob: &str) -> String {
     )
 }
 
-fn criteria_text(obligation: &PlannedObligation) -> String {
+pub(super) fn criteria_text(obligation: &PlannedObligation) -> String {
     let mut criteria = String::new();
     for (i, c) in obligation.criteria.iter().enumerate() {
         let _ = writeln!(criteria, "  - c-{}: {c}", i + 1);
@@ -56,7 +56,7 @@ fn contracts_text(out: &mut String, contracts: &[(RepoPath, Sha256Digest, String
 }
 
 /// Accepted rules as trusted policy text, under `ob-N`.
-fn obligations_text(obligations: &[&PlannedObligation]) -> String {
+pub(super) fn obligations_text(obligations: &[&PlannedObligation]) -> String {
     let mut out = String::new();
     for (i, o) in obligations.iter().enumerate() {
         let ob = &o.obligation;

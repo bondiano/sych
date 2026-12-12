@@ -145,7 +145,9 @@ are not resolved, and the absence of a fact proves nothing.
 - Rust: `async_fn`, `guard_across_await` (a guard from `lock/read/write/borrow(_mut)` is alive across an `.await` of the same block;
   `drop(g)` releases it; closures and `async` blocks are not counted), `select_macro`, `detached_spawn` (handle
   discarded), `blocking_in_async` (`thread::sleep`, `std::fs::*`, `block_on`), `discarded_result` (`let _ =` of a call,
-  `.ok();`), `unwrap`, `drop_impl`, `public_item` (signature), `cfg_gate`, `inactive_cfg` (an item or statement under
+  `.ok();`), `error_fallback` (`.ok()` in expression position, `.unwrap_or*`/`.map_or*`/`.or_else` inside
+  `Result`-returning functions or fallible receiver chains, non-propagating `match Err(..)` arms,
+  `if let Err(..)`/`if let Ok(..)`, `let Ok(..) = ... else`, excluding `impl Drop`), `unwrap`, `drop_impl`, `public_item` (signature), `cfg_gate`, `inactive_cfg` (an item or statement under
   a `#[cfg]` that the analyzed build does not compile: not host Linux, not `test`/`debug_assertions`, not a default
   feature from the nearest `Cargo.toml`; an unknown predicate is also inactive), `serde_attribute`, `unexpanded_macro`
   (`tracing`/`log` logging macros are considered known: their arguments are visible), `debug_formatted` (`?value`,
@@ -156,6 +158,8 @@ are not resolved, and the absence of a fact proves nothing.
   `unpaired_subscription`, `async_effect_guarded` / `async_effect_unguarded` (AbortController, `signal` or
   a stale flag `ignore/cancelled/…`), `mutation_call`, `invalidation_call`, `controlled_input`,
   `uncontrolled_input`, `controlled_without_handler`, `form_submit`, `async_state_flag`, `custom_hook_call`,
+  `swallowed_exception` (empty, log-only, or no-value `catch`/`.catch` handler), `error_fallback` (`catch`/`.catch`
+  returning a fallback value without rethrowing), `no_op_rethrow` (`catch` that only rethrows its binding),
   `test_skipped` (`it/test/describe.skip|only|todo`).
   For a custom hook, a literal search over the pinned tree finds its definition (`related`), so that the current
   implementation of the wrapper is reviewed, not its name.
@@ -186,7 +190,9 @@ only as `SUPPORTING` (at most 5 per file), marked as possibly being analysis art
   `async_task` (`create_task`/`ensure_future` discarded / stored, `Thread(..).start()`), `write_call`
   (`open(.., "w"|"a"|"x"|"+")`, `.write`, `.unlink`, …), `db_call` (`execute*`, `session.add/delete/merge/flush`,
   `.objects.`, `save`), `tx_boundary` (`commit/rollback/begin/atomic`), `network_call` (`requests/httpx/aiohttp/urllib`,
-  `*client`/`*session`), `swallowed_exception` (`except` with only `pass/continue/break/return`), `no_op_rethrow`
+  `*client`/`*session`), `swallowed_exception` (`except` with only `pass/continue/break/return`, `return None`,
+  log/warn/print-only handlers, or `with contextlib.suppress(...)` / `with suppress(...)`), `error_fallback` (`except`
+  returning or assigning a non-`None` fallback value without re-raising), `no_op_rethrow`
   (the last `except` of a `try` that only re-raises what it caught: `raise` or `raise e` of `except X as e`),
   `unsafe_model_load` (`torch.load(..)` without `weights_only=True`, Bandit B614), `unpinned_model_download`
   (`from_pretrained`, `hf_hub_download` or `snapshot_download` without a `revision` that is a commit hash of 7 or more
@@ -203,6 +209,22 @@ only as `SUPPORTING` (at most 5 per file), marked as possibly being analysis art
 Changed `dynamic_dispatch`, `monkey_patch`, `runtime_registration` yield the `DYNAMIC_UNRESOLVED` gap, a changed
 Python import with `subject: unresolved` yields `IMPORT_UNRESOLVED`; both, like `CFG_INACTIVE`, prevent an obligation from being
 `SUPPORTED`. An empty AST or search result does not prove the absence of dynamic dependencies.
+
+### Error-handling contract facts
+
+When modified production `.rs`, `.ts/.tsx/.js/.jsx`, or `.py/.pyi` files introduce `error_fallback`,
+`swallowed_exception`, or `discarded_result` on changed lines (excluding newly added files, test files, `#[cfg(test)]`
+modules, and `Drop::drop`), `sych review` collects bounded `ErrorContractFacts` from Git objects alone (stored in
+`RunFacts.error_contracts` and emitted as `EvidenceKind::Contract` with producer `sych-error-contract`):
+
+- For each triggered function (up to `error_contracts.max_functions`, default 8), Sych extracts the enclosing
+  `DIFF_BASE` and `HEAD` function spans (up to `max_function_lines`), their preceding doc comments/docstrings (up to
+  `max_doc_lines`), base/head propagation cues, and callers plus caller tests (up to `max_callers_per_function`).
+- Callers come from ready LSP `SemanticFacts` when available. When LSP is unavailable, degraded, or omitted, Sych falls
+  back to bounded literal search over pinned Git blobs (excluding secret and generated paths) and records an explicit
+  `LSP_UNAVAILABLE` limitation so an empty caller list never reads as proof of no callers.
+- Separate summaries are attached for `lint_status` and `ci_status` so clean lint or green CI is never conflated with
+  contract evidence.
 
 ### Python: ty
 

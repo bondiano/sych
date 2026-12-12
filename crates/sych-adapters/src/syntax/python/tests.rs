@@ -151,3 +151,49 @@ fn only_a_last_handler_that_just_reraises_is_a_no_op() {
         "except ValueError as e:"
     );
 }
+
+#[test]
+fn log_and_swallow_fallback_returns_and_contextlib_suppress_are_flagged() {
+    let src = r#"import contextlib
+import logging
+
+def load(raw):
+    try:
+        return parse(raw)
+    except ValueError as e:
+        logging.warning("bad input: %s", e)
+        return None
+
+def list_items(raw):
+    try:
+        return fetch(raw)
+    except KeyError:
+        return []
+
+def quiet_close(path):
+    with contextlib.suppress(FileNotFoundError):
+        unlink(path)
+
+def wraps(raw):
+    try:
+        return parse(raw)
+    except ValueError as e:
+        raise RuntimeError("failed") from e
+"#;
+    let raws = found(src);
+    assert_eq!(
+        starts(&raws, SyntaxKind::SwallowedException),
+        [7, 18],
+        "log-and-return-None and contextlib.suppress are swallowed"
+    );
+    assert_eq!(
+        starts(&raws, SyntaxKind::ErrorFallback),
+        [14],
+        "non-None fallback return without raise is ErrorFallback"
+    );
+    assert!(
+        !starts(&raws, SyntaxKind::SwallowedException).contains(&24)
+            && !starts(&raws, SyntaxKind::ErrorFallback).contains(&24),
+        "wrapped raise propagates"
+    );
+}

@@ -284,6 +284,7 @@ fn packets(
             lint: &[],
             architecture: &[],
             db_schema: &[],
+            error_contracts: None,
             limits: BrokerLimits::from_settings(&policy.config.context),
         },
         snap,

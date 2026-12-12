@@ -11,6 +11,7 @@ use sych_core::broker::EvidencePacket;
 use sych_core::config::{PolicyDiff, Provenance};
 use sych_core::db_schema::DbSchemaFacts;
 use sych_core::effects::EffectLedger;
+use sych_core::error_contract::ErrorContractFacts;
 use sych_core::{
     CiFacts, CodeRef, DiffManifest, Evidence, EvidenceManifest, ExternalInputManifest, LintFacts,
     Obligation, ObligationStatus, PolicySnapshot, PolicySource, PullRequestStatus, ReportCodeLinks,
@@ -54,6 +55,9 @@ pub struct Report {
     /// Database and application schema checks when `schema_lint` is enabled.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub db_schema_facts: Vec<DbSchemaFacts>,
+    /// Bounded error-handling contract facts (separate lint status, CI status and contract evidence).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_contract_facts: Option<ErrorContractFacts>,
     pub context_packets: Vec<EvidencePacket>,
     pub review_result: ReviewResult,
 }
@@ -79,9 +83,11 @@ pub enum ReportFormat {
 
 mod architecture;
 mod db_schema;
+mod error_contract;
 
 use architecture::{architecture, explanation};
 use db_schema::db_schema;
+use error_contract::error_contracts;
 
 /// Bidi overrides and isolates can make reviewed text read differently than it runs.
 fn is_bidi_control(c: char) -> bool {
@@ -566,6 +572,7 @@ pub fn markdown(report: &Report, view: &ReportView) -> String {
 
     architecture(&mut out, &report.architecture_facts);
     db_schema(&mut out, &report.db_schema_facts);
+    error_contracts(&mut out, report.error_contract_facts.as_ref());
     out.push_str("\n## Gaps\n\n");
     list(
         &mut out,

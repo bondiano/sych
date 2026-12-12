@@ -158,7 +158,9 @@ MSRV ≤ 1.94), `.go` и `.py/.pyi` (tree-sitter) обеих сторон вну
 - Rust: `async_fn`, `guard_across_await` (гард от `lock/read/write/borrow(_mut)` остается жив через `.await` в том же
   блоке; `drop(g)` освобождает его; замыкания и блоки `async` отдельно не отслеживаются), `select_macro`, `detached_spawn`
   (отброшенный handle), `blocking_in_async` (`thread::sleep`, `std::fs::*`, `block_on`), `discarded_result` (`let _ =` от
-  вызова, `.ok();`), `unwrap`, `drop_impl`, `public_item` (сигнатура), `cfg_gate`, `inactive_cfg` (элемент или инструкция
+  вызова, `.ok();`), `error_fallback` (`.ok()` в позиции выражения, `.unwrap_or*`/`.map_or*`/`.or_else` внутри функций
+  с возвращаемым `Result` или на fallible-цепочках, не пробрасывающие ветки `match Err(..)`,
+  `if let Err(..)`/`if let Ok(..)`, `let Ok(..) = ... else`, кроме `impl Drop`), `unwrap`, `drop_impl`, `public_item` (сигнатура), `cfg_gate`, `inactive_cfg` (элемент или инструкция
   под `#[cfg]`, не компилируемые в анализируемой сборке: не Linux хоста, не `test`/`debug_assertions`, не фича по умолчанию
   из ближайшего `Cargo.toml`; неизвестный предикат тоже считается неактивным), `serde_attribute`, `unexpanded_macro`
   (макросы логирования `tracing`/`log` считаются известными, так как их аргументы видны), `debug_formatted` (`?value`,
@@ -168,8 +170,10 @@ MSRV ≤ 1.94), `.go` и `.py/.pyi` (tree-sitter) обеих сторон вну
 - React: `effect_with_cleanup` / `effect_without_cleanup`, `unpaired_listener`, `unpaired_timer`,
   `unpaired_subscription`, `async_effect_guarded` / `async_effect_unguarded` (`AbortController`, `signal` или флаг
   актуальности `ignore/cancelled/…`), `mutation_call`, `invalidation_call`, `controlled_input`, `uncontrolled_input`,
-  `controlled_without_handler`, `form_submit`, `async_state_flag`, `custom_hook_call`, `test_skipped`
-  (`it/test/describe.skip|only|todo`). Для пользовательского хука буквальный поиск по закрепленному дереву находит его
+  `controlled_without_handler`, `form_submit`, `async_state_flag`, `custom_hook_call`, `swallowed_exception` (пустой,
+  только логирующий или не возвращающий значение обработчик `catch`/`.catch`), `error_fallback` (`catch`/`.catch` с
+  возвратом запасного значения без повторного выброса), `no_op_rethrow` (`catch`, который лишь заново выбрасывает
+  перехваченную ошибку), `test_skipped` (`it/test/describe.skip|only|todo`). Для пользовательского хука буквальный поиск по закрепленному дереву находит его
   определение (`related`), чтобы проверялась текущая реализация обертки, а не ее имя.
 
 В контекстном пакете рискованные конструкции на измененных строках помечаются как `REFUTING`; `select_macro`,
@@ -199,7 +203,9 @@ MSRV ≤ 1.94), `.go` и `.py/.pyi` (tree-sitter) обеих сторон вну
   (отброшенный или сохраненный `create_task`/`ensure_future`, `Thread(..).start()`), `write_call`
   (`open(.., "w"|"a"|"x"|"+")`, `.write`, `.unlink`, …), `db_call` (`execute*`, `session.add/delete/merge/flush`,
   `.objects.`, `save`), `tx_boundary` (`commit/rollback/begin/atomic`), `network_call` (`requests/httpx/aiohttp/urllib`,
-  `*client`/`*session`), `swallowed_exception` (`except` только с `pass/continue/break/return`), `no_op_rethrow`
+  `*client`/`*session`), `swallowed_exception` (`except` только с `pass/continue/break/return`, `return None`,
+  логированием без `raise` или `with contextlib.suppress(...)` / `with suppress(...)`), `error_fallback` (`except` с
+  возвратом или присваиванием запасного значения отличного от `None` без повторного `raise`), `no_op_rethrow`
   (последний `except` в `try`, который лишь заново выбрасывает пойманное: `raise` или `raise e` при `except X as e`),
   `unsafe_model_load` (`torch.load(..)` без `weights_only=True`, Bandit B614), `unpinned_model_download`
   (`from_pretrained`, `hf_hub_download` или `snapshot_download` без `revision`, равного хешу коммита из 7 и более
@@ -217,6 +223,22 @@ MSRV ≤ 1.94), `.go` и `.py/.pyi` (tree-sitter) обеих сторон вну
 Измененные `dynamic_dispatch`, `monkey_patch` и `runtime_registration` дают пробел `DYNAMIC_UNRESOLVED`, измененный импорт
 Python с `subject: unresolved` дает `IMPORT_UNRESOLVED`; оба пробела, как и `CFG_INACTIVE`, запрещают статус `SUPPORTED` у
 обязательства. Пустой результат разбора AST или поиска не доказывает отсутствия динамических зависимостей.
+
+### Факты контрактов обработки ошибок
+
+Когда измененный рабочий код в `.rs`, `.ts/.tsx/.js/.jsx` или `.py/.pyi` добавляет в измененных строках `error_fallback`,
+`swallowed_exception` или `discarded_result` (исключая новые файлы, тесты, модули `#[cfg(test)]` и `Drop::drop`),
+`sych review` собирает ограниченный набор `ErrorContractFacts` исключительно по Git-объектам (сохраняется в
+`RunFacts.error_contracts` и оформляется как свидетельство `EvidenceKind::Contract` с производителем `sych-error-contract`):
+
+- Для каждой сработавшей функции (не более `error_contracts.max_functions`, по умолчанию 8) извлекаются охватывающие
+  фрагменты `DIFF_BASE` и `HEAD` (до `max_function_lines`), предшествующие doc-комментарии или docstring (до
+  `max_doc_lines`), признаки проброса ошибок на обеих сторонах и вызывающие места с тестами (до `max_callers_per_function`).
+- Вызывающие места берутся из готовых LSP-фактов `SemanticFacts`. Если LSP недоступен, деградировал или выключен, Sych
+  переходит к ограниченному буквальному поиску по закрепленным Git-объектам (без секретов и сгенерированных файлов) и
+  записывает явное ограничение `LSP_UNAVAILABLE`, чтобы пустой список вызовов не считался доказательством их отсутствия.
+- Статусы `lint_status` и `ci_status` прикладываются раздельно от контрактных свидетельств, чтобы чистый линтер или
+  зеленый CI никогда не подменяли проверку контракта ошибок.
 
 ### Python: ty
 

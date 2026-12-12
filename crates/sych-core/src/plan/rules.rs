@@ -215,6 +215,7 @@ fn obligation(
         exceptions: exceptions(rule, matched, linked_paths),
         contracts: Vec::new(),
         about_tests: false,
+        about_error_contract: false,
         check: rule.check.clone(),
         linked_paths: linked_paths.to_vec(),
     }
@@ -320,6 +321,25 @@ pub(super) fn obligations(
         (!matched.is_empty()).then(|| {
             let mut planned = obligation(snapshot, &g.rule, &matched, &[], false);
             planned.about_tests = g.rule.id == generic::TEST_INTEGRITY;
+            planned.about_error_contract = g.rule.id == generic::ERROR_CONTRACT;
+            if planned.about_error_contract
+                && let Some(ec) = &facts.error_contracts
+            {
+                let unit_paths: Vec<RepoPath> = matched
+                    .iter()
+                    .flat_map(|u| u.paths.iter().cloned())
+                    .collect();
+                let tests = ec.suggested_tests(&unit_paths);
+                if !tests.is_empty()
+                    && let ObligationStatus::Unknown {
+                        next_evidence_needed,
+                        ..
+                    } = &mut planned.obligation.status
+                {
+                    *next_evidence_needed = tests.join("; ");
+                }
+            }
+
             migration::bind(&mut planned, &matrix, &facts.schema_refs, matrix_evidence);
             terraform::bind(&mut planned, &plans);
             kubernetes::bind(&mut planned, &rendered);

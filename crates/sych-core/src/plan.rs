@@ -35,6 +35,10 @@ pub struct PlannedObligation {
     /// evidence. Never set for a repository rule, whatever its id.
     #[serde(default)]
     pub about_tests: bool,
+    /// The shipped `ERROR-CONTRACT` rule, evaluated by its dedicated bounded pass over
+    /// enclosing functions, base docs and relevant callers with separate lint/CI/contract channels.
+    #[serde(default)]
+    pub about_error_contract: bool,
     /// Optional deterministic matcher evaluated without model calls.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<RuleCheck>,

@@ -5,6 +5,7 @@
 //! back through the snapshot reader, which checks the original hash.
 
 mod build;
+mod error_contracts;
 mod limited;
 mod neighbours;
 mod observations;

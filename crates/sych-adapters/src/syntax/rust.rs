@@ -9,10 +9,13 @@ use quote::ToTokens;
 use sych_core::SyntaxKind;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
-use syn::{Attribute, Block, Expr, ImplItemFn, Item, ItemFn, Meta, Pat, Stmt, Visibility};
+use syn::{Attribute, Block, Expr, ImplItemFn, Item, ItemFn, Local, Meta, Pat, Stmt, Visibility};
+
+mod fallbacks;
 
 use super::logging::{LOG_MACROS, debug_values, param, std_debug};
 use super::{Raw, cfg};
+use fallbacks::{classify_if, classify_local, classify_match, classify_method, returns_result};
 
 const GUARD_METHODS: &[&str] = &["lock", "read", "write", "borrow_mut", "borrow", "try_lock"];
 const KNOWN_MACROS: &[&str] = &[
@@ -144,6 +147,13 @@ fn is_spawn(expr: &Expr) -> bool {
     }
 }
 
+#[derive(Clone)]
+struct Frame {
+    name: String,
+    is_async: bool,
+    returns_result: bool,
+}
+
 #[derive(Default)]
 struct Visitor {
     out: Vec<Raw>,
@@ -151,8 +161,12 @@ struct Visitor {
     features: Vec<String>,
     /// Parameter names and type names of the enclosing functions, innermost last.
     params: Vec<Vec<(String, String)>>,
-    /// Enclosing functions: name and whether they are `async`.
-    frames: Vec<(String, bool)>,
+    /// Enclosing functions: name, asyncness and Result-like return type.
+    frames: Vec<Frame>,
+    /// Depth inside `impl Drop for ...`, where methods cannot return `Result`.
+    drop_depth: usize,
+    /// `(line, col)` of statement-level `expr.ok();` already reported as `DiscardedResult`.
+    statement_ok: Vec<(usize, usize)>,
 }
 
 impl Visitor {
@@ -171,7 +185,7 @@ impl Visitor {
             kind,
             start: u32::try_from(span.start().line).unwrap_or(u32::MAX),
             end: u32::try_from(span.end().line).unwrap_or(u32::MAX),
-            symbol: self.frames.last().map(|(name, _)| name.clone()),
+            symbol: self.frames.last().map(|f| f.name.clone()),
             detail,
             subject,
             guard: None,
@@ -188,7 +202,15 @@ impl Visitor {
     }
 
     fn in_async(&self) -> bool {
-        self.frames.last().is_some_and(|(_, is_async)| *is_async)
+        self.frames.last().is_some_and(|f| f.is_async)
+    }
+
+    fn in_result_fn(&self) -> bool {
+        self.frames.last().is_some_and(|f| f.returns_result)
+    }
+
+    fn in_drop(&self) -> bool {
+        self.drop_depth > 0
     }
 
     /// Facts of `attrs` on the item or statement spanning `item`.
@@ -231,7 +253,11 @@ impl Visitor {
         self.attributes(attrs, item);
         let name = sig.ident.to_string();
         let is_async = sig.asyncness.is_some();
-        self.frames.push((name, is_async));
+        self.frames.push(Frame {
+            name,
+            is_async,
+            returns_result: returns_result(sig),
+        });
         self.params
             .push(sig.inputs.iter().filter_map(param).collect());
         if is_async {
@@ -336,15 +362,20 @@ impl<'ast> Visit<'ast> for Visitor {
             }
             Item::Impl(i) => {
                 self.attributes(&i.attrs, i.span());
-                if i.modifiers.polarity.is_none()
-                    && let Some((path, _)) = &i.trait_
-                    && last_segment(path) == "Drop"
-                {
+                let is_drop = i.modifiers.polarity.is_none()
+                    && i.trait_
+                        .as_ref()
+                        .is_some_and(|(path, _)| last_segment(path) == "Drop");
+                if is_drop {
                     self.push(
                         SyntaxKind::DropImpl,
                         i.span(),
                         format!("impl Drop for {}", text(&i.self_ty)),
                     );
+                    self.drop_depth += 1;
+                    visit::visit_item(self, it);
+                    self.drop_depth -= 1;
+                    return;
                 }
             }
             Item::Use(u) => {
@@ -395,6 +426,8 @@ impl<'ast> Visit<'ast> for Visitor {
                     self.push(SyntaxKind::DetachedSpawn, expr.span(), text(expr));
                 }
                 Stmt::Expr(Expr::MethodCall(m), Some(_)) if m.method == "ok" => {
+                    let at = m.method.span().start();
+                    self.statement_ok.push((at.line, at.column));
                     self.push(SyntaxKind::DiscardedResult, m.span(), text(m));
                 }
                 _ => {}
@@ -403,12 +436,64 @@ impl<'ast> Visit<'ast> for Visitor {
         visit::visit_block(self, it);
     }
 
+    fn visit_local(&mut self, it: &'ast Local) {
+        if !self.in_drop()
+            && let Some((span, detail, subject)) = classify_local(it)
+        {
+            self.push_subject(
+                SyntaxKind::ErrorFallback,
+                span,
+                detail,
+                Some(subject.into()),
+            );
+        }
+
+        visit::visit_local(self, it);
+    }
+
+    fn visit_expr_match(&mut self, it: &'ast syn::ExprMatch) {
+        if !self.in_drop() {
+            for (span, detail, subject) in classify_match(it) {
+                self.push_subject(
+                    SyntaxKind::ErrorFallback,
+                    span,
+                    detail,
+                    Some(subject.into()),
+                );
+            }
+        }
+
+        visit::visit_expr_match(self, it);
+    }
+
+    fn visit_expr_if(&mut self, it: &'ast syn::ExprIf) {
+        if !self.in_drop()
+            && let Some((span, detail, subject)) = classify_if(it)
+        {
+            self.push_subject(
+                SyntaxKind::ErrorFallback,
+                span,
+                detail,
+                Some(subject.into()),
+            );
+        }
+
+        visit::visit_expr_if(self, it);
+    }
+
     fn visit_expr_method_call(&mut self, it: &'ast syn::ExprMethodCall) {
-        if it.method == "unwrap" || it.method == "expect" {
-            self.push(
-                SyntaxKind::Unwrap,
-                it.method.span(),
-                format!(".{}()", it.method),
+        let method = it.method.to_string();
+        if method == "unwrap" || method == "expect" {
+            self.push(SyntaxKind::Unwrap, it.method.span(), format!(".{method}()"));
+        } else if !self.in_drop()
+            && let Some((span, detail, subject)) =
+                classify_method(it, &method, self.in_result_fn(), &self.statement_ok)
+        {
+            self.push_subject(
+                SyntaxKind::ErrorFallback,
+                span,
+                detail,
+                Some(subject.into()),
             );
         }
 
@@ -433,12 +518,14 @@ impl<'ast> Visit<'ast> for Visitor {
 
     fn visit_expr_closure(&mut self, it: &'ast syn::ExprClosure) {
         // A closure is not async unless it says so; guards and blocking checks follow it.
-        self.frames.push((
-            self.frames
+        self.frames.push(Frame {
+            name: self
+                .frames
                 .last()
-                .map_or_else(String::new, |(n, _)| n.clone()),
-            it.asyncness.is_some(),
-        ));
+                .map_or_else(String::new, |f| f.name.clone()),
+            is_async: it.asyncness.is_some(),
+            returns_result: self.frames.last().is_some_and(|f| f.returns_result),
+        });
         visit::visit_expr_closure(self, it);
         self.frames.pop();
     }

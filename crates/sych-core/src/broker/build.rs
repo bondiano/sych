@@ -12,6 +12,7 @@ use crate::architecture::ArchitectureFacts;
 use crate::config::ContextSettings;
 use crate::db_schema::DbSchemaFacts;
 use crate::effects::EffectLedger;
+use crate::error_contract::ErrorContractFacts;
 use crate::{
     BackendStatus, CiFacts, CodeRef, Completeness, DiffManifest, EvidenceId, FileChange, LintFacts,
     PolicySnapshotId, RepoPath, ReviewPlan, ReviewUnit, RunId, SemanticFacts, SnapshotReader,
@@ -97,6 +98,8 @@ pub struct BrokerInput<'a> {
     pub architecture: &'a [ArchitectureFacts],
     /// Database and application schema findings anchored to changed files.
     pub db_schema: &'a [DbSchemaFacts],
+    /// Bounded error-handling contract facts (enclosing functions, base/head docs, callers).
+    pub error_contracts: Option<&'a ErrorContractFacts>,
     pub limits: Limits,
 }
 
@@ -245,6 +248,15 @@ fn observe(
         observations::lint(input.lint, unit_path, input.manifest, candidates, gaps);
         observations::architecture(input.architecture, unit_path, input.manifest, candidates);
         observations::db_schema(input.db_schema, unit_path, input.manifest, candidates);
+        if let Some(ec) = input.error_contracts {
+            super::error_contracts::error_contracts(
+                ec,
+                unit_path,
+                input.manifest,
+                candidates,
+                gaps,
+            );
+        }
     }
 }
 

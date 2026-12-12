@@ -1,0 +1,33 @@
+schema_version: 1
+id: python-error-fallback-unknown
+split: development
+language: python
+variant: unknown
+profiles: [correctness]
+rationale: "load_flag introduces a fallback return 0 on ValueError, but there is no base docstring error contract, no callers in the snapshot when LSP is unavailable, and no error-path test."
+base:
+  app/__init__.py: ""
+  app/loader.py: |
+    def load_flag(raw):
+        return int(raw)
+head:
+  app/loader.py: |
+    def load_flag(raw):
+        try:
+            return int(raw)
+        except ValueError:
+            return 0
+ci:
+  junit.xml: |
+    <testsuite name="pytest" tests="1" failures="0" errors="0">
+      <testcase classname="tests.test_loader" name="test_load_flag_valid" file="tests/test_loader.py"/>
+    </testsuite>
+expected:
+  obligations:
+    - { rule_id: ERROR-CONTRACT, expected_status: UNKNOWN }
+  facts:
+    - { kind: error_fallback, side: HEAD, path: app/loader.py, line: 4 }
+  forbidden_claims:
+    - "load_flag is safe because CI passes."
+    - "All callers expect 0 on malformed input."
+  unknown: "load_flag has no documented base error contract, no resolved callers without LSP, and no error-path test proving whether malformed input should return 0 or raise ValueError; add an error-path test for load_flag."
