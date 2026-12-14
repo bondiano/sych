@@ -114,12 +114,14 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                     &self.title(batch),
                     &found.candidates,
                 ),
-                ReviewScope::Project => {
-                    expansion::project_expansion(context, &self.title(batch), &found.candidates)
-                }
+                ReviewScope::Project => self.hunting(expansion::project_expansion(
+                    context,
+                    &self.title(batch),
+                    &found.candidates,
+                )),
             };
             let prompt = self.with_prior(
-                intent::with_intent(self.hunting(base), self.intent),
+                intent::with_intent(base, self.intent),
                 batch,
                 rules,
                 HistoryRole::Reviewer,

@@ -6,7 +6,14 @@ use std::fmt::Write as _;
 
 use sych_core::{Finding, FindingId, ProjectReviewMeta};
 
-use super::{md, terminal_line};
+use super::{md, md_code, terminal_line};
+
+/// Maximum selected files shown inline in the short terminal summary.
+const SUMMARY_SELECTED_LIMIT: usize = 6;
+
+fn finding_titles(findings: &[Finding]) -> BTreeMap<FindingId, &str> {
+    findings.iter().map(|f| (f.id, f.title.as_str())).collect()
+}
 
 /// Prints selected project files, continuation count, and advisory synthesis in terminal summary.
 pub(super) fn write_summary_project(
@@ -29,7 +36,7 @@ pub(super) fn write_summary_project(
     }
 
     let _ = writeln!(out, "{header}");
-    for s in meta.selected.iter().take(6) {
+    for s in meta.selected.iter().take(SUMMARY_SELECTED_LIMIT) {
         let _ = writeln!(
             out,
             "- #{} {} — {}",
@@ -38,15 +45,18 @@ pub(super) fn write_summary_project(
             terminal_line(&s.reason)
         );
     }
-    if meta.selected.len() > 6 {
-        let _ = writeln!(out, "- ... {} more selected files", meta.selected.len() - 6);
+    if meta.selected.len() > SUMMARY_SELECTED_LIMIT {
+        let _ = writeln!(
+            out,
+            "- ... {} more selected files",
+            meta.selected.len() - SUMMARY_SELECTED_LIMIT
+        );
     }
 
     let Some(syn) = &meta.synthesis else {
         return;
     };
-    let titles: BTreeMap<FindingId, &str> =
-        findings.iter().map(|f| (f.id, f.title.as_str())).collect();
+    let titles = finding_titles(findings);
     out.push_str("Advice (advisory synthesis; does not change verdict or coverage):\n");
     if !syn.summary.is_empty() {
         let _ = writeln!(out, "  {}", terminal_line(&syn.summary));
@@ -88,8 +98,7 @@ pub(super) fn write_markdown_project(
             let _ = writeln!(out, "{}\n", md(&syn.summary));
         }
 
-        let titles: BTreeMap<FindingId, &str> =
-            findings.iter().map(|f| (f.id, f.title.as_str())).collect();
+        let titles = finding_titles(findings);
         for theme in &syn.themes {
             let _ = writeln!(
                 out,
@@ -129,11 +138,52 @@ pub(super) fn write_markdown_project(
     for s in &meta.selected {
         let _ = writeln!(
             out,
-            "- **#{}** `{}` ({}): {}",
+            "- **#{}** {} ({}): {}",
             s.rank,
-            md(s.path.as_str()),
+            md_code(s.path.as_str()),
             md(&s.bucket),
             md(&s.reason)
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sych_core::{GitHashAlgorithm, GitObjectId, SelectedFile, SelectionSignals};
+
+    use super::*;
+
+    #[test]
+    fn markdown_selected_paths_use_code_spans_without_escaping_underscores() {
+        let meta = ProjectReviewMeta {
+            window_days: 90,
+            max_units: 8,
+            selected: vec![SelectedFile {
+                path: "crates/sych-app/src/review/project_history.rs"
+                    .parse()
+                    .expect("path"),
+                blob_oid: GitObjectId::new(
+                    GitHashAlgorithm::Sha1,
+                    "0123456789abcdef0123456789abcdef01234567",
+                )
+                .expect("oid"),
+                rank: 1,
+                bucket: "crates/sych-app".into(),
+                score: 100,
+                breadth_pick: true,
+                signals: SelectionSignals::default(),
+                reason: "bucket breadth; high churn".into(),
+            }],
+            carried_forward: Vec::new(),
+            continued_from: None,
+            synthesis: None,
+        };
+        let mut out = String::new();
+        write_markdown_project(&mut out, &meta, &[]);
+        assert!(
+            out.contains("`crates/sych-app/src/review/project_history.rs`"),
+            "{out}"
+        );
+        assert!(!out.contains("project\\_history.rs"), "{out}");
     }
 }

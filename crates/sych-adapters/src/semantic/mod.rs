@@ -107,7 +107,6 @@ fn targets(
 /// Facts for every side and language with changed source; failures are reported inside.
 /// `cache` holds facts across runs of the same snapshot.
 /// `Err(Unavailable)` when dependency install fails under the `fail` policy.
-#[tracing::instrument(level = "info", name = "semantic", skip_all, fields(snapshot = %snapshot.snapshot.id.0))]
 pub fn collect(
     snapshot: &LocalSnapshot,
     options: &Options<'_>,

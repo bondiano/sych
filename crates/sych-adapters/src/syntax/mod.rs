@@ -71,7 +71,8 @@ pub fn collect(snapshot: &LocalSnapshot, effects: &[Effect]) -> Vec<SyntaxFacts>
     collect_filtered(snapshot, effects, None)
 }
 
-/// Like [`collect`], restricting parsing to `only_paths` (used by `--project` after selection).
+/// Like [`collect`], restricting parsing to paths present in `only_paths` on each side (used by
+/// `--project` after selection, where only `SourceSide::Head` has files).
 pub fn collect_for_paths(
     snapshot: &LocalSnapshot,
     effects: &[Effect],
@@ -367,4 +368,67 @@ fn definitions(snapshot: &LocalSnapshot, side: SourceSide, hook: &str) -> Vec<Co
         }
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::fs;
+    use std::path::Path;
+    use std::process::Command;
+
+    use sych_core::{RepoPath, SnapshotHeadKind};
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::git::SnapshotRequest;
+
+    fn git(repo: &Path, args: &[&str]) {
+        let out = Command::new("git")
+            .current_dir(repo)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .expect("git");
+        assert!(out.status.success(), "git {args:?}");
+    }
+
+    #[test]
+    fn collect_for_paths_parses_only_requested_files() {
+        let dir = TempDir::new().expect("tempdir");
+        let repo = dir.path();
+        git(repo, &["init", "-q", "-b", "main"]);
+        fs::create_dir_all(repo.join("src")).expect("src");
+        fs::write(repo.join("src/keep.rs"), "pub fn a() { let _ = 1; }\n").expect("keep");
+        fs::write(repo.join("src/skip.rs"), "pub fn b() { let _ = 2; }\n").expect("skip");
+        git(repo, &["add", "."]);
+        git(repo, &["commit", "-qm", "init"]);
+
+        let snap = LocalSnapshot::capture_project(
+            &SnapshotRequest {
+                repo,
+                base: "HEAD",
+                head: "HEAD",
+                diff_base: None,
+                max_blob_bytes: 1 << 20,
+            },
+            SnapshotHeadKind::Committed,
+            &[],
+        )
+        .expect("project snap");
+        let only: BTreeSet<RepoPath> = ["src/keep.rs".parse().expect("path")].into_iter().collect();
+        let docs = collect_for_paths(&snap, &[], &only);
+        assert_eq!(docs.len(), 1);
+        let parsed_files: Vec<&str> = docs[0].files.keys().map(String::as_str).collect();
+        assert_eq!(parsed_files, ["src/keep.rs"]);
+    }
 }

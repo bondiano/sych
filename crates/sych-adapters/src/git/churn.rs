@@ -10,7 +10,7 @@ use super::LocalSnapshot;
 
 /// Maximum commits walked for churn scoring; keeps large repositories bounded.
 const MAX_CHURN_COMMITS: u32 = 1_000;
-/// Wall-clock bound for the churn `git log` invocation.
+/// Wall-clock bound for each churn `git` invocation (`git show` and `git log`).
 const CHURN_TIMEOUT: Duration = Duration::from_secs(10);
 const SECONDS_PER_DAY: i64 = 86_400;
 
@@ -45,7 +45,9 @@ impl LocalSnapshot {
         let Some(head_ts) = self.commit_timestamp(&rev) else {
             return BTreeMap::new();
         };
-        let since_ts = head_ts.saturating_sub(i64::from(window_days) * SECONDS_PER_DAY);
+        let since_ts = head_ts
+            .saturating_sub(i64::from(window_days).saturating_mul(SECONDS_PER_DAY))
+            .max(0);
         let max_count = format!("--max-count={MAX_CHURN_COMMITS}");
         let since = format!("--since=@{since_ts}");
         let until = format!("--until=@{head_ts}");

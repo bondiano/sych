@@ -558,7 +558,7 @@ pub(crate) fn uncommitted_label(kind: SnapshotHeadKind) -> Option<&'static str> 
 }
 
 /// Inline Markdown code span: one line, no control/bidi characters, fenced past any backtick run.
-fn md_code(text: &str) -> String {
+pub(super) fn md_code(text: &str) -> String {
     let cleaned = terminal_line(text);
     let longest = cleaned.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     let ticks = "`".repeat(longest + 1);
