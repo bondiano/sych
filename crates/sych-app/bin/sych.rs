@@ -7,9 +7,9 @@ use sych_app::args::{
     SchemaCommands,
 };
 use sych_app::commands::{
-    ask, auth_chatgpt, cache_prune, config_init, config_learn, config_validate, db_import,
-    db_migrate, doctor, eval_measure, eval_run, eval_validate, explain, handoff, reconcile, review,
-    run_action, schema, semantic, serve, setup, show, tour,
+    ask, auth_chatgpt, cache_prune, config_bootstrap, config_init, config_learn, config_validate,
+    db_import, db_migrate, doctor, eval_measure, eval_run, eval_validate, explain, handoff,
+    reconcile, review, run_action, schema, semantic, serve, setup, show, tour,
 };
 use sych_app::quality::{auto_judge, compare, judge};
 use sych_app::run_command;
@@ -49,6 +49,9 @@ fn main() -> ExitCode {
         }
         Commands::Config(ConfigCommands::Learn(args)) => {
             run_command("config learn", || config_learn::run(&args))
+        }
+        Commands::Config(ConfigCommands::Bootstrap(args)) => {
+            run_command("config bootstrap", || config_bootstrap::run(&args))
         }
         Commands::Eval(EvalCommands::Run(args)) => run_command("eval run", || eval_run::run(&args)),
         Commands::Eval(EvalCommands::Validate(args)) => {

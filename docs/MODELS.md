@@ -45,7 +45,7 @@ For each attempt, before sending:
    `subscription_quota` is 0 per request (overage is disabled), but the provider must have a `fixed_fee`, otherwise
    `FIXED_FEE_UNKNOWN`.
 4. A single SQLite transaction checks and records the reservation: attempts/input/output tokens and run money
-   (per purpose `ANALYSIS | TOUR | FOLLOWUP | CONFIG_LEARN`), money for the day, the week from Monday 00:00 UTC
+   (per purpose `ANALYSIS | TOUR | FOLLOWUP | CONFIG_LEARN | CONFIG_BOOTSTRAP`), money for the day, the week from Monday 00:00 UTC
    (`budgets.tenant_weekly`, no cap unless set; it spans a month boundary) and the UTC calendar month. A
    configuration needs day ≤ week ≤ month where they are set. An attempt of a playground run (a maintainer's
    try that publishes nothing) also counts against `budgets.playground_daily`, the day's spend of every

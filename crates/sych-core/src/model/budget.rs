@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::{AttemptKind, Message, ObservedUsage, Purpose, Route};
-use crate::config::{Budget, Budgets, CONFIG_LEARN_DEFAULT, ConfigError, FixedFee, parse_yaml};
+use crate::config::{
+    Budget, Budgets, CONFIG_BOOTSTRAP_DEFAULT, CONFIG_LEARN_DEFAULT, ConfigError, FixedFee,
+    parse_yaml,
+};
 use crate::{AttemptId, MicroUsd, RunId, SchemaVersion, Timestamp};
 
 /// Output tokens one request may produce.
@@ -118,6 +121,10 @@ impl Limits {
             Purpose::Followup => budgets.followup_session,
             Purpose::ConfigLearn if budgets.config_learn.is_unset() => CONFIG_LEARN_DEFAULT,
             Purpose::ConfigLearn => budgets.config_learn,
+            Purpose::ConfigBootstrap if budgets.config_bootstrap.is_unset() => {
+                CONFIG_BOOTSTRAP_DEFAULT
+            }
+            Purpose::ConfigBootstrap => budgets.config_bootstrap,
         };
         Self {
             run,

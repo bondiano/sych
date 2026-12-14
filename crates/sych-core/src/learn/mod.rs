@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 
 pub use prompt::{Candidate, LEARN, LearnAnswer, LearnedEffect, LearnedRule, prompt};
 pub use propose::{Appended, Proposal, propose};
+pub(crate) use propose::{append, yaml};
 
 use crate::FindingCategory;
 use crate::publication::{count_shared, informative_tokens};

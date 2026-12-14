@@ -12,6 +12,7 @@
 
 mod astgrep;
 pub(crate) mod easement;
+pub mod inventory;
 mod isolate;
 mod kubeconform;
 mod linters;
