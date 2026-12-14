@@ -74,14 +74,6 @@ pub struct DocRule {
     pub severity_on_violation: Option<RuleSeverity>,
 }
 
-fn numbered(doc: &Doc) -> String {
-    let mut out = String::with_capacity(doc.text.len() + doc.text.len() / 8);
-    for (i, line) in doc.text.lines().enumerate() {
-        let _ = writeln!(out, "{}| {line}", i + 1);
-    }
-    out
-}
-
 fn facts(detected: &Detected) -> String {
     let languages: Vec<String> = (detected.languages.iter())
         .map(|(lang, n)| format!("{lang} ({n})"))
@@ -90,14 +82,24 @@ fn facts(detected: &Detected) -> String {
         .take(MAX_DIRECTORIES)
         .map(|d| clean_field(d))
         .collect();
+    let dirs_text = if dirs.is_empty() {
+        "none".to_owned()
+    } else if detected.directories.len() > MAX_DIRECTORIES {
+        format!(
+            "{} (+{} more)",
+            dirs.join(", "),
+            detected.directories.len() - MAX_DIRECTORIES
+        )
+    } else {
+        dirs.join(", ")
+    };
     format!(
-        "Languages an effect can name (files): {}\nTop-level directories: {}\n",
+        "Languages an effect can name (files): {}\nTop-level directories: {dirs_text}\n",
         if languages.is_empty() {
             "none".to_owned()
         } else {
             languages.join(", ")
         },
-        dirs.join(", ")
     )
 }
 
@@ -131,7 +133,7 @@ pub fn prompt(docs: &[Doc], inventory: &[LintRule], detected: &Detected) -> Prom
     data.extend(docs.iter().map(|d| DataBlock {
         label: format!(
             "{}: lines 1-{}{}",
-            d.path,
+            clean_field(&d.path),
             d.lines(),
             if d.truncated {
                 ", later lines left out"
@@ -139,7 +141,7 @@ pub fn prompt(docs: &[Doc], inventory: &[LintRule], detected: &Detected) -> Prom
                 ""
             }
         ),
-        content: numbered(d),
+        content: d.numbered(),
     }));
 
     let mut task = String::from(

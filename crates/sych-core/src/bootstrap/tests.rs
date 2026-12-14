@@ -312,4 +312,22 @@ fn the_prompt_numbers_document_lines_as_data_and_lists_built_ins() {
     assert!(p.task.contains("- SEC-SECRET: "));
     assert!(p.task.contains("- MIG-COMPAT: "));
     assert_eq!(p.data[1].content, "(no linter rules found)\n");
+
+    let flat = prompt(
+        &[doc("AGENTS\n.md", "rule\n")],
+        &[],
+        &detect(&["README.md"]),
+    );
+    assert!(
+        flat.data[0]
+            .content
+            .contains("Top-level directories: none\n"),
+        "{}",
+        flat.data[0].content
+    );
+    assert!(
+        flat.data.iter().any(|b| b.label == "AGENTS .md: lines 1-1"),
+        "{:?}",
+        flat.data
+    );
 }

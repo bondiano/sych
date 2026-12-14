@@ -140,6 +140,21 @@ fn the_static_pass_of_a_polyglot_repository_is_valid_policy() {
         ],
     );
     assert!(forced.status.success(), "{}", text(&forced.stderr));
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+
+        fs::remove_file(d.join("repo/.sych/config.yaml")).expect("rm");
+        symlink(d.join("repo/Cargo.toml"), d.join("repo/.sych/config.yaml")).expect("symlink");
+        let linked = sych(d, &["config", "bootstrap", "--models", "fake", "--write"]);
+        assert_eq!(linked.status.code(), Some(2), "{}", text(&linked.stderr));
+        assert!(
+            text(&linked.stderr).contains("is a symlink; not followed"),
+            "{}",
+            text(&linked.stderr)
+        );
+    }
 }
 
 /// A config whose model route is the fake model at `endpoint`.

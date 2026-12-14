@@ -156,7 +156,10 @@ fn golangci(doc: &Value) -> Vec<(String, String)> {
         .filter_map(Value::as_str)
         .map(|name| (name.to_owned(), "enabled".to_owned()))
         .collect();
-    if let Some(default) = linters.and_then(|l| l.get("default")?.as_str()) {
+    if let Some(default) = linters
+        .and_then(|l| l.get("default")?.as_str())
+        .filter(|d| *d != "none")
+    {
         out.push(("linters.default".to_owned(), default.to_owned()));
     }
 
@@ -277,6 +280,11 @@ mod tests {
                 ("gosec", "enabled"),
                 ("linters.default", "standard"),
             ])
+        );
+        let golangci_none = "version: \"2\"\nlinters:\n  default: none\n  enable: [errcheck]\n";
+        assert_eq!(
+            found(".golangci.yml", golangci_none),
+            pairs(&[("errcheck", "enabled")])
         );
         assert_eq!(found(".golangci.yml", ": not yaml: ["), []);
     }

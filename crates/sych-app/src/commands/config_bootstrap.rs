@@ -70,9 +70,10 @@ fn read_head(repo: &Path) -> anyhow::Result<Head> {
         path: path.to_owned(),
         reason: reason.to_owned(),
     };
+    let max_doc_label = format!("larger than {} KiB", MAX_POLICY_FILE_BYTES / 1024);
     for (_, f) in ranked {
         if f.size > MAX_POLICY_FILE_BYTES {
-            left_out.push(left(&f.path, "larger than 1 MiB"));
+            left_out.push(left(&f.path, &max_doc_label));
             continue;
         }
 
@@ -264,9 +265,27 @@ pub fn run(args: &ConfigBootstrapArguments) -> anyhow::Result<ExitCode> {
         policy.effects_file.as_str(),
         policy.deployment_file.as_str(),
     ];
-    let existing: Vec<&str> = (targets.into_iter())
-        .filter(|t| fs::symlink_metadata(args.repo.join(t)).is_ok())
-        .collect();
+    let dir = args.repo.join(POLICY_DIR);
+    if args.write && fs::symlink_metadata(&dir).is_ok_and(|m| !m.is_dir()) {
+        return Err(Failure::invalid(format!("{} is not a directory", dir.display())).into());
+    }
+
+    let mut existing = Vec::new();
+    for target in targets {
+        if let Ok(meta) = fs::symlink_metadata(args.repo.join(target)) {
+            if args.write && meta.file_type().is_symlink() {
+                return Err(
+                    Failure::invalid(format!("{target} is a symlink; not followed")).into(),
+                );
+            }
+
+            if args.write && meta.is_dir() {
+                return Err(Failure::invalid(format!("{target} is a directory")).into());
+            }
+
+            existing.push(target);
+        }
+    }
     if args.write && !args.force && !existing.is_empty() {
         return Err(Failure::invalid(format!(
             "{} already exist; --force replaces them",

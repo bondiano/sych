@@ -11,6 +11,7 @@ mod propose;
 mod render;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::path::Path;
 
 pub use builtin::{Toggle, toggle};
@@ -75,6 +76,15 @@ impl Doc {
     /// Lines sent, numbered from 1.
     pub fn lines(&self) -> u32 {
         u32::try_from(self.text.lines().count()).unwrap_or(u32::MAX)
+    }
+
+    /// Document lines prefixed with 1-based line numbers for the prompt data block.
+    pub fn numbered(&self) -> String {
+        let mut out = String::with_capacity(self.text.len() + self.text.len() / 8);
+        for (i, line) in self.text.lines().enumerate() {
+            let _ = writeln!(out, "{}| {line}", i + 1);
+        }
+        out
     }
 }
 
