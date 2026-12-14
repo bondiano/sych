@@ -3335,6 +3335,108 @@
         "const": 2,
         "type": "integer"
       },
+      "HistoryCounts": {
+        "description": "Counts of findings in each history bucket.",
+        "properties": {
+          "fixed": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "new": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "not_comparable": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "remaining": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "remaining",
+          "fixed",
+          "not_comparable"
+        ],
+        "type": "object"
+      },
+      "HistoryFinding": {
+        "description": "Summary of one finding in a project-history list (`new`, `remaining`, `fixed` or\n`not_comparable`).",
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/FindingCategory"
+          },
+          "finding_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "fingerprint": {
+            "$ref": "#/components/schemas/Sha256Digest"
+          },
+          "line": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "path": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepoPath"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "description": "Why the finding could not be compared across runs (`not_comparable` entries).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rule_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "fingerprint",
+          "category",
+          "severity",
+          "title"
+        ],
+        "type": "object"
+      },
+      "HistoryStatus": {
+        "description": "Trend status of a finding compared with a previous project review.",
+        "enum": [
+          "NEW",
+          "REMAINING",
+          "FIXED",
+          "NOT_COMPARABLE"
+        ],
+        "type": "string"
+      },
       "Honesty": {
         "description": "`GET /v1/analytics/honesty`: runs created since `since` that finished a review.",
         "properties": {
@@ -4175,6 +4277,94 @@
         ],
         "type": "object"
       },
+      "ProjectHistory": {
+        "description": "Comparison of a project review against an earlier project review in the store.",
+        "properties": {
+          "compared_at": {
+            "description": "Creation timestamp of the compared run's result.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "compared_head": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GitObjectId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Head commit of the compared run when its snapshot was still retained."
+          },
+          "compared_paths": {
+            "description": "`--path` globs of the compared run when known (`Some([])` = whole head; `None` = pruned\nsnapshot of an older run without recorded paths).",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "compared_run_id": {
+            "description": "Earlier project review compared against; `None` on the first project review.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "counts": {
+            "$ref": "#/components/schemas/HistoryCounts"
+          },
+          "fixed": {
+            "default": [],
+            "description": "Baseline findings gone from this run where both runs covered them.",
+            "items": {
+              "$ref": "#/components/schemas/HistoryFinding"
+            },
+            "type": "array"
+          },
+          "new": {
+            "default": [],
+            "description": "Current findings absent from the compared run where both runs covered them.",
+            "items": {
+              "$ref": "#/components/schemas/HistoryFinding"
+            },
+            "type": "array"
+          },
+          "not_comparable": {
+            "default": [],
+            "description": "Findings from either run outside the paths or coverage of the other run.",
+            "items": {
+              "$ref": "#/components/schemas/HistoryFinding"
+            },
+            "type": "array"
+          },
+          "paths": {
+            "description": "`--path` globs of this project review; empty for the whole head.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "remaining": {
+            "default": [],
+            "description": "Current findings also present in the compared run.",
+            "items": {
+              "$ref": "#/components/schemas/HistoryFinding"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "counts"
+        ],
+        "type": "object"
+      },
       "ProjectScope": {
         "description": "A project review: the whole head, or the files `paths` globs match, against the empty tree\nas an explicit diff base; `target_tip` is the committed head whose policy is read.",
         "properties": {
@@ -4664,6 +4854,17 @@
               "null"
             ]
           },
+          "history_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HistoryStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Trend status relative to the compared project review (`NEW`, `REMAINING`, `NOT_COMPARABLE`)."
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -5052,6 +5253,17 @@
               }
             ]
           },
+          "project_history": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectHistory"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Project review trend compared with an earlier project review in the store."
+          },
           "schema_version": {
             "$ref": "#/components/schemas/SchemaVersion"
           }
@@ -5362,6 +5574,17 @@
           },
           "policy_snapshot_id": {
             "$ref": "#/components/schemas/PolicySnapshotId"
+          },
+          "project_history": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectHistory"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Project review trend compared with an earlier project review in the store."
           },
           "provenance": {
             "$ref": "#/components/schemas/Provenance"

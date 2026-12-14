@@ -327,6 +327,7 @@ mod tests {
             language: ReviewLanguage::Ru,
             target: None,
             routing: None,
+            project_history: None,
         }
     }
 

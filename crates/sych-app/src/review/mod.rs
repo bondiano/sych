@@ -37,6 +37,7 @@ mod checkpoints;
 mod db_schema;
 mod estimate;
 mod outcome;
+mod project_history;
 mod request;
 mod routing;
 mod schema;
@@ -733,6 +734,7 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         routing: routed.routing,
         routing_gaps: &routed.gaps,
         parent: args.parent,
+        compare: args.compare,
         language: effective.repository.config.review.language,
         fixture_paths: &effective.repository.config.review.fixture_paths,
         security: security_on,
@@ -745,6 +747,7 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
     };
     let saved =
         storage::block_on(session.save(&store, target))?.map_err(|stopped| match stopped {
+            Stopped::Invalid(err) => Failure::invalid(err),
             Stopped::Failed(err) => Failure::no_result(format!("{err}; no result was saved")),
             Stopped::Cancelled => Failure::Cancelled("cancelled; no result was saved".into()),
         })?;

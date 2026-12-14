@@ -322,4 +322,81 @@ describe('ReportApp', () => {
     expect(ruLead).toContain('запрошен: deep_verification')
     expect(ruLead).toContain('Пропущенные проверки')
   })
+
+  it('shows first-run notice and compared project history counts, lists and badges', () => {
+    const first = sampleView('en')
+    first.project_history = {
+      counts: { new: 0, remaining: 0, fixed: 0, not_comparable: 0 },
+      new: [],
+      remaining: [],
+      fixed: [],
+      not_comparable: [],
+    }
+    const firstHistory = mount(ReportApp, { props: { view: first } })
+      .get('[data-section="history"]')
+      .text()
+    expect(firstHistory).toContain('First project review')
+
+    const compared = sampleView('en')
+    compared.findings[0]!.history_status = 'NEW'
+    compared.findings[1]!.history_status = 'REMAINING'
+    compared.project_history = {
+      compared_run_id: '0192f000-0000-7000-8000-000000000009',
+      compared_head: 'sha1:' + 'a'.repeat(40),
+      counts: { new: 1, remaining: 1, fixed: 1, not_comparable: 1 },
+      new: [
+        {
+          finding_id: compared.findings[0]!.id,
+          fingerprint: 'sha256:' + '4'.repeat(64),
+          category: 'DEFECT',
+          severity: 'HIGH',
+          title: 'Unchecked order total',
+          path: 'src/orders.rs',
+          line: 2,
+        },
+      ],
+      remaining: [
+        {
+          finding_id: compared.findings[1]!.id,
+          fingerprint: 'sha256:' + '5'.repeat(64),
+          category: 'NIT',
+          severity: 'LOW',
+          title: 'Short parameter name',
+          path: 'src/orders.rs',
+          line: 1,
+        },
+      ],
+      fixed: [
+        {
+          finding_id: '0192f000-0000-7000-8000-000000000099',
+          fingerprint: 'sha256:' + '6'.repeat(64),
+          category: 'DEFECT',
+          severity: 'HIGH',
+          title: 'Old secret removed',
+          path: 'src/secret.txt',
+          line: 1,
+        },
+      ],
+      not_comparable: [
+        {
+          finding_id: '0192f000-0000-7000-8000-000000000098',
+          fingerprint: 'sha256:' + '7'.repeat(64),
+          category: 'DEFECT',
+          severity: 'HIGH',
+          title: 'Excluded generated file',
+          path: 'src/gen.rs',
+          line: 1,
+          reason: 'src/gen.rs was excluded or unreviewed in current run (GENERATED)',
+        },
+      ],
+    }
+    const wrapper = mount(ReportApp, { props: { view: compared } })
+    const history = wrapper.get('[data-section="history"]').text()
+    expect(history).toContain('0192f000-0000-7000-8000-000000000009')
+    expect(history).toContain('Old secret removed')
+    expect(history).toContain('Excluded generated file')
+    expect(history).toContain('GENERATED')
+    expect(wrapper.get(`[id="finding-${compared.findings[0]!.id}"]`).text()).toContain('new')
+    expect(wrapper.get(`[id="finding-${compared.findings[1]!.id}"]`).text()).toContain('remaining')
+  })
 })

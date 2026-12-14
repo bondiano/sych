@@ -82,7 +82,10 @@ const severityClass = computed(() => {
             <span class="text-muted-foreground">{{ safeText(finding.rule_id) }}</span>
           </template>
         </p>
-        <StatusBadge v-if="finding.lifecycle !== 'OPEN'" :value="finding.lifecycle" />
+        <div class="flex items-center gap-2">
+          <StatusBadge v-if="finding.history_status" :value="finding.history_status" />
+          <StatusBadge v-if="finding.lifecycle !== 'OPEN'" :value="finding.lifecycle" />
+        </div>
       </div>
 
       <h4 class="finding-title text-balance"><ProseText :text="finding.title" /></h4>

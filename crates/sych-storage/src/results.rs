@@ -98,6 +98,54 @@ impl Storage {
         Ok(found.is_some())
     }
 
+    /// The `change_key` of `run` if it belongs to `partition`.
+    pub async fn run_change_key(
+        &self,
+        partition: &Partition,
+        run: RunId,
+    ) -> Result<Option<String>, StorageError> {
+        let key: Option<String> = sqlx::query_scalar(
+            "SELECT c.change_key FROM runs r JOIN changes c ON c.id = r.change_id
+             WHERE r.id = $1 AND r.tenant_id = $2 AND r.access_scope = $3",
+        )
+        .bind(run.to_string())
+        .bind(&partition.tenant_id)
+        .bind(&partition.access_scope)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(key)
+    }
+
+    /// Completed project review runs of `partition`, newest first, excluding `exclude` if set.
+    pub async fn completed_project_runs(
+        &self,
+        partition: &Partition,
+        exclude: Option<RunId>,
+        limit: i64,
+    ) -> Result<Vec<RunId>, StorageError> {
+        let exclude = exclude.map(|id| id.to_string()).unwrap_or_default();
+        let rows: Vec<String> = sqlx::query_scalar(
+            "SELECT r.id FROM runs r JOIN changes c ON c.id = r.change_id
+             WHERE c.tenant_id = $1 AND c.access_scope = $2 AND c.change_key LIKE 'project:%'
+                 AND r.mode = 'REVIEW' AND r.state = 'COMPLETED' AND r.id <> $3
+             ORDER BY COALESCE(r.finished_at, r.created_at) DESC, r.id DESC
+             LIMIT $4",
+        )
+        .bind(&partition.tenant_id)
+        .bind(&partition.access_scope)
+        .bind(exclude)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|id| {
+                id.parse()
+                    .map(RunId)
+                    .map_err(|_| StorageError::Corrupt(format!("run id {id}")))
+            })
+            .collect()
+    }
+
     /// Dismissed findings of `change_id`, each with its primary anchor span and latest dismissal
     /// rationale from `feedback`.
     pub async fn dismissed_findings(

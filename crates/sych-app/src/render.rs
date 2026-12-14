@@ -13,10 +13,11 @@ use sych_core::db_schema::DbSchemaFacts;
 use sych_core::effects::EffectLedger;
 use sych_core::error_contract::ErrorContractFacts;
 use sych_core::{
-    CiFacts, CodeRef, DiffManifest, Evidence, EvidenceManifest, ExternalInputManifest, LintFacts,
-    Obligation, ObligationStatus, PolicySnapshot, PolicySource, PullRequestStatus, ReportCodeLinks,
-    ReportFinding, ReportView, ReviewResult, ReviewTarget, SchemaVersion, SemanticFacts, Severity,
-    SnapshotHeadKind, SourceSnapshot, SyntaxFacts, UsageSummary, code_link, safe_http_url,
+    CiFacts, CodeRef, DiffManifest, Evidence, EvidenceManifest, ExternalInputManifest,
+    HistoryFinding, LintFacts, Obligation, ObligationStatus, PolicySnapshot, PolicySource,
+    ProjectHistory, PullRequestStatus, ReportCodeLinks, ReportFinding, ReportView, ReviewResult,
+    ReviewTarget, SchemaVersion, SemanticFacts, Severity, SnapshotHeadKind, SourceSnapshot,
+    SyntaxFacts, UsageSummary, code_link, safe_http_url,
 };
 
 use crate::report_view::markdown as report_markdown;
@@ -107,6 +108,35 @@ fn terminal_line(text: &str) -> String {
         .collect()
 }
 
+fn write_summary_routing(out: &mut String, routing: &sych_core::ReviewRouting) {
+    match routing.requested_mode {
+        Some(req) if req != routing.selected_mode => {
+            let _ = writeln!(
+                out,
+                "Mode: {} (requested {req}) — {}",
+                routing.selected_mode,
+                terminal_line(&routing.reason)
+            );
+        }
+        _ => {
+            let _ = writeln!(
+                out,
+                "Mode: {} — {}",
+                routing.selected_mode,
+                terminal_line(&routing.reason)
+            );
+        }
+    }
+    if !routing.skipped_checks.is_empty() {
+        let skipped: Vec<String> = routing
+            .skipped_checks
+            .iter()
+            .map(|s| format!("{} ({})", terminal_line(&s.check), terminal_line(&s.reason)))
+            .collect();
+        let _ = writeln!(out, "Skipped checks: {}", skipped.join("; "));
+    }
+}
+
 pub fn summary(result: &ReviewResult, head_kind: SnapshotHeadKind) -> String {
     let mut out = String::new();
     if let Some(target) = &result.target {
@@ -129,32 +159,7 @@ pub fn summary(result: &ReviewResult, head_kind: SnapshotHeadKind) -> String {
     }
 
     if let Some(routing) = &result.routing {
-        match routing.requested_mode {
-            Some(req) if req != routing.selected_mode => {
-                let _ = writeln!(
-                    out,
-                    "Mode: {} (requested {req}) — {}",
-                    routing.selected_mode,
-                    terminal_line(&routing.reason)
-                );
-            }
-            _ => {
-                let _ = writeln!(
-                    out,
-                    "Mode: {} — {}",
-                    routing.selected_mode,
-                    terminal_line(&routing.reason)
-                );
-            }
-        }
-        if !routing.skipped_checks.is_empty() {
-            let skipped: Vec<String> = routing
-                .skipped_checks
-                .iter()
-                .map(|s| format!("{} ({})", terminal_line(&s.check), terminal_line(&s.reason)))
-                .collect();
-            let _ = writeln!(out, "Skipped checks: {}", skipped.join("; "));
-        }
+        write_summary_routing(&mut out, routing);
     }
 
     let _ = write!(
@@ -186,6 +191,14 @@ pub fn summary(result: &ReviewResult, head_kind: SnapshotHeadKind) -> String {
     findings.sort_by_key(|f| Reverse(f.severity));
     for finding in findings.into_iter().take(5) {
         let _ = write!(out, "- [{}] ", tag(&finding.severity));
+        if let Some(status) = result
+            .project_history
+            .as_ref()
+            .and_then(|h| h.status_of(finding))
+        {
+            let _ = write!(out, "[{}] ", tag(&status));
+        }
+
         if let Some(anchor) = finding.anchors.first() {
             let _ = write!(
                 out,
@@ -197,6 +210,10 @@ pub fn summary(result: &ReviewResult, head_kind: SnapshotHeadKind) -> String {
 
         let _ = writeln!(out, "{}", terminal_line(&finding.title));
     }
+    if let Some(history) = &result.project_history {
+        write_summary_history(&mut out, history);
+    }
+
     let u = &result.usage_summary;
     if u.reused_calls > 0 {
         let _ = writeln!(
@@ -210,6 +227,56 @@ pub fn summary(result: &ReviewResult, head_kind: SnapshotHeadKind) -> String {
 
     let _ = writeln!(out, "Run: {}", result.run_id);
     out
+}
+
+fn write_summary_history_item(out: &mut String, entry: &HistoryFinding) {
+    let _ = write!(out, "- [{}] ", tag(&entry.severity));
+    if let Some(path) = &entry.path {
+        let _ = write!(out, "{}", terminal_line(path.as_str()));
+        if let Some(line) = entry.line {
+            let _ = write!(out, ":{line}");
+        }
+
+        out.push(' ');
+    }
+
+    let _ = write!(out, "{}", terminal_line(&entry.title));
+    if let Some(reason) = &entry.reason {
+        let _ = write!(out, " ({})", terminal_line(reason));
+    }
+
+    out.push('\n');
+}
+
+fn write_summary_history(out: &mut String, history: &ProjectHistory) {
+    let Some(compared) = history.compared_run_id else {
+        out.push_str("History: first project review (no earlier run to compare)\n");
+        return;
+    };
+    let c = &history.counts;
+    let _ = write!(
+        out,
+        "History (vs {compared}): {} NEW, {} REMAINING, {} FIXED",
+        c.new, c.remaining, c.fixed
+    );
+    if c.not_comparable > 0 {
+        let _ = write!(out, ", {} NOT_COMPARABLE", c.not_comparable);
+    }
+
+    out.push('\n');
+    if !history.fixed.is_empty() {
+        out.push_str("Fixed since compared run:\n");
+        for item in history.fixed.iter().take(5) {
+            write_summary_history_item(out, item);
+        }
+    }
+
+    if !history.not_comparable.is_empty() {
+        out.push_str("Not comparable:\n");
+        for item in history.not_comparable.iter().take(5) {
+            write_summary_history_item(out, item);
+        }
+    }
 }
 
 /// Pretty JSON with DEL, C1 controls and bidi controls `\u`-escaped; serde already escapes C0.
@@ -313,9 +380,13 @@ fn list(out: &mut String, items: impl IntoIterator<Item = String>) {
 
 /// One finding with its location, action and the findings kept in its `also`.
 fn finding(out: &mut String, f: &ReportFinding, links: Option<&ReportCodeLinks>) {
+    let history = f
+        .history_status
+        .map(|s| format!(" [{}]", tag(&s)))
+        .unwrap_or_default();
     let _ = writeln!(
         out,
-        "- **{}** {} {}: {}",
+        "- **{}** {} {}{history}: {}",
         tag(&f.severity),
         tag(&f.category),
         tag(&f.lifecycle),
@@ -634,6 +705,84 @@ fn snapshot_section(out: &mut String, snapshot: Option<&SourceSnapshot>) {
     }
 }
 
+fn write_markdown_history(out: &mut String, history: &ProjectHistory) {
+    out.push_str("\n## Project history\n\n");
+    let Some(compared) = history.compared_run_id else {
+        out.push_str("- first project review: no earlier project review in the store to compare\n");
+        return;
+    };
+    let _ = writeln!(out, "- compared run: {compared}");
+    if let Some(head) = &history.compared_head {
+        let _ = writeln!(out, "- compared head: {head}");
+    }
+
+    if let Some(at) = history.compared_at {
+        let _ = writeln!(out, "- compared at: {at}");
+    }
+
+    if let Some(paths) = &history.compared_paths
+        && !paths.is_empty()
+    {
+        let _ = writeln!(out, "- compared paths: {}", md(&paths.join(", ")));
+    }
+
+    let c = &history.counts;
+    let _ = writeln!(
+        out,
+        "- counts: {} NEW, {} REMAINING, {} FIXED, {} NOT\\_COMPARABLE",
+        c.new, c.remaining, c.fixed, c.not_comparable
+    );
+    let format_item = |item: &HistoryFinding| {
+        let place = item.path.as_ref().map(|p| match item.line {
+            Some(line) => format!(" at {}:{line}", md(p.as_str())),
+            None => format!(" at {}", md(p.as_str())),
+        });
+        let reason = item
+            .reason
+            .as_deref()
+            .map(|r| format!(" — {}", md(r)))
+            .unwrap_or_default();
+        format!(
+            "**{}** {}: {}{}{reason}",
+            tag(&item.severity),
+            tag(&item.category),
+            md(&item.title),
+            place.unwrap_or_default()
+        )
+    };
+    for (heading, items) in [
+        ("New", &history.new),
+        ("Remaining", &history.remaining),
+        ("Fixed", &history.fixed),
+        ("Not comparable", &history.not_comparable),
+    ] {
+        let _ = writeln!(out, "\n### {heading}\n");
+        list(out, items.iter().map(format_item));
+    }
+}
+
+fn write_markdown_depth_line(out: &mut String, routing: &sych_core::ReviewRouting) {
+    match routing.requested_mode {
+        Some(req) if req != routing.selected_mode => {
+            let _ = writeln!(
+                out,
+                "- review depth: **{}** (requested {}) — {}",
+                routing.selected_mode,
+                req,
+                md(&routing.reason)
+            );
+        }
+        _ => {
+            let _ = writeln!(
+                out,
+                "- review depth: **{}** — {}",
+                routing.selected_mode,
+                md(&routing.reason)
+            );
+        }
+    }
+}
+
 pub fn markdown(report: &Report, view: &ReportView) -> String {
     let r = &report.review_result;
     let links = view.header.code_links.as_ref();
@@ -645,25 +794,7 @@ pub fn markdown(report: &Report, view: &ReportView) -> String {
     let _ = writeln!(out, "- coverage: **{}**", tag(&r.coverage));
     let _ = writeln!(out, "- execution outcome: {}", tag(&r.execution_outcome));
     if let Some(routing) = &r.routing {
-        match routing.requested_mode {
-            Some(req) if req != routing.selected_mode => {
-                let _ = writeln!(
-                    out,
-                    "- review depth: **{}** (requested {}) — {}",
-                    routing.selected_mode,
-                    req,
-                    md(&routing.reason)
-                );
-            }
-            _ => {
-                let _ = writeln!(
-                    out,
-                    "- review depth: **{}** — {}",
-                    routing.selected_mode,
-                    md(&routing.reason)
-                );
-            }
-        }
+        write_markdown_depth_line(&mut out, routing);
     }
 
     let _ = writeln!(
@@ -673,6 +804,10 @@ pub fn markdown(report: &Report, view: &ReportView) -> String {
     );
     if let Some(routing) = &r.routing {
         write_markdown_routing(&mut out, routing);
+    }
+
+    if let Some(history) = &view.project_history {
+        write_markdown_history(&mut out, history);
     }
 
     snapshot_section(&mut out, report.snapshot.as_ref());

@@ -11,10 +11,11 @@ use serde::{Deserialize, Serialize};
 use crate::architecture::{ArchitectureFacts, PICTURE};
 use crate::{
     AlsoFinding, CandidateId, CodeRef, Coverage, Evidence, ExecutionOutcome, Finding,
-    FindingCategory, FindingId, Lifecycle, Obligation, ObligationId, ObligationStatus, PathGap,
-    PolicySnapshot, Provenance, Recommendation, ResultId, ReviewLanguage, ReviewResult,
-    ReviewRouting, RunId, SchemaVersion, ScopeManifest, Severity, Sha256Digest, SkippedCheck,
-    SourceSnapshot, Support, Timestamp, UsageSummary, VerificationStatus, redact,
+    FindingCategory, FindingId, HistoryStatus, Lifecycle, Obligation, ObligationId,
+    ObligationStatus, PathGap, PolicySnapshot, ProjectHistory, Provenance, Recommendation,
+    ResultId, ReviewLanguage, ReviewResult, ReviewRouting, RunId, SchemaVersion, ScopeManifest,
+    Severity, Sha256Digest, SkippedCheck, SourceSnapshot, Support, Timestamp, UsageSummary,
+    VerificationStatus, redact,
 };
 
 mod links;
@@ -38,6 +39,9 @@ pub struct ReportView {
     pub policy: Option<ReportPolicy>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub evidence: Vec<Evidence>,
+    /// Project review trend compared with an earlier project review in the store.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_history: Option<ProjectHistory>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -186,6 +190,9 @@ pub struct ReportFinding {
     pub suggested_patch: Option<String>,
     /// Why a stored suggestion could not be shown or exported.
     pub fix_note: Option<String>,
+    /// Trend status relative to the compared project review (`NEW`, `REMAINING`, `NOT_COMPARABLE`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history_status: Option<HistoryStatus>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -339,6 +346,7 @@ impl From<&Finding> for ReportFinding {
             remediation: None,
             suggested_patch: None,
             fix_note: None,
+            history_status: None,
         }
     }
 }
@@ -500,7 +508,14 @@ impl ReportView {
             },
             findings: ordered_findings(&result.findings)
                 .into_iter()
-                .map(ReportFinding::from)
+                .map(|finding| {
+                    let mut view = ReportFinding::from(finding);
+                    view.history_status = result
+                        .project_history
+                        .as_ref()
+                        .and_then(|h| h.status_of(finding));
+                    view
+                })
                 .collect(),
             gaps: ReportGaps::from(result),
             fixes_patch: None,
@@ -508,6 +523,7 @@ impl ReportView {
             obligations: result.obligations.iter().map(clean_obligation).collect(),
             policy: None,
             evidence: Vec::new(),
+            project_history: result.project_history.as_ref().map(ProjectHistory::clean),
         }
     }
 }

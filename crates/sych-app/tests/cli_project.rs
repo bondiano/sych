@@ -218,3 +218,254 @@ fn paths_narrow_a_project_review_and_models_are_refused() {
         String::from_utf8_lossy(&refused.stderr)
     );
 }
+
+fn secret(tag: &str) -> String {
+    format!("token = {}_{tag:0>36}\n", "ghp")
+}
+
+fn commit_files(repo: &Path, files: &[(&str, &str)], remove: &[&str], msg: &str) {
+    for (path, text) in files {
+        let file = repo.join(path);
+        fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+        fs::write(file, text).expect("file");
+    }
+    for path in remove {
+        let file = repo.join(path);
+        if file.exists() {
+            fs::remove_file(file).expect("remove");
+        }
+    }
+    git(repo, &["add", "-A"]);
+    git(repo, &["commit", "-qm", msg]);
+}
+
+fn history_repo() -> (TempDir, String, String) {
+    let dir = TempDir::new().expect("tempdir");
+    let repo = dir.path().join("repo");
+    fs::create_dir_all(&repo).expect("repo");
+    git(&repo, &["init", "-q", "-b", "main"]);
+    commit_files(
+        &repo,
+        &[
+            ("src/lib.rs", "pub fn one() -> u32 {\n    1\n}\n"),
+            ("src/stay.txt", &secret("aaaaaaaaaaaaaaaaaaaaaaaa")),
+            ("src/fixme.txt", &secret("bbbbbbbbbbbbbbbbbbbbbbbb")),
+        ],
+        &[],
+        "initial debt",
+    );
+    let repo_arg = repo.to_str().expect("utf-8").to_owned();
+    let first = report(
+        dir.path(),
+        &[
+            "review",
+            "--repo",
+            &repo_arg,
+            "--semantic",
+            "off",
+            "--project",
+            "--format",
+            "json",
+        ],
+    );
+    let first_run = first["review_result"]["run_id"]
+        .as_str()
+        .expect("run id")
+        .to_owned();
+    assert!(
+        first["review_result"]["project_history"]["compared_run_id"].is_null(),
+        "first run has no compared run"
+    );
+    (dir, repo_arg, first_run)
+}
+
+#[test]
+fn project_review_history_tracks_new_remaining_and_fixed() {
+    let (dir, repo_arg, first_run) = history_repo();
+    let repo = dir.path().join("repo");
+    let first_md = sych(
+        dir.path(),
+        &[
+            "show", "--run", &first_run, "--repo", &repo_arg, "--format", "markdown",
+        ],
+    );
+    assert!(first_md.status.success());
+    assert!(String::from_utf8_lossy(&first_md.stdout).contains("first project review"));
+
+    // Fix `src/fixme.txt` and introduce a new secret in `src/added.txt`; `src/stay.txt` remains.
+    commit_files(
+        &repo,
+        &[
+            ("src/fixme.txt", "clean now\n"),
+            ("src/added.txt", &secret("cccccccccccccccccccccccc")),
+        ],
+        &[],
+        "fix one, add one",
+    );
+    let second = report(
+        dir.path(),
+        &[
+            "review",
+            "--repo",
+            &repo_arg,
+            "--semantic",
+            "off",
+            "--project",
+            "--format",
+            "json",
+        ],
+    );
+    let second_run = second["review_result"]["run_id"]
+        .as_str()
+        .expect("run id")
+        .to_owned();
+    let hist = &second["review_result"]["project_history"];
+    assert_eq!(hist["compared_run_id"], first_run);
+    assert_eq!(
+        hist["counts"],
+        serde_json::json!({ "new": 1, "remaining": 1, "fixed": 1, "not_comparable": 0 })
+    );
+    assert_eq!(hist["new"][0]["path"], "src/added.txt");
+    assert_eq!(hist["remaining"][0]["path"], "src/stay.txt");
+    assert_eq!(hist["fixed"][0]["path"], "src/fixme.txt");
+
+    let view_out = sych(
+        dir.path(),
+        &[
+            "show",
+            "--run",
+            &second_run,
+            "--repo",
+            &repo_arg,
+            "--format",
+            "report-view",
+        ],
+    );
+    assert!(view_out.status.success());
+    let view: Value = serde_json::from_slice(&view_out.stdout).expect("report-view");
+    let statuses: Vec<(&str, &str)> = view["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .map(|f| {
+            (
+                f["anchors"][0]["reference"]["path"].as_str().expect("path"),
+                f["history_status"].as_str().expect("history_status"),
+            )
+        })
+        .collect();
+    assert!(statuses.contains(&("src/added.txt", "NEW")), "{statuses:?}");
+    assert!(
+        statuses.contains(&("src/stay.txt", "REMAINING")),
+        "{statuses:?}"
+    );
+    let html_out = sych(
+        dir.path(),
+        &[
+            "show",
+            "--run",
+            &second_run,
+            "--repo",
+            &repo_arg,
+            "--format",
+            "html",
+        ],
+    );
+    assert!(html_out.status.success());
+    let html = String::from_utf8_lossy(&html_out.stdout);
+    assert!(html.contains(&first_run) && html.contains("src/fixme.txt"));
+}
+
+#[test]
+fn project_review_history_marks_excluded_files_not_comparable_and_validates_compare() {
+    let (dir, repo_arg, first_run) = history_repo();
+    let repo = dir.path().join("repo");
+    let base = [
+        "review",
+        "--repo",
+        &repo_arg,
+        "--semantic",
+        "off",
+        "--project",
+    ];
+
+    // Excluding `src/stay.txt` via `@generated` marks it NOT_COMPARABLE, never FIXED.
+    commit_files(
+        &repo,
+        &[
+            ("src/fixme.txt", "clean now\n"),
+            (
+                "src/stay.txt",
+                &format!(
+                    "// @generated by a tool\n{}",
+                    secret("aaaaaaaaaaaaaaaaaaaaaaaa")
+                ),
+            ),
+            ("src/added.txt", &secret("cccccccccccccccccccccccc")),
+        ],
+        &[],
+        "exclude stay.txt",
+    );
+    let second = report(dir.path(), &[&base[..], &["--format", "json"]].concat());
+    let hist = &second["review_result"]["project_history"];
+    assert_eq!(hist["compared_run_id"], first_run);
+    assert_eq!(
+        hist["counts"],
+        serde_json::json!({ "new": 1, "remaining": 0, "fixed": 1, "not_comparable": 1 })
+    );
+    assert_eq!(hist["fixed"][0]["path"], "src/fixme.txt");
+    assert_eq!(hist["not_comparable"][0]["path"], "src/stay.txt");
+    assert!(
+        hist["not_comparable"][0]["reason"]
+            .as_str()
+            .is_some_and(|r| r.contains("GENERATED")),
+        "{hist}"
+    );
+
+    // Explicit `--compare` against an earlier run works; unknown or non-project runs exit 2.
+    let explicit = report(
+        dir.path(),
+        &[&base[..], &["--compare", &first_run, "--format", "json"]].concat(),
+    );
+    assert_eq!(
+        explicit["review_result"]["project_history"]["compared_run_id"],
+        first_run
+    );
+    let unknown = sych(
+        dir.path(),
+        &[
+            &base[..],
+            &["--compare", "01900000-0000-7000-8000-000000000001"],
+        ]
+        .concat(),
+    );
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&unknown.stderr).contains("is not a run of this repository"));
+
+    let first_sha = git(&repo, &["rev-parse", "HEAD~1"]);
+    let change = report(
+        dir.path(),
+        &[
+            "review",
+            "--repo",
+            &repo_arg,
+            "--base",
+            &first_sha,
+            "--models",
+            "fake",
+            "--semantic",
+            "off",
+            "--format",
+            "json",
+        ],
+    );
+    let change_run = change["review_result"]["run_id"]
+        .as_str()
+        .expect("change run id");
+    let non_project = sych(
+        dir.path(),
+        &[&base[..], &["--compare", change_run]].concat(),
+    );
+    assert_eq!(non_project.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&non_project.stderr).contains("is not a project review"));
+}
