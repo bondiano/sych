@@ -75,6 +75,7 @@ pub fn run_with_tty(args: &ReviewArguments, stdout_is_tty: bool) -> anyhow::Resu
         paths.sort();
         paths.dedup();
         request.project = Some(paths);
+        request.compare = args.project.compare;
     }
 
     request.gate = gate(args)?;

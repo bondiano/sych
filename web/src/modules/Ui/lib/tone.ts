@@ -10,6 +10,7 @@ const TONES = new Map<string, Tone>([
   ['SUPPORTED', 'ok'],
   ['DELIVERED', 'ok'],
   ['SETTLED', 'ok'],
+  ['FIXED', 'ok'],
   ['PARTIAL', 'warn'],
   ['NEEDS_EVIDENCE', 'warn'],
   ['UNKNOWN', 'warn'],
@@ -19,12 +20,14 @@ const TONES = new Map<string, Tone>([
   ['RESERVED', 'warn'],
   ['WAITING_EVIDENCE', 'warn'],
   ['EXPIRING', 'warn'],
+  ['REMAINING', 'warn'],
   ['ATTENTION_REQUIRED', 'bad'],
   ['FAILED', 'bad'],
   ['VIOLATED', 'bad'],
   ['HIGH', 'bad'],
   ['CRITICAL', 'bad'],
   ['UNAVAILABLE', 'bad'],
+  ['NEW', 'bad'],
   ['CANCELLED', 'off'],
   ['SUPERSEDED', 'off'],
   ['DISMISSED', 'off'],
@@ -34,6 +37,7 @@ const TONES = new Map<string, Tone>([
   ['STALE', 'off'],
   ['EXPIRED', 'off'],
   ['REVOKED', 'off'],
+  ['NOT_COMPARABLE', 'off'],
 ])
 
 export function tone(value: string | null | undefined): Tone | undefined {

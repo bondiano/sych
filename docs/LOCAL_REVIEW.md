@@ -27,6 +27,7 @@ this diff. `--path GLOB` (repeatable) narrows it to the files the globs match.
 ```sh
 sych review --project
 sych review --project --path 'crates/**' --path 'web/src/**'
+sych review --project --compare RUN_ID
 sych review --project --worktree --out-dir .sych-output --open
 ```
 
@@ -51,6 +52,18 @@ under the synthetic commit.
   `TF-CHANGE`, `K8S-ROLLOUT` and every rule of `.sych/rules.yaml`. The summary and the report
   say so.
 - **The report** shows excerpts without diffs.
+- **History** compares each project review with the latest completed project review of the same
+  repository and `--path` filters in the store (scanning up to the 500 most recent completed
+  project runs, or comparing an explicit `--compare RUN_ID`). If an older project review exists
+  whose path scope is unrecoverable because its snapshot expired and no matching run is found,
+  findings stay `NOT_COMPARABLE` instead of looking like a first review. Findings are
+  matched by `Finding.fingerprint` (`partialFingerprints["sych/v1"]` in SARIF): each current
+  finding is `NEW` or `REMAINING`, findings gone from the new run are `FIXED`, and findings
+  outside the paths or coverage of either run (excluded, unreviewed, expired facts, or from a
+  check/model pass absent in the other run) are listed as `NOT_COMPARABLE`, never `FIXED`. The
+  terminal summary, Markdown, offline HTML report, `report-view`, and `review.json`
+  (`project_history`) carry the counts and lists. The first project review records no compared run
+  and says so.
 
 Runs of the same head and paths reuse each other as a branch's runs do.
 

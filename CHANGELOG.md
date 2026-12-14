@@ -8,6 +8,16 @@ change CLI flags, JSON schemas, or the database schema.
 
 ### Added
 
+- **Project review history (`--compare`).** Each `sych review --project` now
+  compares itself against the previous completed project review of the same
+  repository and `--path` filters in the store (or an explicit `--compare RUN`)
+  by `Finding.fingerprint`. Findings are classified into `NEW`, `REMAINING`,
+  `FIXED`, and `NOT_COMPARABLE` (when outside the `--path` filters or coverage
+  of either run, so excluded or unreviewed files never become `FIXED`). Counts
+  and lists appear in `review.json` (`project_history`), `report-view`, the
+  terminal summary, Markdown, and the offline HTML report; the first project
+  review states that it has no prior history.
+
 - **Multi-angle defect hunting and gap-sweep review prompts.** Discovery,
   combined review, risk audit and expansion prompts (`discovery@13`,
   `review@13`, `risk_audit@11`, `discovery_expansion@5`) now guide five

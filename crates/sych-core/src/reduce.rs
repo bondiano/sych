@@ -431,5 +431,6 @@ pub fn finalize(
         language: run.language,
         target: run.target,
         routing: run.routing,
+        project_history: None,
     }
 }

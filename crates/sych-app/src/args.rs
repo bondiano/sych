@@ -318,6 +318,10 @@ pub struct ProjectArguments {
     /// Narrow `--project` to files this glob matches (repeatable)
     #[arg(long = "path", value_name = "GLOB", requires = "project")]
     pub paths: Vec<String>,
+    /// Compare this project review against an earlier project review in the store instead of the
+    /// latest matching one
+    #[arg(long, value_name = "RUN", value_parser = run_id, requires = "project")]
+    pub compare: Option<RunId>,
 }
 
 /// What a review may spend, asked before the first paid call.

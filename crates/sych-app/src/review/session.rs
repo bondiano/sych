@@ -13,7 +13,7 @@ use sych_core::rule_checks::RuleChecksOutput;
 use sych_core::suggest::RuleVersions;
 use sych_core::{
     Candidate, Evidence, EvidenceManifest, ExternalInputManifest, PolicySnapshot, ReviewPlan,
-    ReviewResult, ReviewRouting, ReviewTarget, RunFacts, SchemaVersion, Sha256Digest,
+    ReviewResult, ReviewRouting, ReviewTarget, RunFacts, RunId, SchemaVersion, Sha256Digest,
     SourceSnapshot, Timestamp,
 };
 use sych_storage::{
@@ -22,6 +22,7 @@ use sych_storage::{
 };
 use tokio::{signal, time};
 
+use super::project_history::{self, ComparedProjectRun};
 use super::{Parent, Target};
 use crate::analysis::DiscoveryScope;
 use crate::backend::Routing;
@@ -42,6 +43,7 @@ pub(super) struct Saved {
 }
 
 pub(super) enum Stopped {
+    Invalid(String),
     Failed(String),
     Cancelled,
 }
@@ -84,6 +86,9 @@ pub(super) struct Session<'a> {
     pub(super) routing_gaps: &'a [String],
     /// The parent run whose checkpoints may answer this run's tasks.
     pub(super) parent: Parent,
+    /// Earlier project review to compare against (`--compare RUN`); `None` finds the latest
+    /// matching project review in the store.
+    pub(super) compare: Option<RunId>,
     /// `review.language` of the trusted policy.
     pub(super) language: sych_core::ReviewLanguage,
     pub(super) fixture_paths: &'a [String],
@@ -172,6 +177,18 @@ impl Session<'_> {
         }
     }
 
+    /// Resolves the earlier project review to compare against when this is a project review.
+    async fn resolve_compare(
+        &self,
+        storage: &Storage,
+        partition: &Partition,
+    ) -> Result<Option<ComparedProjectRun>, Stopped> {
+        let Some(scope) = &self.snap.snapshot.project else {
+            return Ok(None);
+        };
+        project_history::resolve_compare(storage, partition, scope, self.compare).await
+    }
+
     /// One runtime for the whole storage session; a failed or cancelled run never becomes
     /// COMPLETED. A claimed server run is already recorded; it stops when `cancel` flips and
     /// every write it makes carries its fence.
@@ -188,7 +205,7 @@ impl Session<'_> {
             Storage::open(store).await
         }
         .map_err(|e| failed(&e))?;
-        let (run, mut cancel) = match target {
+        let (run, mut cancel, compared) = match target {
             Target::Local {
                 change_key,
                 mut local_head,
@@ -204,6 +221,7 @@ impl Session<'_> {
                     self.parent = self.local_parent(&storage, &partition, &change_key).await?;
                 }
 
+                let compared = self.resolve_compare(&storage, &partition).await?;
                 let pin = local_head
                     .as_ref()
                     .map(|head| -> Result<LocalHeadPin<'_>, Stopped> {
@@ -231,9 +249,12 @@ impl Session<'_> {
                     head.keep();
                 }
 
-                (run, None)
+                (run, None, compared)
             }
-            Target::Claimed { run, cancel } => (run, Some(cancel)),
+            Target::Claimed { run, cancel } => {
+                let compared = self.resolve_compare(&storage, &run.partition).await?;
+                (run, Some(cancel), compared)
+            }
         };
         let cancelled = async {
             match &mut cancel {
@@ -254,7 +275,7 @@ impl Session<'_> {
             }
         };
         let saved = tokio::select! {
-            saved = self.analyze_and_store(&storage, &run) => saved.map_err(|e| Stopped::Failed(format!("{e:#}"))),
+            saved = self.analyze_and_store(&storage, &run, compared.as_ref()) => saved.map_err(|e| Stopped::Failed(format!("{e:#}"))),
             () = cancelled => Err(Stopped::Cancelled),
         };
         // A stopped analysis was dropped with its calls; none of them will settle now.
@@ -267,11 +288,11 @@ impl Session<'_> {
         let marked = match (&saved, &run.fence) {
             // The scheduler already ended a claimed run it cancelled or superseded.
             (Ok(_), _) | (Err(Stopped::Cancelled), Some(_)) => Ok(()),
-            (Err(Stopped::Failed(err)), Some(fence)) => storage
+            (Err(Stopped::Invalid(err) | Stopped::Failed(err)), Some(fence)) => storage
                 .fail_claimed(fence, &run.id, err, Timestamp::now())
                 .await
                 .map(drop),
-            (Err(Stopped::Failed(err)), None) => {
+            (Err(Stopped::Invalid(err) | Stopped::Failed(err)), None) => {
                 storage.fail_run(&run, err, Timestamp::now()).await
             }
             (Err(Stopped::Cancelled), None) => storage.cancel_run(&run, Timestamp::now()).await,
@@ -285,7 +306,12 @@ impl Session<'_> {
 
     /// With the fake adapter and no fake responses there are no assessments, so every
     /// applicable obligation stays `UNKNOWN/NOT_ASSESSED` instead of being invented.
-    async fn analyze_and_store(&self, storage: &Storage, run: &RunHandle) -> anyhow::Result<Saved> {
+    async fn analyze_and_store(
+        &self,
+        storage: &Storage,
+        run: &RunHandle,
+        compared: Option<&ComparedProjectRun>,
+    ) -> anyhow::Result<Saved> {
         time::sleep(self.script.delay).await;
         let packets = self.packets(run);
         let analysis = match self.model {
@@ -298,8 +324,18 @@ impl Session<'_> {
             None => None,
         };
         let parent = parent.map(|r| r.result_id);
-        let (external, evidence_manifest, result, evidence) =
+        let (external, evidence_manifest, mut result, evidence) =
             self.result(run, parent, &packets, analysis.as_ref())?;
+        if let Some(scope) = &self.snap.snapshot.project {
+            result.project_history = Some(project_history::build_history(
+                scope,
+                &result,
+                self.fixture_paths,
+                self.facts,
+                compared,
+            ));
+        }
+
         let now = self.now;
         self.store_inputs(storage, run, &external).await?;
         for ev in &evidence {
