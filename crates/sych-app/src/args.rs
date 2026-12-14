@@ -15,7 +15,7 @@ mod server;
 mod setup;
 mod tour;
 
-pub use config::ConfigLearnArguments;
+pub use config::{ConfigBootstrapArguments, ConfigLearnArguments};
 pub use eval::{
     EvalAutoJudgeArguments, EvalCommands, EvalCompareArguments, EvalJudgeArguments,
     EvalMeasureArguments, EvalRunArguments, EvalValidateArguments, PipelineVariant,
@@ -111,6 +111,8 @@ pub enum ConfigCommands {
     Validate(ConfigValidateArguments),
     /// Propose `.sych/` rules and effects from recurring settled findings without a rule
     Learn(ConfigLearnArguments),
+    /// Generate `.sych/` policy from the repository's docs and linter configs at HEAD
+    Bootstrap(ConfigBootstrapArguments),
 }
 
 #[derive(Subcommand)]

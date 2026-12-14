@@ -67,6 +67,15 @@ pub enum Check {
 }
 
 impl Check {
+    pub const ALL: [Check; 6] = [
+        Check::ModuleCycle,
+        Check::Tangle,
+        Check::FieldLeak,
+        Check::ShallowModule,
+        Check::WideDirectory,
+        Check::LongFile,
+    ];
+
     pub fn name(self) -> &'static str {
         match self {
             Check::ModuleCycle => "module-cycle",
