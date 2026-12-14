@@ -103,7 +103,7 @@ pub(super) fn plan_initial(
     syntax: &[SyntaxFacts],
     security_hits: bool,
 ) -> RoutedPlan {
-    // Project reviews run free static checks only; change-based depth routing does not apply.
+    // Project reviews use `budgets.project` and whole-file discovery; change-based depth routing does not apply.
     if args.project.is_some() {
         return RoutedPlan::unrouted(args, effective);
     }

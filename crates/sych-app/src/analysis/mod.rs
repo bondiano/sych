@@ -11,13 +11,12 @@ use std::cmp::Reverse;
 use serde::Serialize;
 use sych_adapters::git::LocalSnapshot;
 use sych_core::analysis::{
-    self, AssessmentRecord, Discovered, HistoryRole, PriorRevisionContext, intent,
-    merge_overlapping, prompts,
+    self, AssessmentRecord, Discovered, PriorRevisionContext, merge_overlapping, prompts,
 };
 use sych_core::broker::{EvidencePacket, OpStatus};
 use sych_core::config::{BillingKind, Enforcement, ReasoningEffort, Role};
 use sych_core::model::{
-    AttemptRecord, HopRecord, Ledger, ModelProvider, Prompt, RoutePlan, Router, TaskFailure,
+    AttemptRecord, HopRecord, Ledger, ModelProvider, RoutePlan, Router, TaskFailure,
 };
 use sych_core::{
     Assessment, Candidate, CodeRef, Evidence, FeeShare, Finding, NOT_ASSESSED, ObligationId,
@@ -138,6 +137,14 @@ pub enum DiscoveryScope {
     PromptRulesOnly,
 }
 
+/// Whether the model passes are reviewing a change diff or existing project code.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ReviewScope {
+    #[default]
+    Change,
+    Project,
+}
+
 pub struct Engine<'a, P, L> {
     pub router: Router<'a, P, L>,
     pub snap: &'a LocalSnapshot,
@@ -161,6 +168,8 @@ pub struct Engine<'a, P, L> {
     pub verify: bool,
     /// Whether general defect discovery runs on batches that carry no prompt rules.
     pub discovery_scope: DiscoveryScope,
+    /// Diff-based change review vs whole-file existing-code project review.
+    pub review_scope: ReviewScope,
     /// Further discovery rounds a batch may earn with answered asks (`context.expansion_rounds`).
     pub expansion_rounds: u32,
     /// The author's description of the change, for the discovery, review and expansion prompts
@@ -468,41 +477,6 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         }
 
         self.verify(&[index], &rules, context, found, &mut part)
-            .await;
-        part
-    }
-
-    /// `prompt` of a pass that searches for defects, with the security hunt when the profile is on.
-    fn hunting(&self, mut prompt: Prompt) -> Prompt {
-        if self.security {
-            prompt.rules.push(prompts::SECURITY_RULE.to_owned());
-        }
-
-        prompt
-    }
-
-    /// Discovery of one batch, its context asks answered, and verification.
-    async fn search(&self, batch: &[usize]) -> Outcome {
-        let mut part = self.part();
-        let (context, rules) = self.batch_view(batch);
-        let prompt = self.with_prior(
-            intent::with_intent(
-                self.hunting(prompts::discovery(
-                    &context,
-                    &rules.obligations,
-                    &rules.preferences,
-                    &self.title(batch),
-                )),
-                self.intent,
-            ),
-            batch,
-            &rules,
-            HistoryRole::Reviewer,
-        );
-        let found = self
-            .discover(batch, None, &prompt, &context, &rules, 1, &mut part)
-            .await;
-        self.expand_and_verify(batch, &rules, context, found, &mut part)
             .await;
         part
     }

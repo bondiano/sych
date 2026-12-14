@@ -9,7 +9,7 @@ mod react;
 mod rust;
 pub(crate) mod tree;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sych_core::broker::UNRESOLVED_IMPORT;
 use sych_core::config::Effect;
@@ -68,12 +68,35 @@ fn wrappers(effects: &[Effect], language: Language) -> Vec<(String, String)> {
 /// One document per side and language with changed files; calls of the wrappers in the
 /// effect registry are `RegisteredEffectCall`.
 pub fn collect(snapshot: &LocalSnapshot, effects: &[Effect]) -> Vec<SyntaxFacts> {
+    collect_filtered(snapshot, effects, None)
+}
+
+/// Like [`collect`], restricting parsing to `only_paths` (used by `--project` after selection).
+pub fn collect_for_paths(
+    snapshot: &LocalSnapshot,
+    effects: &[Effect],
+    only_paths: &BTreeSet<RepoPath>,
+) -> Vec<SyntaxFacts> {
+    collect_filtered(snapshot, effects, Some(only_paths))
+}
+
+fn collect_filtered(
+    snapshot: &LocalSnapshot,
+    effects: &[Effect],
+    only_paths: Option<&BTreeSet<RepoPath>>,
+) -> Vec<SyntaxFacts> {
     let mut docs: BTreeMap<(SourceSide, Language), SyntaxFacts> = BTreeMap::new();
     for side in [SourceSide::DiffBase, SourceSide::Head] {
         for file in &snapshot.manifest.files {
             let Some(file_side) = file.side(side) else {
                 continue;
             };
+            if let Some(only) = only_paths
+                && !only.contains(&file_side.path)
+            {
+                continue;
+            }
+
             let Some((language, _)) = source_language(file_side.path.as_str()) else {
                 continue;
             };

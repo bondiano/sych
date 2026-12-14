@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::{AttemptKind, Message, ObservedUsage, Purpose, Route};
 use crate::config::{
     Budget, Budgets, CONFIG_BOOTSTRAP_DEFAULT, CONFIG_LEARN_DEFAULT, ConfigError, FixedFee,
-    parse_yaml,
+    PROJECT_DEFAULT, parse_yaml,
 };
 use crate::{AttemptId, MicroUsd, RunId, SchemaVersion, Timestamp};
 
@@ -125,6 +125,8 @@ impl Limits {
                 CONFIG_BOOTSTRAP_DEFAULT
             }
             Purpose::ConfigBootstrap => budgets.config_bootstrap,
+            Purpose::Project if budgets.project.is_unset() => PROJECT_DEFAULT,
+            Purpose::Project => budgets.project,
         };
         Self {
             run,

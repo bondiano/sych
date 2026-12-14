@@ -26,17 +26,46 @@ this diff. `--path GLOB` (repeatable) narrows it to the files the globs match.
 
 ```sh
 sych review --project
+sych review --project --models fake
+sych review --project --estimate
+sych review --project --continue
 sych review --project --path 'crates/**' --path 'web/src/**'
 sych review --project --compare RUN_ID
 sych review --project --worktree --out-dir .sych-output --open
 ```
 
-A project review runs only the free checks for now: a bare `--project` uses `fake` whatever
-`default_models` says, and `--models` with a real profile exits 2. The snapshot pins the head
+`sych review --project` follows your configured `default_models` (or `--models PROFILE|roles`);
+pass `--models fake` for a zero-cost run with static checks only. The snapshot pins the head
 against the empty tree as an explicit diff base and records `project.paths`, so every file is in
-scope, and the committed head is the target tip whose `.sych/` policy applies. With `--worktree` or `--staged` that is `HEAD`
-under the synthetic commit.
+scope, and the committed head is the target tip whose `.sych/` policy applies. With `--worktree`
+or `--staged` that is `HEAD` under the synthetic commit.
 
+- **Risk + breadth selection** (when models run) deterministically picks up to 8 files per run
+  from free signals: 90-day Git commit and fix-commit churn, free static findings (weighted toward
+  defects, rule violations and `MEDIUM+` issues over low-severity linter style diagnostics), SCIP
+  fan-in and test-reference coverage, and file size. One highest-risk production file per
+  top-level crate/package/module bucket is chosen first for breadth, then remaining slots fill by
+  global risk rank. Vendored, generated, lockfile, binary, secret, symlink, submodule and
+  `review.fixture_paths` files are never sent to models; unselected eligible files are reported as
+  unreviewed (`PROJECT_UNSELECTED (rank #K, score S, bucket B)`), keeping coverage `PARTIAL` when
+  files remain. Syntax and LSP facts are collected only for the selected files after `--estimate`.
+- **Budgets and `--estimate`** use `budgets.project` ([CONFIG.md](CONFIG.md#commands),
+  [MODELS.md](MODELS.md#cost-preview)) and ledger purpose `PROJECT` instead of `budgets.analysis`,
+  showing the selected files with reasons, unreviewed ranks, and the synthesis pass ceiling before
+  calling any model.
+- **Whole-file existing-code review** seeds full `HEAD` files (up to a 32 000-byte packet budget
+  per file so typical source files stay in one contiguous packet, one unit per discovery call) with
+  depth-1 callers, implementations and tests (no `DIFF_BASE` framing). Discovery prioritizes
+  defects while allowing improvements and nits on existing code; its context requests are answered
+  directly before verification (`verify@10`) without extra re-discovery rounds.
+- **Advisory synthesis** (`project_synthesis@1`, role `explainer`) runs once over verified
+  findings and static-fact counts (never source code) to group prioritized themes citing real
+  finding IDs. Citations not matching a verified finding are dropped and counted; synthesis is
+  marked advisory and never alters `recommendation` or `coverage`.
+- **Continuation (`--continue [RUN]`)** extends an earlier project review (the latest matching
+  completed run when `RUN` is omitted) to unselected files, skipping unchanged blobs whose
+  discovery passes completed in the earlier run and carrying forward their verified model findings
+  without re-paying. Files whose discovery stopped on budget or provider errors are retried.
 - **Architecture** checks every project of the head, root first, up to
   `tooling.indexers.max_projects`. Existing findings are raised as `IMPROVEMENT`, or as a rule
   violation when a required `ARCH-*` rule says so. Each project past the bound is named in an

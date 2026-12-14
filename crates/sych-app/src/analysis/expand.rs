@@ -3,11 +3,13 @@
 //! discovery is asked again with them and with what it already proposed. A round is one more search attempt that leaves the
 //! verifier its reserve, and a round that fails or finds nothing new keeps what came before.
 
-use sych_core::analysis::{AskOperation, Context, Discovered, HistoryRole, expansion, intent};
-use sych_core::model::{Ledger, ModelProvider};
+use sych_core::analysis::{
+    AskOperation, Context, Discovered, HistoryRole, expansion, intent, prompts,
+};
+use sych_core::model::{Ledger, ModelProvider, Prompt};
 
 use super::parts::BatchRules;
-use super::{Engine, Outcome};
+use super::{Engine, Outcome, ReviewScope};
 
 /// `more`'s output joins `found`; a claim already proposed in so many words is dropped.
 fn join(found: &mut Discovered, more: Discovered) {
@@ -27,6 +29,46 @@ fn join(found: &mut Discovered, more: Discovered) {
 }
 
 impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
+    /// `prompt` of a pass that searches for defects, with the security hunt when the profile is on.
+    pub(super) fn hunting(&self, mut prompt: Prompt) -> Prompt {
+        if self.security {
+            let rule = match self.review_scope {
+                ReviewScope::Change => prompts::SECURITY_RULE,
+                ReviewScope::Project => prompts::PROJECT_SECURITY_RULE,
+            };
+            prompt.rules.push(rule.to_owned());
+        }
+
+        prompt
+    }
+
+    /// Discovery of one batch, its context asks answered, and verification.
+    pub(super) async fn search(&self, batch: &[usize]) -> Outcome {
+        let mut part = self.part();
+        let (context, rules) = self.batch_view(batch);
+        let base = match self.review_scope {
+            ReviewScope::Change => prompts::discovery(
+                &context,
+                &rules.obligations,
+                &rules.preferences,
+                &self.title(batch),
+            ),
+            ReviewScope::Project => prompts::project_discovery(&context, &self.title(batch)),
+        };
+        let prompt = self.with_prior(
+            intent::with_intent(self.hunting(base), self.intent),
+            batch,
+            &rules,
+            HistoryRole::Reviewer,
+        );
+        let found = self
+            .discover(batch, None, &prompt, &context, &rules, 1, &mut part)
+            .await;
+        self.expand_and_verify(batch, &rules, context, found, &mut part)
+            .await;
+        part
+    }
+
     /// `found`'s rounds, then verification of everything they found.
     pub(super) async fn expand_and_verify(
         &self,
@@ -64,17 +106,20 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                 break;
             }
 
-            let prompt = self.with_prior(
-                intent::with_intent(
-                    expansion::expansion(
-                        context,
-                        &rules.obligations,
-                        &rules.preferences,
-                        &self.title(batch),
-                        &found.candidates,
-                    ),
-                    self.intent,
+            let base = match self.review_scope {
+                ReviewScope::Change => expansion::expansion(
+                    context,
+                    &rules.obligations,
+                    &rules.preferences,
+                    &self.title(batch),
+                    &found.candidates,
                 ),
+                ReviewScope::Project => {
+                    expansion::project_expansion(context, &self.title(batch), &found.candidates)
+                }
+            };
+            let prompt = self.with_prior(
+                intent::with_intent(self.hunting(base), self.intent),
                 batch,
                 rules,
                 HistoryRole::Reviewer,

@@ -170,7 +170,7 @@ fn a_project_review_covers_the_head_without_change_rules() {
 }
 
 #[test]
-fn paths_narrow_a_project_review_and_models_are_refused() {
+fn paths_narrow_a_project_review_and_models_require_config() {
     let (dir, _) = repo();
     let repo = dir.path().join("repo");
     let repo_arg = repo.to_str().expect("utf-8");
@@ -200,7 +200,7 @@ fn paths_narrow_a_project_review_and_models_are_refused() {
         serde_json::json!(["infra/*.tf", "src/**"])
     );
 
-    let refused = sych(
+    let missing_config = sych(
         dir.path(),
         &[
             "review",
@@ -211,11 +211,12 @@ fn paths_narrow_a_project_review_and_models_are_refused() {
             "roles",
         ],
     );
-    assert_eq!(refused.status.code(), Some(2));
+    assert_eq!(missing_config.status.code(), Some(2));
     assert!(
-        String::from_utf8_lossy(&refused.stderr).contains("--project runs without models"),
+        String::from_utf8_lossy(&missing_config.stderr)
+            .contains("a real model profile needs --config"),
         "{}",
-        String::from_utf8_lossy(&refused.stderr)
+        String::from_utf8_lossy(&missing_config.stderr)
     );
 }
 

@@ -17,7 +17,7 @@ use sych_core::{
 };
 
 use super::passes::QUOTA_MESSAGE;
-use super::{AnalysisRecord, DiscoveryScope, Engine, Outcome, Pass, PassStatus};
+use super::{AnalysisRecord, DiscoveryScope, Engine, Outcome, Pass, PassStatus, ReviewScope};
 
 /// A pass and its part of the outcome.
 pub(super) type Task<'a, T> = LocalBoxFuture<'a, (Outcome, T)>;
@@ -249,8 +249,11 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             &self.packet_evidence[index],
             self.snap,
         );
-        context.add_changes(&self.snap.manifest);
-        context.add_moves(&self.snap.manifest, self.snap);
+        if self.review_scope == ReviewScope::Change {
+            context.add_changes(&self.snap.manifest);
+            context.add_moves(&self.snap.manifest, self.snap);
+        }
+
         let obligation = self.packets[index].request.obligation_id;
         if self
             .plan
@@ -270,8 +273,10 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         for &i in batch {
             context.add_packet(&self.packets[i], &self.packet_evidence[i], self.snap);
         }
-        context.add_changes(&self.snap.manifest);
-        context.add_moves(&self.snap.manifest, self.snap);
+        if self.review_scope == ReviewScope::Change {
+            context.add_changes(&self.snap.manifest);
+            context.add_moves(&self.snap.manifest, self.snap);
+        }
 
         let units: Vec<ReviewUnitId> = batch
             .iter()

@@ -4,13 +4,13 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 
-use sych_core::analysis::packet_evidence;
+use sych_core::analysis::{merge_overlapping, packet_evidence};
 use sych_core::architecture;
 use sych_core::broker::{
-    BrokerInput, EvidencePacket, PacketResolution, build_packets, context_gaps, context_limited,
-    unshown_changes,
+    BrokerInput, EvidencePacket, PacketResolution, SeedMode, build_packets, context_gaps,
+    context_limited, unshown_changes,
 };
-use sych_core::config::Role;
+use sych_core::config::{Budget, Role};
 use sych_core::db_schema;
 use sych_core::model::{Limits as ModelLimits, Purpose};
 use sych_core::scan::scan;
@@ -21,21 +21,39 @@ use sych_core::{
 };
 use sych_storage::{RunHandle, RunLedger, Storage};
 
-use crate::analysis::{DiscoveryScope, Engine, Outcome, PassStatus};
+use crate::analysis::{DiscoveryScope, Engine, Outcome, PassStatus, ReviewScope};
 use crate::backend::Routing;
 
 use super::checkpoints;
+use super::project;
 use super::routing;
 use super::session::Session;
 use super::usage::usage;
 
 impl Session<'_> {
+    fn purpose(&self) -> Purpose {
+        if self.project() {
+            Purpose::Project
+        } else {
+            Purpose::Analysis
+        }
+    }
+
+    fn run_budget(&self) -> Budget {
+        ModelLimits::new(self.budgets, self.purpose()).run
+    }
+
     pub(super) fn packets(&self, run: &RunHandle) -> Vec<EvidencePacket> {
         let head_compiled = self
             .facts
             .ci
             .iter()
             .any(|r| r.compiled(&self.snap.snapshot));
+        let seed_mode = if self.project() {
+            SeedMode::WholeFile
+        } else {
+            SeedMode::DiffHunks
+        };
         let build = |limits| {
             build_packets(
                 &BrokerInput {
@@ -55,12 +73,13 @@ impl Session<'_> {
                     db_schema: &self.facts.db_schema,
                     error_contracts: self.facts.error_contracts.as_ref(),
                     limits,
+                    seed_mode,
                 },
                 self.snap,
             )
         };
         let mut packets = build(self.limits);
-        let cap = self.budgets.analysis.max_input_tokens;
+        let cap = self.run_budget().max_input_tokens;
         if let Some(fitted) = cap.and_then(|cap| {
             let model_packets: Vec<EvidencePacket> = packets
                 .iter()
@@ -101,12 +120,15 @@ impl Session<'_> {
             .map(|p| packet_evidence(p, &self.snap.snapshot, self.now))
             .collect::<Result<Vec<_>, _>>()
             .context("cannot hash packets")?;
-        let limits = ModelLimits::new(self.budgets, Purpose::Analysis);
-        let deadline = self
-            .budgets
-            .analysis
-            .active_deadline_seconds
-            .and_then(|s| self.now.checked_add(Duration::from_secs(s.into())).ok());
+        let purpose = self.purpose();
+        let raw_limits = ModelLimits::new(self.budgets, purpose);
+        // Leave one attempt for the bounded project synthesis call inside `budgets.project`.
+        let limits = if self.project() && raw_limits.run.max_attempts.is_some_and(|cap| cap >= 4) {
+            raw_limits.reserving(1)
+        } else {
+            raw_limits
+        };
+        let (deadline, analysis_deadline) = self.analysis_deadlines(&raw_limits);
         let evidence: Vec<Evidence> = self.evidence().chain(&packet_evidence).cloned().collect();
         let reuse = checkpoints::parent(storage, run, self.parent.run()).await;
         tracing::info!(reusable = reuse.len(), "parent checkpoints read");
@@ -118,7 +140,7 @@ impl Session<'_> {
         let shown = reviewer.and_then(|r| r.max_shown_tokens_per_call);
         let units = reviewer.and_then(|r| r.max_units_per_call);
         let engine = Engine {
-            router: model.router(&ledger, run.id, Purpose::Analysis, limits, deadline, reuse),
+            router: model.router(&ledger, run.id, purpose, limits, analysis_deadline, reuse),
             snap: self.snap,
             plan: self.plan,
             packets,
@@ -133,15 +155,29 @@ impl Session<'_> {
             batch_tokens: shown.map_or(self.limits.request_tokens, |s| {
                 s.min(self.limits.request_tokens)
             }),
-            batch_units: units.map_or(usize::MAX, |u| usize::try_from(u).unwrap_or(usize::MAX)),
-            risk_audit: self.risk_audit,
+            batch_units: units.map_or(if self.project() { 1 } else { usize::MAX }, |u| {
+                usize::try_from(u).unwrap_or(usize::MAX)
+            }),
+            risk_audit: self.risk_audit && !self.project(),
             verify: self.verify,
-            discovery_scope: self.discovery_scope,
-            expansion_rounds: self.expansion_rounds,
+            discovery_scope: if self.project() {
+                DiscoveryScope::AllUnits
+            } else {
+                self.discovery_scope
+            },
+            review_scope: if self.project() {
+                ReviewScope::Project
+            } else {
+                ReviewScope::Change
+            },
+            expansion_rounds: if self.project() {
+                0
+            } else {
+                self.expansion_rounds
+            },
             intent: self.intent.as_deref(),
-            parallel: self
-                .budgets
-                .analysis
+            parallel: raw_limits
+                .run
                 .max_parallel_calls
                 .map_or(1, |n| usize::try_from(n).unwrap_or(1)),
             language: self.language,
@@ -153,34 +189,11 @@ impl Session<'_> {
             Some(frozen) => engine.replay(frozen.to_vec()).await,
             None => engine.run().await,
         };
-        for route in &mut outcome.record.routes {
-            if let Some(Ok(r)) = model.profiles.get(&route.profile) {
-                route.reasoning_effort = r.reasoning_effort;
-                route.upstreams.clone_from(&r.upstreams);
-            }
-        }
-        tracing::info!(
-            attempts = outcome.record.attempts.len(),
-            assessments = outcome.assessments.len(),
-            candidates = outcome.candidates.len(),
-            findings = outcome.findings.len(),
-            limit_reached = outcome.limit_reached,
-            reused = outcome
-                .record
-                .passes
-                .iter()
-                .filter(|p| p.reused_from.is_some())
-                .count(),
-            "model analysis finished"
-        );
-        for pass in &outcome.record.passes {
-            if let Some(error) = &pass.checkpoint_error {
-                tracing::warn!(run = %run.id, template = %pass.template, %error, "checkpoint not kept");
-            }
-        }
+        log_analysis_outcome(run, model, &mut outcome);
         Ok(ModelAnalysis {
             outcome,
             packet_evidence,
+            deadline,
         })
     }
 
@@ -242,26 +255,26 @@ impl Session<'_> {
         let mut all_assessments = self.deterministic.assessments.clone();
         all_assessments.extend(assessments);
         let assessments = context_limited(plan, packets, all_assessments);
-        let mut task_gaps = analysis.map_or_else(Vec::new, |a| a.outcome.gaps.clone());
-        task_gaps.extend(self.packet_context_gaps(packets));
-        // Only a run whose models searched packets can have missed a changed line in a searched unit.
-        if analysis.is_some() {
-            let model_manifest = self.model_searched_manifest();
-            if !model_manifest.files.is_empty() {
-                task_gaps.extend(unshown_changes(&model_manifest, plan, packets));
-            }
-        }
-
-        task_gaps.extend(self.ci_gaps.iter().cloned());
-        task_gaps.extend(self.routing_gaps.iter().cloned());
-        task_gaps.extend(architecture::gaps(&self.facts.architecture, self.project()));
-        task_gaps.extend(db_schema::gaps(&self.facts.db_schema));
+        let task_gaps = self.collect_task_gaps(packets, analysis);
         let mut questions = self.deterministic.questions.clone();
         if let Some(a) = analysis {
             questions.extend(a.outcome.questions.iter().cloned());
         }
 
-        let findings = self.with_static(findings, now);
+        let mut model_findings = findings.to_vec();
+        if let Some(meta) = &self.project_meta
+            && !self.prior_model_findings.is_empty()
+        {
+            model_findings.extend(project::carry_forward_findings(
+                self.snap,
+                &meta.carried_forward,
+                &self.prior_model_findings,
+            ));
+            model_findings = merge_overlapping(model_findings);
+        }
+
+        let findings = self.with_static(&model_findings, now);
+
         let reduced = reduce(&ReduceInput {
             plan,
             assessments: &assessments,
@@ -290,7 +303,8 @@ impl Session<'_> {
             target: self.target.clone(),
             routing: routing_info,
         };
-        let result = finalize(info, plan, policy, &evidence, outcome, reduced);
+        let mut result = finalize(info, plan, policy, &evidence, outcome, reduced);
+        result.project_review.clone_from(&self.project_meta);
         Ok((external, evidence, result, all))
     }
 }
@@ -298,9 +312,83 @@ impl Session<'_> {
 pub(super) struct ModelAnalysis {
     pub(super) outcome: Outcome,
     pub(super) packet_evidence: Vec<Evidence>,
+    pub(super) deadline: Option<Timestamp>,
+}
+
+fn log_analysis_outcome(run: &RunHandle, model: &Routing, outcome: &mut Outcome) {
+    for route in &mut outcome.record.routes {
+        if let Some(Ok(r)) = model.profiles.get(&route.profile) {
+            route.reasoning_effort = r.reasoning_effort;
+            route.upstreams.clone_from(&r.upstreams);
+        }
+    }
+    tracing::info!(
+        attempts = outcome.record.attempts.len(),
+        assessments = outcome.assessments.len(),
+        candidates = outcome.candidates.len(),
+        findings = outcome.findings.len(),
+        limit_reached = outcome.limit_reached,
+        reused = outcome
+            .record
+            .passes
+            .iter()
+            .filter(|p| p.reused_from.is_some())
+            .count(),
+        "model analysis finished"
+    );
+    for pass in &outcome.record.passes {
+        if let Some(error) = &pass.checkpoint_error {
+            tracing::warn!(run = %run.id, template = %pass.template, %error, "checkpoint not kept");
+        }
+    }
 }
 
 impl Session<'_> {
+    fn analysis_deadlines(
+        &self,
+        raw_limits: &ModelLimits,
+    ) -> (Option<Timestamp>, Option<Timestamp>) {
+        let started = Timestamp::now();
+        let deadline = raw_limits
+            .run
+            .active_deadline_seconds
+            .and_then(|s| started.checked_add(Duration::from_secs(s.into())).ok());
+        // Reserve 90s inside `budgets.project.active_deadline_seconds` for the final synthesis call.
+        let analysis_deadline = if self.project()
+            && raw_limits
+                .run
+                .active_deadline_seconds
+                .is_some_and(|s| s >= 240)
+        {
+            deadline.and_then(|d| d.checked_sub(Duration::from_secs(90)).ok())
+        } else {
+            deadline
+        };
+        (deadline, analysis_deadline)
+    }
+
+    fn collect_task_gaps(
+        &self,
+        packets: &[EvidencePacket],
+        analysis: Option<&ModelAnalysis>,
+    ) -> Vec<String> {
+        let mut task_gaps = analysis.map_or_else(Vec::new, |a| a.outcome.gaps.clone());
+        task_gaps.extend(self.packet_context_gaps(packets));
+        // Only a run whose models searched packets can have missed a changed line in a searched unit.
+        if analysis.is_some() {
+            let model_manifest = self.model_searched_manifest();
+            if !model_manifest.files.is_empty() {
+                task_gaps.extend(unshown_changes(&model_manifest, self.plan, packets));
+            }
+        }
+
+        task_gaps.extend(self.ci_gaps.iter().cloned());
+        task_gaps.extend(self.routing_gaps.iter().cloned());
+        task_gaps.extend(architecture::gaps(&self.facts.architecture, self.project()));
+        task_gaps.extend(db_schema::gaps(&self.facts.db_schema));
+        task_gaps
+    }
+
     fn unit_uses_model_packets(&self, unit_id: ReviewUnitId) -> bool {
         match self.discovery_scope {
             DiscoveryScope::AllUnits => true,
@@ -348,7 +436,7 @@ impl Session<'_> {
     }
 
     fn model_searched_manifest(&self) -> DiffManifest {
-        if self.discovery_scope == DiscoveryScope::AllUnits {
+        if self.discovery_scope == DiscoveryScope::AllUnits && !self.project() {
             return self.snap.manifest.clone();
         }
 

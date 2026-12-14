@@ -11,9 +11,11 @@ use serde_json::{Value, json};
 use sych_adapters::git::{LocalSnapshot, SnapshotRequest};
 use sych_adapters::openrouter::CAPABILITIES;
 use sych_adapters::syntax;
-use sych_app::analysis::{DiscoveryScope, Engine, Outcome};
+use sych_app::analysis::{DiscoveryScope, Engine, Outcome, ReviewScope};
 use sych_core::analysis::{Discovered, PriorRevisionContext, packet_evidence};
-use sych_core::broker::{BrokerInput, EvidencePacket, Limits as BrokerLimits, build_packets};
+use sych_core::broker::{
+    BrokerInput, EvidencePacket, Limits as BrokerLimits, SeedMode, build_packets,
+};
 use sych_core::config::{
     BillingKind, Budgets, Enforcement, RepositoryPolicy, ReviewProfile, ServerConfig,
 };
@@ -286,6 +288,7 @@ fn packets(
             db_schema: &[],
             error_contracts: None,
             limits: BrokerLimits::from_settings(&policy.config.context),
+            seed_mode: SeedMode::DiffHunks,
         },
         snap,
     );
@@ -380,6 +383,7 @@ pub async fn run_reusing(
         risk_audit: true,
         verify,
         discovery_scope,
+        review_scope: ReviewScope::Change,
         expansion_rounds: policy.config.context.expansion_rounds,
         intent: Some("fix: keep the guard for missing items"),
         parallel: budgets

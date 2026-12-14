@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use sych_core::broker::{
     BrokerInput, EvidencePacket, Limits, OpStatus, Operation, Ops, PacketResolution, Priority,
-    Purpose, REQUIRED_OVER_BUDGET, Relation, SymbolRef, build_packets, context_gaps,
+    Purpose, REQUIRED_OVER_BUDGET, Relation, SeedMode, SymbolRef, build_packets, context_gaps,
     context_limited,
 };
 use sych_core::config::{PolicyFiles, RepositoryPolicy, ServerConfig};
@@ -24,6 +24,7 @@ mod compiled;
 mod generated;
 mod ledger;
 mod lint;
+mod project;
 mod syntax;
 mod unshown;
 
@@ -281,6 +282,7 @@ fn run_built(
         db_schema: &[],
         error_contracts: None,
         limits,
+        seed_mode: SeedMode::DiffHunks,
     };
     let packets = build_packets(&input, &Reader::new());
     (plan, packets)

@@ -6,9 +6,9 @@ use serde::{Deserialize, Serialize};
 use crate::config::{BillingKind, Enforcement};
 use crate::{
     Candidate, Coverage, EvidenceManifestId, ExecutionOutcome, Finding, FindingId, MicroUsd,
-    Obligation, ObligationId, PolicySnapshotId, ProjectHistory, Recommendation, RepoPath, ResultId,
-    ReviewRouting, ReviewTarget, ReviewUnitId, RiskLevel, RunId, SchemaVersion, SourceSnapshotId,
-    Timestamp,
+    Obligation, ObligationId, PolicySnapshotId, ProjectHistory, ProjectReviewMeta, Recommendation,
+    RepoPath, ResultId, ReviewRouting, ReviewTarget, ReviewUnitId, RiskLevel, RunId, SchemaVersion,
+    SourceSnapshotId, Timestamp,
 };
 
 /// Related changes reviewed together around one contract or behavior.
@@ -209,4 +209,7 @@ pub struct ReviewResult {
     /// Project review trend compared with an earlier project review in the store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_history: Option<ProjectHistory>,
+    /// Selection provenance, continuation state, and advisory synthesis of a `--project` model run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_review: Option<ProjectReviewMeta>,
 }

@@ -34,6 +34,7 @@ mod plan;
 mod policy;
 mod primitives;
 pub mod project_history;
+pub mod project_review;
 pub mod publication;
 mod reduce;
 mod report_view;
@@ -71,6 +72,10 @@ pub use plan::*;
 pub use policy::*;
 pub use primitives::*;
 pub use project_history::{HistoryCounts, HistoryFinding, HistoryStatus, ProjectHistory};
+pub use project_review::{
+    CarriedFile, FileChurn, ProjectReviewMeta, ProjectSynthesis, SelectedFile, SelectionSignals,
+    SynthesisTheme,
+};
 pub use reduce::*;
 pub use report_view::*;
 pub use result::*;

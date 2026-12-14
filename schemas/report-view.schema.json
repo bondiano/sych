@@ -61,6 +61,17 @@
         }
       ]
     },
+    "project_review": {
+      "description": "Selection provenance, continuation state, and advisory synthesis of a `--project` model run.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProjectReviewMeta"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "schema_version": {
       "$ref": "#/$defs/SchemaVersion"
     }
@@ -287,6 +298,27 @@
         "source",
         "ci",
         "environment"
+      ]
+    },
+    "CarriedFile": {
+      "description": "An unchanged file already reviewed in an earlier run of a `--continue` chain.",
+      "type": "object",
+      "properties": {
+        "blob_oid": {
+          "$ref": "#/$defs/GitObjectId"
+        },
+        "from_run_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "path": {
+          "$ref": "#/$defs/RepoPath"
+        }
+      },
+      "required": [
+        "path",
+        "blob_oid",
+        "from_run_id"
       ]
     },
     "Change": {
@@ -1220,6 +1252,56 @@
         "counts"
       ]
     },
+    "ProjectReviewMeta": {
+      "description": "Selection provenance, continuation state, and advisory synthesis of a `--project` model run.",
+      "type": "object",
+      "properties": {
+        "carried_forward": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CarriedFile"
+          }
+        },
+        "continued_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "max_units": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "selected": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SelectedFile"
+          }
+        },
+        "synthesis": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectSynthesis"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "window_days": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "window_days",
+        "max_units"
+      ]
+    },
     "ProjectScope": {
       "description": "A project review: the whole head, or the files `paths` globs match, against the empty tree\nas an explicit diff base; `target_tip` is the committed head whose policy is read.",
       "type": "object",
@@ -1234,6 +1316,36 @@
       },
       "required": [
         "paths"
+      ]
+    },
+    "ProjectSynthesis": {
+      "description": "Advisory synthesis produced over verified findings and static facts (never source code).\nNever changes `recommendation`, `coverage`, or `findings`.",
+      "type": "object",
+      "properties": {
+        "advisory": {
+          "description": "Always `true`: synthesis is advice, never a verdict or finding.",
+          "type": "boolean"
+        },
+        "dropped_citations": {
+          "description": "Citations dropped by the engine because they did not name a verified finding in this run.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "summary": {
+          "type": "string"
+        },
+        "themes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SynthesisTheme"
+          }
+        }
+      },
+      "required": [
+        "advisory",
+        "summary",
+        "themes"
       ]
     },
     "Provenance": {
@@ -2190,6 +2302,99 @@
         "excluded"
       ]
     },
+    "SelectedFile": {
+      "description": "One file selected for model review in a project run, with its deterministic rank and reason.",
+      "type": "object",
+      "properties": {
+        "blob_oid": {
+          "$ref": "#/$defs/GitObjectId"
+        },
+        "breadth_pick": {
+          "description": "`true` when picked in the breadth pass to represent its bucket; `false` when picked by\nremaining global risk rank.",
+          "type": "boolean"
+        },
+        "bucket": {
+          "description": "Top-level crate, package, or module bucket this file represents.",
+          "type": "string"
+        },
+        "path": {
+          "$ref": "#/$defs/RepoPath"
+        },
+        "rank": {
+          "description": "1-based global risk rank among all eligible files in scope.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "reason": {
+          "description": "Short explanation of why this file was selected.",
+          "type": "string"
+        },
+        "score": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "signals": {
+          "$ref": "#/$defs/SelectionSignals"
+        }
+      },
+      "required": [
+        "path",
+        "blob_oid",
+        "rank",
+        "bucket",
+        "score",
+        "breadth_pick",
+        "signals",
+        "reason"
+      ]
+    },
+    "SelectionSignals": {
+      "description": "Deterministic risk signals recorded for each selected file.",
+      "type": "object",
+      "properties": {
+        "commits": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "fan_in": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "fix_commits": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "lines": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "static_findings": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "tested": {
+          "description": "`Some(true)` when a SCIP-indexed test references the file, `Some(false)` when SCIP\nindexed the file with no test references, `None` when no SCIP index covers it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "commits",
+        "fix_commits",
+        "lines",
+        "static_findings",
+        "fan_in"
+      ]
+    },
     "Severity": {
       "type": "string",
       "enum": [
@@ -2332,6 +2537,39 @@
         "SEMANTIC_ARGUMENT",
         "EXPLICIT_RULE",
         "PREFERENCE"
+      ]
+    },
+    "SynthesisTheme": {
+      "description": "One advisory priority theme grouping verified findings.",
+      "type": "object",
+      "properties": {
+        "finding_ids": {
+          "description": "Verified finding IDs cited by this theme (never fabricated or unverified).",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "priority": {
+          "description": "1-based priority order (1 = address first).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "recommendation": {
+          "description": "Advisory recommendation: what to fix first and why.",
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "priority",
+        "finding_ids",
+        "recommendation"
       ]
     },
     "TrustClass": {

@@ -1,6 +1,7 @@
 //! Local Git snapshot service.
 
 mod attributes;
+mod churn;
 mod command;
 mod fetch;
 mod local_head;

@@ -6,10 +6,12 @@ use std::fs;
 use serde_json::{Value, json};
 use sych_adapters::git::{LocalSnapshot, SnapshotRequest};
 use sych_adapters::{error_contract, syntax};
-use sych_app::analysis::{DiscoveryScope, Engine, Outcome};
+use sych_app::analysis::{DiscoveryScope, Engine, Outcome, ReviewScope};
 use sych_app::render::{PolicyReview, Report};
 use sych_core::analysis::{PriorRevisionContext, packet_evidence};
-use sych_core::broker::{BrokerInput, EvidencePacket, Limits as BrokerLimits, build_packets};
+use sych_core::broker::{
+    BrokerInput, EvidencePacket, Limits as BrokerLimits, SeedMode, build_packets,
+};
 use sych_core::config::{Budgets, EffectiveConfig, PolicyDiff, PolicyInput, ServerInput};
 use sych_core::effects::EffectLedger;
 use sych_core::model::{ModelReply, ModelRequest, ProviderError, Speaker};
@@ -173,6 +175,7 @@ pub async fn run_engine(
         risk_audit: true,
         verify: true,
         discovery_scope: DiscoveryScope::AllUnits,
+        review_scope: ReviewScope::Change,
         expansion_rounds: 0,
         intent: None,
         parallel: 1,
@@ -226,6 +229,7 @@ fn build_run_packets(
             db_schema: &[],
             error_contracts: facts.error_contracts.as_ref(),
             limits: BrokerLimits::from_settings(&effective.repository.config.context),
+            seed_mode: SeedMode::DiffHunks,
         },
         snap,
     )

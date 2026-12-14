@@ -12,10 +12,10 @@ use crate::architecture::{ArchitectureFacts, PICTURE};
 use crate::{
     AlsoFinding, CandidateId, CodeRef, Coverage, Evidence, ExecutionOutcome, Finding,
     FindingCategory, FindingId, HistoryStatus, Lifecycle, Obligation, ObligationId,
-    ObligationStatus, PathGap, PolicySnapshot, ProjectHistory, Provenance, Recommendation,
-    ResultId, ReviewLanguage, ReviewResult, ReviewRouting, RunId, SchemaVersion, ScopeManifest,
-    Severity, Sha256Digest, SkippedCheck, SourceSnapshot, Support, Timestamp, UsageSummary,
-    VerificationStatus, redact,
+    ObligationStatus, PathGap, PolicySnapshot, ProjectHistory, ProjectReviewMeta, Provenance,
+    Recommendation, ResultId, ReviewLanguage, ReviewResult, ReviewRouting, RunId, SchemaVersion,
+    ScopeManifest, Severity, Sha256Digest, SkippedCheck, SourceSnapshot, Support, Timestamp,
+    UsageSummary, VerificationStatus, redact,
 };
 
 mod links;
@@ -42,6 +42,9 @@ pub struct ReportView {
     /// Project review trend compared with an earlier project review in the store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_history: Option<ProjectHistory>,
+    /// Selection provenance, continuation state, and advisory synthesis of a `--project` model run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_review: Option<ProjectReviewMeta>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -524,6 +527,7 @@ impl ReportView {
             policy: None,
             evidence: Vec::new(),
             project_history: result.project_history.as_ref().map(ProjectHistory::clean),
+            project_review: result.project_review.as_ref().map(ProjectReviewMeta::clean),
         }
     }
 }

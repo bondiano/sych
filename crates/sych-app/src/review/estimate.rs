@@ -7,11 +7,18 @@ use std::fmt::Write;
 
 use serde::Serialize;
 use sych_core::config::{BillingKind, Budget, Role};
-use sych_core::{MicroUsd, ReviewDepthMode, ReviewPlan, ReviewRouting};
+use sych_core::{MicroUsd, ProjectReviewMeta, ReviewDepthMode, ReviewPlan, ReviewRouting};
 
 use crate::backend::Routing;
 use crate::errors::Failure;
 use crate::render::tag;
+
+/// Whether an estimate bounds a change review (`budgets.analysis`) or a project review (`budgets.project`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EstimateScope {
+    Change,
+    Project,
+}
 
 /// Output cap of one request when the budget sets none, as the gateway reserves it.
 const DEFAULT_OUTPUT_PER_REQUEST: u64 = 2_000;
@@ -81,18 +88,21 @@ pub enum Gate {
 
 /// Applies `gate` to a planned review: `Some` is the estimate to return in its place; a
 /// declined one stops before any model call.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn check(
     gate: Gate,
     plan: &ReviewPlan,
     routing: Option<&Routing>,
     budget: &Budget,
     depth: Option<&ReviewRouting>,
+    scope: EstimateScope,
+    project_meta: Option<&ProjectReviewMeta>,
 ) -> Result<Option<Estimate>, Failure> {
     match gate {
         Gate::Run => Ok(None),
-        Gate::Estimate => Ok(Some(of(plan, routing, budget, depth))),
+        Gate::Estimate => Ok(Some(of(plan, routing, budget, depth, scope, project_meta))),
         Gate::Confirm { above, ask } => {
-            let estimate = of(plan, routing, budget, depth);
+            let estimate = of(plan, routing, budget, depth, scope, project_meta);
             if estimate.above(above) && !ask(&estimate) {
                 return Err(Failure::Cancelled(
                     "not confirmed; no model was called and no run was stored".into(),
@@ -112,14 +122,27 @@ impl Estimate {
 }
 
 /// The estimate of a review with this plan, over `routing` (none: no model, no cost) within
-/// the analysis `budget`.
+/// the analysis or project `budget`.
 pub fn of(
     plan: &ReviewPlan,
     routing: Option<&Routing>,
     budget: &Budget,
     depth: Option<&ReviewRouting>,
+    scope: EstimateScope,
+    project_meta: Option<&ProjectReviewMeta>,
 ) -> Estimate {
-    let units = plan.scope.units.iter().map(|u| u.title.clone()).collect();
+    let budget_name = match scope {
+        EstimateScope::Change => "analysis",
+        EstimateScope::Project => "project",
+    };
+    let units = match project_meta {
+        Some(meta) if !meta.selected.is_empty() => meta
+            .selected
+            .iter()
+            .map(|s| format!("{} — {}", s.path, s.reason))
+            .collect(),
+        _ => plan.scope.units.iter().map(|u| u.title.clone()).collect(),
+    };
     let left_out = plan
         .unreviewed
         .iter()
@@ -141,33 +164,49 @@ pub fn of(
         quota_attempts: None,
         routes: Vec::new(),
         routing: depth.cloned(),
-        budget: "analysis",
+        budget: budget_name,
     };
     let Some(routing) = routing else {
         return estimate;
     };
 
     let fast_static = depth.is_some_and(|d| d.selected_mode == ReviewDepthMode::FastStatic);
-    let skip_role = fast_static.then_some(Role::RiskAuditor);
+    let skip_role = (fast_static || scope == EstimateScope::Project).then_some(Role::RiskAuditor);
     estimate.routes = routes(routing, skip_role);
-    estimate.calls = vec![
-        Calls {
-            pass: "discovery",
-            up_to: Some(plan.scope.units.len()),
-        },
-        Calls {
-            pass: "rule review",
-            up_to: Some(plan.obligations.len()),
-        },
-        Calls {
-            pass: if fast_static {
-                "verification and repair"
-            } else {
-                "verification, expansion and repair"
+    estimate.calls = match scope {
+        EstimateScope::Change => vec![
+            Calls {
+                pass: "discovery",
+                up_to: Some(plan.scope.units.len()),
             },
-            up_to: None,
-        },
-    ];
+            Calls {
+                pass: "rule review",
+                up_to: Some(plan.obligations.len()),
+            },
+            Calls {
+                pass: if fast_static {
+                    "verification and repair"
+                } else {
+                    "verification, expansion and repair"
+                },
+                up_to: None,
+            },
+        ],
+        EstimateScope::Project => vec![
+            Calls {
+                pass: "discovery",
+                up_to: Some(plan.scope.units.len()),
+            },
+            Calls {
+                pass: "verification and repair",
+                up_to: None,
+            },
+            Calls {
+                pass: "synthesis",
+                up_to: Some(usize::from(!plan.scope.units.is_empty())),
+            },
+        ],
+    };
 
     bound(&mut estimate, budget);
     estimate

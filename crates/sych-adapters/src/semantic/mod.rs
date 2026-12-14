@@ -20,7 +20,7 @@ mod tsproject;
 
 pub(crate) use profiles::toolchain;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -74,12 +74,22 @@ struct Target {
     generated: bool,
 }
 
-fn targets(files: &[FileChange], side: SourceSide) -> BTreeMap<Language, Vec<Target>> {
+fn targets(
+    files: &[FileChange],
+    side: SourceSide,
+    only_paths: Option<&BTreeSet<RepoPath>>,
+) -> BTreeMap<Language, Vec<Target>> {
     let mut out: BTreeMap<Language, Vec<Target>> = BTreeMap::new();
     for file in files {
         let Some(file_side) = file.side(side) else {
             continue;
         };
+        if let Some(allowed) = only_paths
+            && !allowed.contains(&file_side.path)
+        {
+            continue;
+        }
+
         let Some((language, language_id)) = source_language(file_side.path.as_str()) else {
             continue;
         };
@@ -102,9 +112,31 @@ pub fn collect(
     snapshot: &LocalSnapshot,
     options: &Options<'_>,
 ) -> Result<Vec<SemanticFacts>, SnapshotError> {
+    collect_for_paths(snapshot, options, None)
+}
+
+/// Like [`collect`], optionally narrowing queried files to `only_paths` (used by `--project`
+/// reviews so language servers query only the selected files instead of the whole repository).
+#[tracing::instrument(level = "info", name = "semantic", skip_all, fields(snapshot = %snapshot.snapshot.id.0))]
+pub fn collect_for_paths(
+    snapshot: &LocalSnapshot,
+    options: &Options<'_>,
+    only_paths: Option<&BTreeSet<RepoPath>>,
+) -> Result<Vec<SemanticFacts>, SnapshotError> {
+    let filtered_options = Options {
+        resolve: options.resolve,
+        // A path-filtered subset must not collide with full-snapshot cache entries.
+        cache: if only_paths.is_some() {
+            None
+        } else {
+            options.cache
+        },
+        tooling: options.tooling,
+        state_dir: options.state_dir,
+    };
     let mut facts = Vec::new();
     for side in [SourceSide::DiffBase, SourceSide::Head] {
-        let by_language = targets(&snapshot.manifest.files, side);
+        let by_language = targets(&snapshot.manifest.files, side, only_paths);
         if by_language.is_empty() {
             continue;
         }
@@ -123,7 +155,7 @@ pub fn collect(
             materialized,
         };
         for (language, files) in by_language {
-            let analyzed = workspace.analyze(language, &files, options);
+            let analyzed = workspace.analyze(language, &files, &filtered_options);
             facts.push(analyzed.map_err(|err| SnapshotError::Unavailable {
                 reason_code: "TOOLING_UNAVAILABLE",
                 detail: err.to_string(),
@@ -455,9 +487,9 @@ mod tests {
             "limitations": []
         }))
         .expect("file change");
-        let head = targets(slice::from_ref(&file), SourceSide::Head);
+        let head = targets(slice::from_ref(&file), SourceSide::Head, None);
         assert_eq!(head[&Language::Rust][0].ranges, [(3, 3)]);
-        let base = targets(&[file], SourceSide::DiffBase);
+        let base = targets(&[file], SourceSide::DiffBase, None);
         assert_eq!(base[&Language::Rust][0].ranges, [(4, 4)]);
     }
 }

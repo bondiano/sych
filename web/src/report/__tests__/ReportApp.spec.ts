@@ -399,4 +399,60 @@ describe('ReportApp', () => {
     expect(wrapper.get(`[id="finding-${compared.findings[0]!.id}"]`).text()).toContain('new')
     expect(wrapper.get(`[id="finding-${compared.findings[1]!.id}"]`).text()).toContain('remaining')
   })
+
+  it('renders project selection reasons and advisory synthesis themes', () => {
+    const view = sampleView('en')
+    view.project_review = {
+      window_days: 90,
+      max_units: 12,
+      continued_from: '0192f000-0000-7000-8000-000000000008',
+      selected: [
+        {
+          path: 'src/orders.rs',
+          blob_oid: 'sha1:' + '1'.repeat(40),
+          rank: 1,
+          bucket: 'src',
+          score: 215,
+          breadth_pick: true,
+          signals: {
+            commits: 6,
+            fix_commits: 2,
+            lines: 180,
+            static_findings: 1,
+            fan_in: 4,
+            tested: false,
+          },
+          reason: 'top risk in src (score 215): 6 commits (2 fix), 1 static findings, fan-in 4',
+        },
+      ],
+      carried_forward: [
+        {
+          path: 'src/lib.rs',
+          blob_oid: 'sha1:' + '2'.repeat(40),
+          from_run_id: '0192f000-0000-7000-8000-000000000008',
+        },
+      ],
+      synthesis: {
+        advisory: true,
+        summary: 'Address arithmetic overflow in order totals before minor naming cleanup.',
+        themes: [
+          {
+            title: 'Integer overflow in billing math',
+            priority: 1,
+            finding_ids: [view.findings[0]!.id],
+            recommendation: 'Use checked_mul to prevent silent wraparound.',
+          },
+        ],
+      },
+    }
+    const wrapper = mount(ReportApp, { props: { view } })
+    const syn = wrapper.get('[data-section="synthesis"]').text()
+    expect(syn).toContain('advisory synthesis')
+    expect(syn).toContain('Integer overflow in billing math')
+    expect(syn).toContain('Unchecked order total')
+    const sel = wrapper.get('[data-section="selection"]').text()
+    expect(sel).toContain('src/orders.rs')
+    expect(sel).toContain('top risk in src')
+    expect(sel).toContain('1 carried forward')
+  })
 })

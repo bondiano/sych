@@ -8,6 +8,33 @@ change CLI flags, JSON schemas, or the database schema.
 
 ### Added
 
+- **Project review with models (`sych review --project`, `--continue`,
+  `budgets.project`).** `sych review --project` now runs model-backed review by
+  default when a model route is configured (`--models fake` keeps the free
+  static-only run):
+  - Deterministic risk + breadth file selection picks up to 8 files per run
+    from 90-day Git churn and fix commits, free static findings (weighted toward
+    defects, rule violations and `MEDIUM+` issues), SCIP fan-in and test
+    coverage, and file size, covering every top-level crate/package/module
+    first while excluding vendored, generated, lockfile, binary, secret and
+    `review.fixture_paths` paths and listing the rest as `PROJECT_UNSELECTED`.
+  - Whole-file packet seeding (`SeedMode::WholeFile`, 32 000-byte per-unit
+    budget, monotonic split ordering) feeds full `HEAD` files with depth-1
+    neighbours into existing-code discovery (`project_discovery@1`, defects
+    first, improvements and nits allowed) and unchanged `verify@10`.
+  - A new `budgets.project` class (`Purpose::Project`, calibrated defaults:
+    `$1.50`, 48 attempts, `1_280_000` in / `360_000` out tokens, `8_000`/req,
+    4 parallel calls, `1_200 s` deadline with 1 attempt and `90 s` reserved for
+    synthesis) integrates with `--estimate` and terminal confirmation.
+  - Bounded advisory synthesis (`project_synthesis@1`, role `explainer`) groups
+    verified findings and static-fact counts (never source code) into
+    prioritized themes citing only valid finding IDs without affecting
+    `recommendation` or `coverage`.
+  - `--continue [RUN]` extends an earlier project review to unselected files,
+    carrying forward completed unchanged files and their verified findings
+    without re-paying while retrying units whose discovery stopped on budget or
+    provider errors.
+
 - **`sych config bootstrap`.** It writes a first `.sych/` policy from what the
   repository already holds at `HEAD` (Git blobs, not the working tree). The
   static pass runs without a model: review profiles where the migration,

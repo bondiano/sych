@@ -1,6 +1,7 @@
 //! Semantic facts from pinned language servers and diagnostics of pinned linters, downloaded
 //! and cached on first use.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
@@ -12,7 +13,7 @@ use sych_adapters::{architecture, lint};
 use sych_core::architecture::ArchitectureFacts;
 use sych_core::config::{ArchitectureSettings, Tooling};
 use sych_core::rule_checks::ScipProject;
-use sych_core::{LintFacts, SemanticFacts};
+use sych_core::{LintFacts, RepoPath, SemanticFacts};
 
 use crate::errors::Failure;
 use crate::storage::block_on;
@@ -22,6 +23,23 @@ use crate::storage::block_on;
 pub fn collect_facts(
     snap: &LocalSnapshot,
     tooling: &Tooling,
+) -> anyhow::Result<Vec<SemanticFacts>> {
+    collect_facts_filtered(snap, tooling, None)
+}
+
+/// Like [`collect_facts`], narrowing language-server queries to `only_paths`.
+pub fn collect_facts_for_paths(
+    snap: &LocalSnapshot,
+    tooling: &Tooling,
+    only_paths: &BTreeSet<RepoPath>,
+) -> anyhow::Result<Vec<SemanticFacts>> {
+    collect_facts_filtered(snap, tooling, Some(only_paths))
+}
+
+fn collect_facts_filtered(
+    snap: &LocalSnapshot,
+    tooling: &Tooling,
+    only_paths: Option<&BTreeSet<RepoPath>>,
 ) -> anyhow::Result<Vec<SemanticFacts>> {
     let root = default_cache_root()
         .ok_or_else(|| Failure::invalid("no tool cache directory (set SYCH_TOOLS_DIR or HOME)"))?;
@@ -38,7 +56,7 @@ pub fn collect_facts(
         tooling,
         state_dir: &state_dir,
     };
-    semantic::collect(snap, &options).context("semantic facts")
+    semantic::collect_for_paths(snap, &options, only_paths).context("semantic facts")
 }
 
 /// Pinned linters on the head's changed files and easement on the projects the diff touches;
