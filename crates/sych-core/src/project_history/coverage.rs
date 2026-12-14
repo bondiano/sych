@@ -13,10 +13,16 @@ use crate::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum FindingOrigin<'a> {
     Security,
-    Architecture { project: Option<&'a str> },
-    Lint { tool: &'a str },
+    Architecture {
+        project: Option<&'a str>,
+    },
+    Lint {
+        tool: &'a str,
+    },
     DbSchema,
     Model,
+    /// Origin could not be determined because the run's `facts` artifact was unavailable.
+    Unknown,
 }
 
 pub(super) fn classify_finding<'a>(
@@ -65,11 +71,10 @@ pub(super) fn classify_finding<'a>(
         };
     }
 
-    if finding.support == Support::StaticTrace
-        && finding.rule_id.is_none()
-        && let Some(tool) = finding.title.split_whitespace().next()
-    {
-        return FindingOrigin::Lint { tool };
+    if finding.support == Support::StaticTrace && finding.rule_id.is_none() {
+        // Without stored `facts`, a ruleless `StaticTrace` finding could come from a linter or an
+        // architecture check; guessing the tool from the title is unsafe, so keep it `Unknown`.
+        return FindingOrigin::Unknown;
     }
 
     FindingOrigin::Model
@@ -285,6 +290,9 @@ impl<'a> CoverageIndex<'a> {
 
                 None
             }
+            FindingOrigin::Unknown => Some(format!(
+                "finding origin is unavailable in {label} (facts expired)"
+            )),
         }
     }
 }

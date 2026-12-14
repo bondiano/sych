@@ -8,7 +8,7 @@ use sych_storage::{Partition, Storage, StorageError};
 
 use super::session::Stopped;
 
-const MAX_PROJECT_HISTORY_LOOKBACK: i64 = 50;
+const MAX_PROJECT_HISTORY_LOOKBACK: i64 = 500;
 
 /// Earlier completed project review loaded from the store for trend comparison.
 pub(super) struct ComparedProjectRun {
@@ -18,7 +18,11 @@ pub(super) struct ComparedProjectRun {
 }
 
 /// Resolves the earlier project review to compare against: explicit `--compare RUN`, or the
-/// latest completed project review of this repository with the same `--path` filters.
+/// latest completed project review of this repository with the same `--path` filters (scanning up
+/// to [`MAX_PROJECT_HISTORY_LOOKBACK`] recent completed project runs). If an earlier project run
+/// exists whose scope is unrecoverable (snapshot pruned, pre-history result) and no exact match
+/// is found, it is returned so findings stay `NOT_COMPARABLE` rather than looking like a first
+/// review.
 pub(super) async fn resolve_compare(
     storage: &Storage,
     partition: &Partition,
@@ -69,34 +73,56 @@ pub(super) async fn resolve_compare(
         }));
     }
 
+    let want_paths = sorted_paths(&scope.paths);
     let candidates = storage
         .completed_project_runs(partition, None, MAX_PROJECT_HISTORY_LOOKBACK)
         .await
         .map_err(|e| failed(&e))?;
+    let mut unknown_scope_fallback: Option<(RunId, ReviewResult)> = None;
     for run_id in candidates {
-        let Ok(result) = storage.load_result(&partition.tenant_id, run_id).await else {
-            continue;
+        let result = match storage.load_result(&partition.tenant_id, run_id).await {
+            Ok(result) => result,
+            Err(err) => {
+                tracing::warn!(run = %run_id, error = %err, "skipping unreadable project history candidate");
+                continue;
+            }
         };
         let snapshot = storage
             .load_artifact::<SourceSnapshot>(&partition.tenant_id, run_id, "source_snapshot")
             .await
             .ok();
-        if stored_project_paths(&result, snapshot.as_ref()).as_deref()
-            != Some(scope.paths.as_slice())
-        {
-            continue;
+        match stored_project_paths(&result, snapshot.as_ref()) {
+            Some(paths) if sorted_paths(&paths) == want_paths => {
+                let facts = storage
+                    .load_artifact::<RunFacts>(&partition.tenant_id, run_id, "facts")
+                    .await
+                    .ok();
+                return Ok(Some(ComparedProjectRun {
+                    result,
+                    snapshot,
+                    facts,
+                }));
+            }
+            Some(_) => {}
+            None => {
+                if unknown_scope_fallback.is_none() {
+                    unknown_scope_fallback = Some((run_id, result));
+                }
+            }
         }
-
+    }
+    if let Some((run_id, result)) = unknown_scope_fallback {
         let facts = storage
             .load_artifact::<RunFacts>(&partition.tenant_id, run_id, "facts")
             .await
             .ok();
         return Ok(Some(ComparedProjectRun {
             result,
-            snapshot,
+            snapshot: None,
             facts,
         }));
     }
+
     Ok(None)
 }
 
@@ -112,6 +138,11 @@ pub(super) fn build_history(
     match compared {
         Some(prev) => {
             let prev_paths = stored_project_paths(&prev.result, prev.snapshot.as_ref());
+            let prev_fixtures = if prev.result.policy_snapshot_id == result.policy_snapshot_id {
+                fixture_paths
+            } else {
+                &[]
+            };
             project_history::compare(
                 &RunCoverage {
                     result,
@@ -122,7 +153,7 @@ pub(super) fn build_history(
                 &RunCoverage {
                     result: &prev.result,
                     paths: prev_paths.as_deref(),
-                    fixture_paths: &[],
+                    fixture_paths: prev_fixtures,
                     facts: prev.facts.as_ref(),
                 },
                 prev.snapshot.as_ref().map(|s| s.head.clone()),
@@ -130,6 +161,13 @@ pub(super) fn build_history(
         }
         None => ProjectHistory::first(scope.paths.clone()),
     }
+}
+
+fn sorted_paths(paths: &[String]) -> Vec<&str> {
+    let mut sorted: Vec<&str> = paths.iter().map(String::as_str).collect();
+    sorted.sort_unstable();
+    sorted.dedup();
+    sorted
 }
 
 fn stored_project_paths(

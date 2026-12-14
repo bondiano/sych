@@ -251,7 +251,10 @@ impl Session<'_> {
 
                 (run, None, compared)
             }
-            Target::Claimed { run, cancel } => (run, Some(cancel), None),
+            Target::Claimed { run, cancel } => {
+                let compared = self.resolve_compare(&storage, &run.partition).await?;
+                (run, Some(cancel), compared)
+            }
         };
         let cancelled = async {
             match &mut cancel {

@@ -720,10 +720,14 @@ fn write_markdown_history(out: &mut String, history: &ProjectHistory) {
         let _ = writeln!(out, "- compared at: {at}");
     }
 
-    if let Some(paths) = &history.compared_paths
-        && !paths.is_empty()
-    {
-        let _ = writeln!(out, "- compared paths: {}", md(&paths.join(", ")));
+    match history.compared_paths.as_deref() {
+        Some(paths) if !paths.is_empty() => {
+            let _ = writeln!(out, "- compared paths: {}", md(&paths.join(", ")));
+        }
+        Some(_) => {}
+        None => {
+            out.push_str("- compared paths: unknown (snapshot expired)\n");
+        }
     }
 
     let c = &history.counts;

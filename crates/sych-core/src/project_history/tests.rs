@@ -357,3 +357,44 @@ fn secret_path_file_removed_is_fixed_not_excluded() {
     assert_eq!(history.fixed[0].fingerprint, dot_env.fingerprint);
     assert_eq!(history.counts.not_comparable, 0);
 }
+
+#[test]
+fn ruleless_static_trace_without_facts_stays_not_comparable_instead_of_guessing_tool() {
+    let mut finding = secret_finding("src/app.py", 7, "A field is worked on outside its type");
+    finding.rule_id = None;
+    finding.support = Support::StaticTrace;
+    let prev = result(
+        "prev",
+        &["src/app.py"],
+        vec![finding],
+        Vec::new(),
+        &["fake"],
+    );
+    let curr = result("curr", &["src/app.py"], Vec::new(), Vec::new(), &["fake"]);
+
+    let history = compare(
+        &RunCoverage {
+            result: &curr,
+            paths: Some(&[]),
+            fixture_paths: &[],
+            facts: None,
+        },
+        &RunCoverage {
+            result: &prev,
+            paths: Some(&[]),
+            fixture_paths: &[],
+            facts: None,
+        },
+        None,
+    );
+    assert_eq!(history.counts.fixed, 0);
+    assert_eq!(history.counts.not_comparable, 1);
+    assert!(
+        history.not_comparable[0]
+            .reason
+            .as_deref()
+            .is_some_and(|r| r.contains("facts expired")),
+        "{:?}",
+        history.not_comparable
+    );
+}
