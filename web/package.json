@@ -26,7 +26,7 @@
   },
   "dependencies": {
     "@lucide/vue": "^1.86.0",
-    "@tanstack/vue-query": "^5.108.4",
+    "@tanstack/vue-query": "^5.108.6",
     "@vueuse/core": "^15.1.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
