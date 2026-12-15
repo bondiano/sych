@@ -7,7 +7,7 @@ use sych_core::config::{CheckRequest, Execution, RuleException, RunMode};
 use sych_core::{ReviewDepthMode, ReviewTarget, RoutingBudget, RunId, SnapshotHeadKind};
 
 use super::Gate;
-use crate::args::{Comparison, ModelSelection, Switch};
+use crate::args::{Comparison, ContinueTarget, ModelSelection, Switch};
 
 pub struct Request {
     pub comparison: Comparison,
@@ -18,6 +18,10 @@ pub struct Request {
     /// Earlier project review to compare against (`--compare RUN`); `None` compares with the
     /// latest matching project review in the store.
     pub compare: Option<RunId>,
+    /// Earlier project review to extend (`--continue [RUN]`) to the next-ranked unreviewed files.
+    pub continue_project: Option<ContinueTarget>,
+    /// Optional override for selected project review unit count (defaults to `DEFAULT_PROJECT_UNITS`).
+    pub project_max_units: Option<usize>,
     /// Server config; engine defaults when `None`.
     pub config: Option<PathBuf>,
     /// `None` lets the CLI review use the trusted config's default selector.
@@ -95,6 +99,8 @@ impl Request {
             head_kind: SnapshotHeadKind::Committed,
             project: None,
             compare: None,
+            continue_project: None,
+            project_max_units: None,
             config: None,
             models,
             fake_responses: None,

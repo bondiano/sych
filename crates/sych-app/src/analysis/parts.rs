@@ -17,7 +17,7 @@ use sych_core::{
 };
 
 use super::passes::QUOTA_MESSAGE;
-use super::{AnalysisRecord, DiscoveryScope, Engine, Outcome, Pass, PassStatus};
+use super::{AnalysisRecord, DiscoveryScope, Engine, Outcome, Pass, PassStatus, ReviewScope};
 
 /// A pass and its part of the outcome.
 pub(super) type Task<'a, T> = LocalBoxFuture<'a, (Outcome, T)>;
@@ -242,6 +242,18 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             .filter(move |&i| self.packets[i].request.obligation_id == Some(obligation))
     }
 
+    fn add_change_context(&self, context: &mut Context, about_tests: bool) {
+        if self.review_scope != ReviewScope::Change {
+            return;
+        }
+
+        context.add_changes(&self.snap.manifest);
+        context.add_moves(&self.snap.manifest, self.snap);
+        if about_tests {
+            context.add_test_removals(&self.snap.manifest, self.snap);
+        }
+    }
+
     pub(super) fn context(&self, index: usize) -> Context {
         let mut context = Context::new(self.language);
         context.add_packet(
@@ -249,18 +261,13 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             &self.packet_evidence[index],
             self.snap,
         );
-        context.add_changes(&self.snap.manifest);
-        context.add_moves(&self.snap.manifest, self.snap);
         let obligation = self.packets[index].request.obligation_id;
-        if self
+        let about_tests = self
             .plan
             .obligations
             .iter()
-            .any(|o| Some(o.obligation.id) == obligation && o.about_tests)
-        {
-            context.add_test_removals(&self.snap.manifest, self.snap);
-        }
-
+            .any(|o| Some(o.obligation.id) == obligation && o.about_tests);
+        self.add_change_context(&mut context, about_tests);
         context
     }
 
@@ -270,8 +277,6 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         for &i in batch {
             context.add_packet(&self.packets[i], &self.packet_evidence[i], self.snap);
         }
-        context.add_changes(&self.snap.manifest);
-        context.add_moves(&self.snap.manifest, self.snap);
 
         let units: Vec<ReviewUnitId> = batch
             .iter()
@@ -295,9 +300,8 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             .iter()
             .filter(|p| p.check.is_none() && p.review_unit_ids.iter().any(|u| units.contains(u)))
             .collect::<Vec<&PlannedPreference>>();
-        if obligations.iter().any(|o| o.about_tests) {
-            context.add_test_removals(&self.snap.manifest, self.snap);
-        }
+        let about_tests = obligations.iter().any(|o| o.about_tests);
+        self.add_change_context(&mut context, about_tests);
 
         (
             context,

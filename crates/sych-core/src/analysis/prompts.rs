@@ -4,14 +4,18 @@
 use std::fmt::Write;
 
 use super::context::{Context, side_name};
-use super::prompt_rules::{ASSESSMENT_RULES, DEFECT_RULES, NIT_RULES, QUESTION_RULE, VERIFY_RULES};
+use super::prompt_rules::{
+    ASSESSMENT_RULES, DEFECT_RULES, NIT_RULES, PROJECT_CANDIDATES_CONTRACT, PROJECT_DEFECT_RULES,
+    PROJECT_NIT_RULES, PROJECT_QUESTION_RULE, QUESTION_RULE, VERIFY_RULES, project_shared_rules,
+};
 use crate::model::{DataBlock, Prompt};
 use crate::{Candidate, PlannedObligation, PlannedPreference, RepoPath, Sha256Digest};
 
-pub use super::prompt_rules::SECURITY_RULE;
 pub(super) use super::prompt_rules::{CANDIDATES_CONTRACT, shared_rules};
+pub use super::prompt_rules::{PROJECT_SECURITY_RULE, SECURITY_RULE};
 
 pub const DISCOVERY: &str = "discovery@13";
+pub const PROJECT_DISCOVERY: &str = "project_discovery@1";
 pub const RISK_AUDIT: &str = "risk_audit@11";
 pub const ASSESSMENT: &str = "assessment@6";
 pub const VERIFY: &str = "verify@10";
@@ -161,6 +165,42 @@ pub fn discovery(
              shown where they exist.",
             context,
             &rest,
+        ),
+        data,
+    }
+}
+
+/// Hypotheses over existing files in a `--project` review (no diff/BASE framing; defects
+/// first, concrete improvements and nits allowed on existing code).
+pub fn project_discovery(context: &Context, unit: &str) -> Prompt {
+    let mut data = vec![DataBlock {
+        label: "review unit".into(),
+        content: unit.to_owned(),
+    }];
+    data.extend(context.blocks.iter().cloned());
+    Prompt {
+        template: PROJECT_DISCOVERY.into(),
+        role: "You are the discovery reviewer of a code review system reviewing existing code in \
+               a repository. You propose checkable hypotheses about defects, latent bugs, \
+               security issues and concrete improvements or nits in the shown files; a separate \
+               verifier decides which hold."
+            .into(),
+        output_contract: format!(
+            "Reply with one JSON object {{\"candidates\": [...], \"context_requests\": [...], \
+             \"unresolved_questions\": [...]}} matching the schema. {PROJECT_CANDIDATES_CONTRACT}"
+        ),
+        rules: {
+            let mut rules = project_shared_rules(context);
+            rules.push(PROJECT_QUESTION_RULE.to_owned());
+            rules.extend(PROJECT_DEFECT_RULES.map(str::to_owned));
+            rules.extend(PROJECT_NIT_RULES.map(str::to_owned));
+            rules
+        },
+        task: task(
+            "Review the existing HEAD source files in the spans below. Report concrete defects \
+             first; high-signal improvements and nits on existing code are also allowed.",
+            context,
+            "",
         ),
         data,
     }

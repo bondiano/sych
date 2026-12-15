@@ -34,6 +34,9 @@ pub type Recheck = dyn Fn(&str) -> Result<(), String> + Send + Sync;
 /// Roles a review run calls.
 pub const REVIEW_ROLES: [Role; 3] = [Role::Reviewer, Role::Verifier, Role::RiskAuditor];
 
+/// Roles a whole-project review calls (`Explainer` runs the advisory synthesis pass).
+pub const PROJECT_REVIEW_ROLES: [Role; 3] = [Role::Reviewer, Role::Verifier, Role::Explainer];
+
 /// The chain of `role` whose primary is `primary`: an exact profile chain wins over the
 /// role's, which wins over the provider default. A profile the operator pinned skips the role
 /// chain. Chains are flat: a fallback profile's own chain is not followed, so no hop restarts

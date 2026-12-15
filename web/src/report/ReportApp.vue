@@ -12,6 +12,7 @@ import ReportFindingCard from './ReportFindingCard.vue'
 import ReportGapsSection from './ReportGapsSection.vue'
 import ReportHistory from './ReportHistory.vue'
 import ReportLead from './ReportLead.vue'
+import ReportProjectReview from './ReportProjectReview.vue'
 
 const props = defineProps<{
   view: Schemas['ReportView'] | null
@@ -105,6 +106,13 @@ async function followFinding(event: MouseEvent, id: string) {
       <ReportLead :view="view" />
 
       <ReportHistory v-if="view.project_history" :history="view.project_history" :lang="lang" />
+
+      <ReportProjectReview
+        v-if="view.project_review"
+        :project="view.project_review"
+        :findings="view.findings"
+        :lang="lang"
+      />
 
       <section v-if="openFindings.length || view.fixes_patch" class="report-priorities">
         <h2 class="report-kicker">02 / {{ t.fixFirst }}</h2>

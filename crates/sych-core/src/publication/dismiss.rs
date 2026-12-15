@@ -328,6 +328,7 @@ mod tests {
             target: None,
             routing: None,
             project_history: None,
+            project_review: None,
         }
     }
 

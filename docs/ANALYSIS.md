@@ -289,6 +289,74 @@ This is one run on the suite Sych is tuned against, scored by location: a measur
 In runs analysed case by case, most misses were candidates that reached the labelled lines and that the verifier
 rejected or left `UNRESOLVED` (`verifier_dropped`), and `unknown` cases were often closed with a confident answer.
 
+## Project review (`--project`)
+
+`sych review --project` runs the same discovery → verification pipeline over whole `HEAD` files instead of diffs, using
+a separate `budgets.project` class (`Purpose::Project` in the ledger) so whole-repository reviews do not compete with
+change-review caps.
+
+- **Selection** (`sych_core::project_review::select`) deterministically picks up to `DEFAULT_PROJECT_UNITS` (8) files
+  from free signals: 90-day Git commit and fix-commit churn anchored to `HEAD`'s commit timestamp, free static findings
+  (weighting defects, rule violations and `MEDIUM+` issues above low-severity linter style noise), SCIP fan-in and test
+  references, and file size. Breadth picks one highest-risk production file per top-level crate/package/module bucket
+  first, then fills remaining slots by global risk rank. Vendored, generated, lockfile, binary, secret, symlink,
+  submodule and `review.fixture_paths` paths are never selected; remaining eligible files stay listed as
+  `PROJECT_UNSELECTED (rank #K, score S, bucket B)`.
+- **Packets and passes:** `SeedMode::WholeFile` seeds full `HEAD` files with a 32 000-byte per-unit packet budget (~8k
+  model tokens) so typical source files stay in one contiguous packet (and files that still exceed the budget split in
+  monotonic line order without backfilling earlier chunks), with depth-1 callers, implementations and tests. Each unit
+  runs in its own discovery call (`project_discovery@1`, no `DIFF_BASE` framing, defects first with improvements and
+  nits allowed on existing code). Discovery's `context_requests` are answered directly before `verify@10` without extra
+  re-discovery expansion rounds; `verify@10` runs unchanged.
+- **Advisory synthesis** (`project_synthesis@1`, role `explainer`, 1 attempt and 90 s reserved inside `budgets.project`)
+  reads only verified findings and static-fact counts (never source code) and groups them into prioritized themes citing
+  real finding IDs. Unknown citations and ungrounded themes are dropped and counted in `dropped_citations`; synthesis
+  never changes `recommendation` or `coverage`.
+- **Continuation (`--continue [RUN]`)** carries forward unchanged files whose discovery passes succeeded in the earlier
+  run together with their verified model findings (re-binding both primary and unchanged cross-file anchors without
+  re-paying), retries any unit whose discovery stopped on budget or provider errors, and fills the batch from the
+  next-ranked unselected files.
+- **Calibrated defaults (`budgets.project`):** 90-day churn window, 8 files per run, `$1.50` (`1_500_000` micro-USD),
+  48 attempts, `1_280_000` input tokens, `360_000` output tokens (`8_000` per request), 4 parallel calls, and a
+  `1_200 s` active deadline; `reviewer`, `verifier` and `explainer` routes apply (`risk_auditor` does not run).
+
+### Project review measurements (2026-12-14)
+
+Measured with `sych review --project` on its default `budgets.project` and un-tuned `cheap_go` profile
+(`opencode_go` / `deepseek-v4.1-flash`, `$0.30/M` in / `$1.20/M` out reference card) across three real repositories
+with six realistic planted defects modelled on `eval/bench/plants/` (two per repository, placed in naturally selected
+top-8 files with neutral commit metadata):
+
+- **`sych`** (full repo, 1,430 files, 6 buckets): inverted `ProviderError.dispatched` (`e.is_connect()`) in
+  `crates/sych-adapters/src/chat.rs`, and `cut_short && refused` instead of `||` in
+  `crates/sych-app/src/analysis/mod.rs`.
+- **`runlark-legacy`** (holdout 1, full repo, 892 files, 6 buckets): inverted `read_only_checkout` flag in
+  `crates/runlark-runner/src/docker.rs`, and overwriting the first approval decision in
+  `crates/runlark-worker/src/run_workflow.rs`.
+- **`vkusori`** (holdout 2, `--path 'packages/core/**'`, 2,001 TypeScript files with live SCIP fan-in & test coverage):
+  SQL `DELETE` moved before document-ID lookup in `packages/core/src/kernel/session/wipe.ts`, and seconds-vs-milliseconds
+  `retryAfterS` mismatch in `packages/core/src/kernel/sync/engine.ts`.
+
+| Repository | Reviewed / selected | Outcome | Plant recall (confirmed / discovered) | Pre-existing verified findings | False findings / reviewed file | Attempts (unknown) | Tokens (in / out / reasoning) | Reference cost | Wall time | Synthesis |
+|---|---:|---|---|---:|---:|---:|---|---:|---:|---|
+| `sych` (planted) | 8 / 8 | `PLAN_EXECUTED` | 1/2 (2/2) | 10 | 0 / 8 (0.00) | 25 (0) | 343k / 244k / 205k | $0.196 | 767 s | 6 themes, 0 dropped |
+| `runlark-legacy` (holdout 1) | 7 / 8 | `RETRIES_EXHAUSTED` (1× 300 s timeout) | 2/2 (2/2) | 8 | 0 / 7 (0.00) | 18 (1) | 149k / 93k / 69k | $0.077 | 441 s | 6 themes, 0 dropped |
+| `vkusori` (`packages/core/**`, holdout 2) | 8 / 8 | `PLAN_EXECUTED` | 1/2 (2/2) | 12 | 0 / 8 (0.00) | 25 (0) | 299k / 244k / 202k | $0.185 | 743 s | 6 themes, 0 dropped |
+| **Total / average** | **23 / 24** | 2 `PLAN_EXECUTED`, 1 timeout | **4/6 confirmed (67%)**, **6/6 discovered (100%)** | **30** | **0 / 23 (0.00)** | **68 (1)** | 791k / 581k / 476k | **$0.458** (avg $0.153) | avg **650 s** | 3/3 runs, 0 dropped |
+
+Every confirmed model finding across all three runs (34 total: 4 planted + 30 pre-existing) was manually checked against
+source code; none was false. Both missed plants were proposed on the exact planted lines by `project_discovery@1` and
+left `UNRESOLVED` by `verify@10` (`verifier_dropped`: in `vkusori`, `ApiError.retryAfterS`'s definition lived outside
+`--path 'packages/core/**'`; in `sych`, `verify@10` left the `cut_short && refused` interaction unconfirmed).
+
+**Clean `sych` + `--continue` check:** Run 1 on clean `sych` (`32b43df`) selected 8 files across all 6 buckets (5
+completed, 3 hit OpenCode Go's 300 s stream timeout), confirmed 9 verified findings (0 false), produced 6 synthesis
+themes (0 dropped), used 20 attempts / `$0.123` reference cost in 865 s, and listed 1,019 remaining files as
+`PROJECT_UNSELECTED`. Run 2 (`--continue`) carried forward the 5 completed unchanged files with zero overlap against
+its 8 newly selected files (retrying the 3 timed-out units plus 5 next-ranked files across all 6 buckets), added 10 new
+verified findings without re-paying for Run 1's units, and synthesized 5 themes (dropping 1 invalid citation) in 21
+attempts / `$0.174` / 1,187 s.
+
 ## Limitations
 
 - Independent passes run in parallel, with no more than `budgets.analysis.max_parallel_calls` (default 2) calls

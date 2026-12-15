@@ -12,9 +12,9 @@ use sych_core::db_schema::DbSchemaConfig;
 use sych_core::rule_checks::RuleChecksOutput;
 use sych_core::suggest::RuleVersions;
 use sych_core::{
-    Candidate, Evidence, EvidenceManifest, ExternalInputManifest, PolicySnapshot, ReviewPlan,
-    ReviewResult, ReviewRouting, ReviewTarget, RunFacts, RunId, SchemaVersion, Sha256Digest,
-    SourceSnapshot, Timestamp,
+    Candidate, Evidence, EvidenceManifest, ExternalInputManifest, Finding, PolicySnapshot,
+    ProjectReviewMeta, ProjectScope, ReviewPlan, ReviewResult, ReviewRouting, ReviewTarget,
+    RunFacts, RunId, SchemaVersion, Sha256Digest, SourceSnapshot, Timestamp,
 };
 use sych_storage::{
     ArtifactKind, LocalHeadPin, Partition, RunHandle, Storage, StorageError, StoreConfig,
@@ -22,7 +22,10 @@ use sych_storage::{
 };
 use tokio::{signal, time};
 
+use super::outcome::ModelAnalysis;
+use super::project;
 use super::project_history::{self, ComparedProjectRun};
+use super::usage::usage;
 use super::{Parent, Target};
 use crate::analysis::DiscoveryScope;
 use crate::backend::Routing;
@@ -89,6 +92,10 @@ pub(super) struct Session<'a> {
     /// Earlier project review to compare against (`--compare RUN`); `None` finds the latest
     /// matching project review in the store.
     pub(super) compare: Option<RunId>,
+    /// Selection provenance and continuation state for a `--project` model review.
+    pub(super) project_meta: Option<ProjectReviewMeta>,
+    /// Verified model findings from the continued run eligible for carry-forward on unchanged blobs.
+    pub(super) prior_model_findings: Vec<Finding>,
     /// `review.language` of the trusted policy.
     pub(super) language: sych_core::ReviewLanguage,
     pub(super) fixture_paths: &'a [String],
@@ -314,7 +321,7 @@ impl Session<'_> {
     ) -> anyhow::Result<Saved> {
         time::sleep(self.script.delay).await;
         let packets = self.packets(run);
-        let analysis = match self.model {
+        let mut analysis = match self.model {
             Some(model) => Some(self.analyze(storage, run, model, &packets).await?),
             None => None,
         };
@@ -327,13 +334,15 @@ impl Session<'_> {
         let (external, evidence_manifest, mut result, evidence) =
             self.result(run, parent, &packets, analysis.as_ref())?;
         if let Some(scope) = &self.snap.snapshot.project {
-            result.project_history = Some(project_history::build_history(
+            self.finish_project_result(
+                storage,
+                run,
                 scope,
-                &result,
-                self.fixture_paths,
-                self.facts,
+                &mut result,
+                analysis.as_mut(),
                 compared,
-            ));
+            )
+            .await;
         }
 
         let now = self.now;
@@ -396,6 +405,54 @@ impl Session<'_> {
             candidates: analysis.map(|a| a.outcome.candidates).unwrap_or_default(),
             searched,
         })
+    }
+
+    /// Runs bounded advisory synthesis (when models and findings exist) and attaches project
+    /// review history before storing `result`.
+    async fn finish_project_result(
+        &self,
+        storage: &Storage,
+        run: &RunHandle,
+        scope: &ProjectScope,
+        result: &mut ReviewResult,
+        analysis: Option<&mut ModelAnalysis>,
+        compared: Option<&ComparedProjectRun>,
+    ) {
+        if let (Some(model), Some(meta)) = (self.model, result.project_review.as_ref())
+            && !result.findings.is_empty()
+        {
+            let syn = project::synthesize(
+                storage,
+                run,
+                model,
+                self.budgets,
+                self.parent.run(),
+                result,
+                self.facts,
+                meta,
+                analysis.as_ref().and_then(|a| a.deadline),
+            )
+            .await;
+            if let Some(meta) = result.project_review.as_mut() {
+                meta.synthesis = syn.synthesis;
+            }
+
+            if let Some(analysis) = analysis {
+                let record = &mut analysis.outcome.record;
+                record.passes.push(syn.pass);
+                record.attempts.extend(syn.attempts);
+                record.hops.extend(syn.hops);
+                result.usage_summary = usage(record);
+            }
+        }
+
+        result.project_history = Some(project_history::build_history(
+            scope,
+            result,
+            self.fixture_paths,
+            self.facts,
+            compared,
+        ));
     }
 
     /// Snapshot, diff, policy and external inputs, the same for model and fake runs.

@@ -1,6 +1,7 @@
 //! The review pipeline: snapshot, trusted policy, facts, plan, context packets, model or fake
 //! analysis, reduce and a durable result.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;
 use std::{fs, io, mem};
 
@@ -9,12 +10,15 @@ use anyhow::Context;
 use sych_adapters::git::{LocalHead, LocalSnapshot};
 use sych_adapters::{error_contract, execution, rule_checks as adapter_checks, syntax};
 use sych_core::analysis::intent::{clean_intent, strip_intent_controls};
+use sych_core::architecture::ArchitectureFacts;
 use sych_core::broker::Limits;
 use sych_core::config::{
-    ArchitectureSettings, Budgets, EffectiveConfig, PolicyFiles, PolicyInput, ReviewProfile,
+    ArchitectureSettings, Budgets, EffectiveConfig, PolicyFiles, PolicyInput, ReviewProfile, Role,
     RuleException, ServerConfig, ServerInput, policy_diff,
 };
-use sych_core::rule_checks::{RuleCheckFacts, RuleChecksInput, evaluate_rule_checks};
+use sych_core::model::{Limits as ModelLimits, PROJECT_REVIEW_ROLES, Purpose, REVIEW_ROLES};
+use sych_core::project_review::{ScipFileSignal, scip_signals};
+use sych_core::rule_checks::{RuleCheckFacts, RuleChecksInput, ScipProject, evaluate_rule_checks};
 use sych_core::scan::scan;
 use sych_core::{
     Candidate, CiFacts, Coverage, Evidence, FileChange, PolicySnapshot, PolicySource,
@@ -37,6 +41,7 @@ mod checkpoints;
 mod db_schema;
 mod estimate;
 mod outcome;
+mod project;
 mod project_history;
 mod request;
 mod routing;
@@ -44,7 +49,7 @@ mod schema;
 mod session;
 mod usage;
 
-pub use estimate::{Estimate, Gate, LeftOut, one_call, text as estimate_text};
+pub use estimate::{Estimate, EstimateScope, Gate, LeftOut, one_call, text as estimate_text};
 pub use request::{Parent, Request};
 use session::{Session, Stopped};
 
@@ -114,10 +119,11 @@ fn migration_changed(file: &FileChange) -> bool {
         .any(|side| is_migration_path(side.path.as_str()))
 }
 
-/// Facts, rule-check facts, derived and external evidence, and the CI task gaps of a run.
+/// Facts, rule-check facts, SCIP selection signals, derived and external evidence, and CI gaps.
 type Collected = (
     RunFacts,
     RuleCheckFacts,
+    BTreeMap<String, ScipFileSignal>,
     Vec<Evidence>,
     Vec<Evidence>,
     Vec<String>,
@@ -158,41 +164,28 @@ fn collect_execution_ci(
     (executed, ci_gaps)
 }
 
-/// Semantic (optional) and syntax facts of the snapshot with the evidence derived from them.
-/// Imported CI reports come back as external evidence.
-fn derived_facts(
+/// Flags steering optional fact-collection stages in [`derived_facts`].
+#[derive(Clone, Copy)]
+struct FactOptions {
+    allow_execution: bool,
+    need_project_scip: bool,
+}
+
+fn collect_architecture_facts(
     args: &Request,
     snap: &LocalSnapshot,
     effective: &EffectiveConfig,
-    syntax: Vec<SyntaxFacts>,
-    routed: &mut routing::RoutedPlan,
-    allow_execution: bool,
-    now: Timestamp,
-) -> anyhow::Result<Collected> {
-    let mut ci = ci::import(snap, &args.ci_facts, args.ci_manifest.as_deref())?;
-    ci.extend(args.ci_imported.iter().cloned());
-    // Off unless the server allows profiles and the routed depth requests execution;
-    // a refused or failed check is a task gap (never launched during `--estimate`).
-    let (executed, ci_gaps) = collect_execution_ci(args, snap, effective, routed, allow_execution);
-    ci.extend(executed);
-    let need_scip = adapter_checks::needs_scip(&effective.repository.rules);
-    let facts = if routed.facts.semantic {
-        semantic::collect_facts(snap, &effective.server.tooling)?
-    } else {
-        Vec::new()
-    };
-    let lint = match args.semantic {
-        Switch::On => semantic::collect_lint(snap, &effective.server.tooling)?,
-        Switch::Off => Vec::new(),
-    };
-    let (architecture, scip_projects) = if routed.facts.architecture {
+    routed: &routing::RoutedPlan,
+    need_scip: bool,
+) -> anyhow::Result<(Vec<ArchitectureFacts>, Vec<ScipProject>)> {
+    if routed.facts.architecture {
         semantic::collect_architecture_with_scip(
             snap,
             &effective.server.tooling,
             &effective.repository.config.architecture,
             &effective.repository.config.review.fixture_paths,
             need_scip,
-        )?
+        )
     } else if need_scip && args.semantic == Switch::On {
         let scip_only = ArchitectureSettings {
             enabled: false,
@@ -204,10 +197,45 @@ fn derived_facts(
             &scip_only,
             &effective.repository.config.review.fixture_paths,
             true,
-        )?
+        )
     } else {
-        (Vec::new(), Vec::new())
+        Ok((Vec::new(), Vec::new()))
+    }
+}
+
+/// Semantic (optional) and syntax facts of the snapshot with the evidence derived from them.
+/// Imported CI reports come back as external evidence.
+fn derived_facts(
+    args: &Request,
+    snap: &LocalSnapshot,
+    effective: &EffectiveConfig,
+    syntax: Vec<SyntaxFacts>,
+    routed: &mut routing::RoutedPlan,
+    options: FactOptions,
+    now: Timestamp,
+) -> anyhow::Result<Collected> {
+    let mut ci = ci::import(snap, &args.ci_facts, args.ci_manifest.as_deref())?;
+    ci.extend(args.ci_imported.iter().cloned());
+    // Off unless the server allows profiles and the routed depth requests execution;
+    // a refused or failed check is a task gap (never launched during `--estimate`).
+    let (executed, ci_gaps) =
+        collect_execution_ci(args, snap, effective, routed, options.allow_execution);
+    ci.extend(executed);
+    let need_scip =
+        adapter_checks::needs_scip(&effective.repository.rules) || options.need_project_scip;
+    // Project reviews collect LSP facts only for the selected files, after selection and estimate.
+    let facts = if routed.facts.semantic && args.project.is_none() {
+        semantic::collect_facts(snap, &effective.server.tooling)?
+    } else {
+        Vec::new()
     };
+    let lint = match args.semantic {
+        Switch::On => semantic::collect_lint(snap, &effective.server.tooling)?,
+        Switch::Off => Vec::new(),
+    };
+    let (architecture, scip_projects) =
+        collect_architecture_facts(args, snap, effective, routed, need_scip)?;
+    let scip_map = scip_signals(&scip_projects);
     let effects = &effective.repository.effects;
     let rule_check_facts =
         adapter_checks::collect(snap, &effective.repository.rules, scip_projects);
@@ -271,7 +299,14 @@ fn derived_facts(
         error_contracts,
         schema_refs: schema::schema_refs(snap),
     };
-    Ok((facts, rule_check_facts, derived, external, ci_gaps))
+    Ok((
+        facts,
+        rule_check_facts,
+        scip_map,
+        derived,
+        external,
+        ci_gaps,
+    ))
 }
 
 /// The routing of `--models`, resolved with its credentials; `None` for `fake`.
@@ -295,8 +330,13 @@ fn model_profile(
         return Err(Failure::invalid("--fake-responses only works with --models fake").into());
     }
 
-    let routing =
-        backend::routing(config, server, selected, deep, args.run_mode).map_err(|e| match e {
+    let roles: &[Role] = if args.project.is_some() {
+        &PROJECT_REVIEW_ROLES
+    } else {
+        &REVIEW_ROLES
+    };
+    let routing = backend::routing_for(config, server, selected, deep, args.run_mode, roles)
+        .map_err(|e| match e {
             ResolveError::Invalid(e) => Failure::invalid(redact(&e)),
             ResolveError::Credentials(e) => Failure::permission(e),
         })?;
@@ -556,15 +596,20 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
     }
 
     let now = Timestamp::now();
-    let syntax = syntax::collect(&snap, &effective.repository.effects);
-    let security_on = args.project.is_some()
-        || effective
-            .repository
-            .config
-            .review
-            .profiles
-            .contains(&ReviewProfile::Security);
-    let security_hits = security_on
+    // Project reviews defer syntax parsing to the selected files after selection and `--estimate`.
+    let syntax = if args.project.is_some() {
+        Vec::new()
+    } else {
+        syntax::collect(&snap, &effective.repository.effects)
+    };
+    let security_on = effective
+        .repository
+        .config
+        .review
+        .profiles
+        .contains(&ReviewProfile::Security);
+    let security_hits = args.project.is_none()
+        && security_on
         && !scan(
             &snap.manifest,
             &snap,
@@ -574,6 +619,10 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         .is_empty();
     let has_fake = fake.is_some();
     let mut routed = routing::plan_initial(args, &snap, &effective, &syntax, security_hits);
+    if args.project.is_some() {
+        routed.effective_budget = ModelLimits::new(&effective.server.budgets, Purpose::Project).run;
+    }
+
     let mut model = model_profile(args, has_fake, &effective.server, routed.passes.deep_roles)?;
     let tenant_id = match &target {
         Target::Claimed { run, .. } => Some(run.partition.tenant_id.as_str()),
@@ -607,13 +656,17 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         None => Scripted::default(),
     };
     let deep_before_facts = routed.passes.deep_roles;
-    let (facts, rule_check_facts, mut derived, external, ci_gaps) = derived_facts(
+    let need_project_scip = args.project.is_some() && model.is_some();
+    let (mut facts, rule_check_facts, scip_map, mut derived, external, ci_gaps) = derived_facts(
         args,
         &snap,
         &effective,
         syntax,
         &mut routed,
-        !matches!(args.gate, Gate::Estimate),
+        FactOptions {
+            allow_execution: !matches!(args.gate, Gate::Estimate),
+            need_project_scip,
+        },
         now,
     )
     .context("cannot collect facts")?;
@@ -630,27 +683,89 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         mode = routed.routing.as_ref().map(|r| r.selected_mode.as_str()),
         "facts collected"
     );
-    let mut plan = plan(
-        &snap.snapshot.id,
-        &snap.manifest,
-        &effective.repository,
-        &facts,
-    );
-    // Generic and repository rules are written for changes: a project review applies none.
-    if args.project.is_some() {
-        plan.obligations.clear();
-        plan.preferences.clear();
-        plan.scope.required_obligation_ids.clear();
-    }
+    let continued = match (args.continue_project, snap.snapshot.project.as_ref()) {
+        (Some(continue_target), Some(scope)) => Some(project::resolve_continuation(
+            &store,
+            target.is_local_cli(),
+            &snap.snapshot.repository,
+            scope,
+            continue_target,
+        )?),
+        _ => None,
+    };
+    let (plan, project_meta, selected_paths) = if args.project.is_some() && model.is_some() {
+        let (plan, meta, paths) = project::select_project_plan(
+            &snap,
+            &effective,
+            &facts,
+            &scip_map,
+            continued.as_ref(),
+            args.project_max_units,
+            now,
+        );
+        (plan, Some(meta), paths)
+    } else {
+        let mut plan = plan(
+            &snap.snapshot.id,
+            &snap.manifest,
+            &effective.repository,
+            &facts,
+        );
+        // Generic and repository rules are written for changes: a project review applies none.
+        if args.project.is_some() {
+            plan.obligations.clear();
+            plan.preferences.clear();
+            plan.scope.required_obligation_ids.clear();
+        }
 
+        (plan, None, BTreeSet::new())
+    };
+
+    let estimate_scope = if args.project.is_some() {
+        EstimateScope::Project
+    } else {
+        EstimateScope::Change
+    };
     if let Some(estimate) = estimate::check(
         args.gate,
         &plan,
         model.as_ref(),
         &routed.effective_budget,
         routed.routing.as_ref(),
+        estimate_scope,
+        project_meta.as_ref(),
     )? {
         return Ok(Outcome::Estimated(Box::new(estimate)));
+    }
+
+    // Now that selection and `--estimate`/confirmation succeeded, collect syntax and LSP facts
+    // only for the selected project files so depth-1 context populates their packets without
+    // scanning unselected files.
+    if args.project.is_some() && model.is_some() && !selected_paths.is_empty() {
+        let project_syntax =
+            syntax::collect_for_paths(&snap, &effective.repository.effects, &selected_paths);
+        for fact in &project_syntax {
+            let ev = fact
+                .to_evidence(&snap.snapshot, now)
+                .map_err(|err| Failure::no_result(format!("cannot hash syntax facts: {err}")))?;
+            derived.push(ev);
+        }
+        facts.syntax = project_syntax;
+        if routed.facts.semantic {
+            let project_semantic = semantic::collect_facts_for_paths(
+                &snap,
+                &effective.server.tooling,
+                &selected_paths,
+            )
+            .context("cannot collect semantic facts for selected project files")?;
+            for fact in &project_semantic {
+                let ev = fact.to_evidence(&snap.snapshot, now).map_err(|err| {
+                    Failure::no_result(format!("cannot hash semantic facts: {err}"))
+                })?;
+                derived.push(ev);
+            }
+            facts.semantic = project_semantic;
+        }
     }
 
     let mut deterministic = evaluate_rule_checks(&RuleChecksInput {
@@ -706,10 +821,22 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
     } else {
         DiscoveryScope::PromptRulesOnly
     };
-    let routed_budgets = Budgets {
-        analysis: routed.effective_budget,
-        ..effective.server.budgets.clone()
+    let routed_budgets = if args.project.is_some() {
+        Budgets {
+            project: routed.effective_budget,
+            ..effective.server.budgets.clone()
+        }
+    } else {
+        Budgets {
+            analysis: routed.effective_budget,
+            ..effective.server.budgets.clone()
+        }
     };
+    let parent = match (args.parent, &continued) {
+        (Parent::Latest, Some(c)) => Parent::Run(c.run_id),
+        (other, _) => other,
+    };
+    let prior_model_findings = continued.map(|c| c.prior_findings).unwrap_or_default();
     let session = Session {
         snap: &snap,
         policy: &policy,
@@ -733,8 +860,10 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         ci_gaps: &ci_gaps,
         routing: routed.routing,
         routing_gaps: &routed.gaps,
-        parent: args.parent,
+        parent,
         compare: args.compare,
+        project_meta,
+        prior_model_findings,
         language: effective.repository.config.review.language,
         fixture_paths: &effective.repository.config.review.fixture_paths,
         security: security_on,

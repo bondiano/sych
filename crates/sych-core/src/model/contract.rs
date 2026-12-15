@@ -19,6 +19,8 @@ pub enum Purpose {
     ConfigLearn,
     /// `sych config bootstrap`: one call turning agent and contributor docs into `.sych/` entries.
     ConfigBootstrap,
+    /// `sych review --project`: whole-project review with models and advisory synthesis.
+    Project,
 }
 
 impl Purpose {
@@ -29,6 +31,7 @@ impl Purpose {
             Self::Followup => "FOLLOWUP",
             Self::ConfigLearn => "CONFIG_LEARN",
             Self::ConfigBootstrap => "CONFIG_BOOTSTRAP",
+            Self::Project => "PROJECT",
         }
     }
 }

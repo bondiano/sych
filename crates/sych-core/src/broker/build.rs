@@ -80,6 +80,16 @@ impl Limits {
     }
 }
 
+/// How the broker seeds required spans of each unit's files.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SeedMode {
+    /// Diff hunks on both `DIFF_BASE` and `HEAD` (change review).
+    #[default]
+    DiffHunks,
+    /// Full `HEAD` file contents split by `max_span_lines` (`--project` review).
+    WholeFile,
+}
+
 pub struct BrokerInput<'a> {
     pub run_id: RunId,
     pub snapshot_id: &'a SourceSnapshotId,
@@ -101,6 +111,8 @@ pub struct BrokerInput<'a> {
     /// Bounded error-handling contract facts (enclosing functions, base/head docs, callers).
     pub error_contracts: Option<&'a ErrorContractFacts>,
     pub limits: Limits,
+    /// Diff hunks for change review, or whole `HEAD` files for project review.
+    pub seed_mode: SeedMode,
 }
 
 /// A span before merging: where it came from and what it is linked to.
@@ -132,23 +144,28 @@ fn side_name(side: SourceSide) -> &'static str {
     }
 }
 
+/// Target packet byte budget for a whole-file project unit (~8k model tokens): keeps most
+/// source files intact in one packet without splitting a ~500-line file into two chunks.
+const WHOLE_FILE_UNIT_TOKENS: u32 = 32_000;
+
 /// Discovery packets per unit, then verification packets per applicable obligation: one,
 /// or several chunks when its required spans do not fit one request together.
 pub fn build_packets(input: &BrokerInput<'_>, reader: &dyn SnapshotReader) -> Vec<EvidencePacket> {
     let mut state = RunState::default();
     let mut packets = Vec::new();
+    let unit_budget = match input.seed_mode {
+        SeedMode::DiffHunks => input.limits.unit_tokens,
+        SeedMode::WholeFile => input
+            .limits
+            .unit_tokens
+            .max(input.limits.request_tokens.min(WHOLE_FILE_UNIT_TOKENS)),
+    };
     for unit in &input.plan.scope.units {
         if unit.paths.iter().all(|p| generated(input.manifest, p)) {
             continue;
         }
 
-        let request = request(
-            input,
-            &[unit],
-            None,
-            unit.title.clone(),
-            input.limits.unit_tokens,
-        );
+        let request = request(input, &[unit], None, unit.title.clone(), unit_budget);
         packets.extend(packet(input, reader, &mut state, &request, &[unit], &[]));
     }
     for planned in &input.plan.obligations {
@@ -289,11 +306,22 @@ fn packet(
         let Some(file) = file_for(input.manifest, path).filter(|f| !f.hidden()) else {
             continue;
         };
-        for side in [SourceSide::DiffBase, SourceSide::Head] {
+        let sides: &[SourceSide] = match input.seed_mode {
+            SeedMode::DiffHunks => &[SourceSide::DiffBase, SourceSide::Head],
+            SeedMode::WholeFile => &[SourceSide::Head],
+        };
+        for &side in sides {
             let Some(file_side) = file.side(side) else {
                 continue;
             };
-            diff_candidates(file, side, &file_side.path, input.limits, &mut candidates);
+            match input.seed_mode {
+                SeedMode::DiffHunks => {
+                    diff_candidates(file, side, &file_side.path, input.limits, &mut candidates);
+                }
+                SeedMode::WholeFile => {
+                    whole_file_candidates(file_side, input.limits, &mut candidates);
+                }
+            }
             let facts = input.facts.iter().find(|f| {
                 f.side == side && f.query_scope.iter().any(|p| p == file_side.path.as_str())
             });
@@ -372,6 +400,36 @@ fn is_markup(path: &str) -> bool {
 /// Lines around a hunk, as `git diff` shows them; without a semantic backend they are often
 /// the only view of the signature or guard next to a change.
 const HUNK_CONTEXT_LINES: u32 = 3;
+
+/// Entire `HEAD` file split into required spans of at most `max_span_lines` (project review).
+fn whole_file_candidates(side: &crate::FileSide, limits: Limits, out: &mut Vec<Candidate>) {
+    let total = side.line_count.unwrap_or(0);
+    if total == 0 {
+        return;
+    }
+
+    let step = limits.max_span_lines.max(1);
+    let mut from = 1;
+    while from <= total {
+        let to = from.saturating_add(step).saturating_sub(1).min(total);
+        out.push(Candidate {
+            side: SourceSide::Head,
+            path: side.path.clone(),
+            start: from,
+            end: to,
+            priority: Priority::Required,
+            reason: "file content (head)".into(),
+            evidence: None,
+            completeness: Completeness::CompleteForQuery,
+            link: None,
+        });
+        if to == total {
+            break;
+        }
+
+        from = to + 1;
+    }
+}
 
 /// Changed lines of one side, split into spans of at most `max_span_lines`, with their
 /// surrounding lines (also around a pure deletion's insertion point).

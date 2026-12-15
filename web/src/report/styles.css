@@ -1,5 +1,10 @@
-@import 'tailwindcss';
+@import 'tailwindcss' source(none);
 @import 'shadcn-vue/tailwind.css';
+
+@source '../../report.html';
+@source './';
+@source '../modules/Runs';
+@source '../modules/Ui';
 
 @custom-variant dark (@media screen and (prefers-color-scheme: dark));
 

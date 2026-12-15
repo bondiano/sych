@@ -170,14 +170,7 @@ pub(super) fn select(
     requests: u32,
     (max_files, max_span_lines): (u32, u32),
 ) -> Vec<EvidencePacket> {
-    let links: Vec<RawLink> = candidates
-        .iter()
-        .filter_map(|c| {
-            c.link
-                .clone()
-                .map(|(path, line, rel)| (c.side, path, line, c.path.clone(), c.start, rel))
-        })
-        .collect();
+    let links = raw_links(&candidates);
     let mut merged = merge(candidates, max_span_lines);
     // Code before prose of the same priority, and the head before the code it replaces:
     // a tight budget drops the notes and the old version first.
@@ -195,6 +188,7 @@ pub(super) fn select(
     let spans = read_all(reader, merged);
     let need = required_tokens(&spans);
     let mut home: BTreeMap<RepoPath, Option<usize>> = BTreeMap::new();
+    let mut split_chunk: BTreeMap<RepoPath, usize> = BTreeMap::new();
     let mut chunks = vec![Chunk::default()];
     let mut excluded = Vec::new();
     for (m, read) in spans {
@@ -222,8 +216,13 @@ pub(super) fn select(
         let homed = (m.priority == Priority::Required)
             .then(|| home_of(&mut chunks, &mut home, &need, &m.path, budget))
             .flatten();
-        let fits = |tokens: u32| first_fit(&chunks, tokens, budget);
-        let mut room = homed.or_else(|| fits(tokens));
+        let fits = |tokens: u32| first_fit(&chunks, 0, tokens, budget);
+        let min_chunk = if m.priority == Priority::Required && homed.is_none() {
+            split_chunk.get(&m.path).copied().unwrap_or(0)
+        } else {
+            0
+        };
+        let mut room = homed.or_else(|| first_fit(&chunks, min_chunk, tokens, budget));
         let mut transformation = "none";
         if room.is_none()
             && let Some((head, head_tokens, i)) = signature(reader, &m, fits)
@@ -245,27 +244,24 @@ pub(super) fn select(
             room = Some(chunks.len() - 1);
         }
 
-        let Some(chunk) = room.map(|i| &mut chunks[i]) else {
+        let Some(chunk_index) = room else {
             excluded.push(over_budget(&m, code_ref, &mut gaps));
             continue;
         };
+        if m.priority == Priority::Required && homed.is_none() {
+            split_chunk.insert(m.path.clone(), chunk_index);
+        }
 
-        chunk.tokens += tokens;
-        chunk.reserved = chunk
-            .reserved
-            .saturating_sub(if homed.is_some() { tokens } else { 0 });
-        chunk.files.insert(file.clone());
-        state.files.insert(file);
-        chunk.fragments.push(Fragment {
-            id: fragment_id(&code_ref),
+        push_fragment(
+            &mut chunks[chunk_index],
+            state,
+            file,
+            m,
             code_ref,
-            priority: m.priority,
-            reason_selected: m.reasons,
-            evidence_ids: m.evidence,
-            completeness: m.completeness,
             tokens,
-            transformation: transformation.into(),
-        });
+            homed.is_some(),
+            transformation,
+        );
     }
     // What did not fit stays on its own packet, so the chunks that did fit are still assessed;
     // discovery reads its gaps from any packet.
@@ -281,6 +277,38 @@ pub(super) fn select(
         semantic_items: requests,
     };
     assemble(request, chunks, &links, rest)
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "local helper extracting fragment insertion from select"
+)]
+fn push_fragment(
+    chunk: &mut Chunk,
+    state: &mut RunState,
+    file: (SourceSide, RepoPath),
+    m: Merged,
+    code_ref: CodeRef,
+    tokens: u32,
+    consume_reserved: bool,
+    transformation: &str,
+) {
+    chunk.tokens += tokens;
+    chunk.reserved = chunk
+        .reserved
+        .saturating_sub(if consume_reserved { tokens } else { 0 });
+    chunk.files.insert(file.clone());
+    state.files.insert(file);
+    chunk.fragments.push(Fragment {
+        id: fragment_id(&code_ref),
+        code_ref,
+        priority: m.priority,
+        reason_selected: m.reasons,
+        evidence_ids: m.evidence,
+        completeness: m.completeness,
+        tokens,
+        transformation: transformation.into(),
+    });
 }
 
 /// A merged span with its exact reference and tokens, or why it cannot be read.
@@ -311,11 +339,13 @@ fn required_tokens(spans: &[Read]) -> BTreeMap<RepoPath, u32> {
     need
 }
 
-/// The first chunk with room for `tokens` beside what it keeps for others.
-fn first_fit(chunks: &[Chunk], tokens: u32, budget: u32) -> Option<usize> {
+/// The first chunk at or after `from` with room for `tokens` beside what it keeps for others.
+fn first_fit(chunks: &[Chunk], from: usize, tokens: u32, budget: u32) -> Option<usize> {
     chunks
+        .get(from..)?
         .iter()
         .position(|c| c.tokens.saturating_add(c.reserved).saturating_add(tokens) <= budget)
+        .map(|offset| from + offset)
 }
 
 /// The chunk kept for the required spans of `path`, reserved when the first of them comes.
@@ -452,6 +482,17 @@ fn read(reader: &dyn SnapshotReader, m: &Merged, end: u32) -> Result<(CodeRef, u
 }
 
 type RawLink = (SourceSide, RepoPath, u32, RepoPath, u32, Relation);
+
+fn raw_links(candidates: &[Candidate]) -> Vec<RawLink> {
+    candidates
+        .iter()
+        .filter_map(|c| {
+            c.link
+                .clone()
+                .map(|(path, line, rel)| (c.side, path, line, c.path.clone(), c.start, rel))
+        })
+        .collect()
+}
 
 /// Links between the included fragments that contain each end; self-links are dropped.
 fn resolve_links(fragments: &[Fragment], links: Vec<RawLink>) -> Vec<Link> {

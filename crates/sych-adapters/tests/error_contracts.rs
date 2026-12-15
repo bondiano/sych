@@ -9,7 +9,7 @@ use std::process::Command;
 
 use sych_adapters::git::{LocalSnapshot, SnapshotRequest};
 use sych_adapters::{error_contract, syntax};
-use sych_core::broker::{BrokerInput, Limits, Priority, build_packets};
+use sych_core::broker::{BrokerInput, Limits, Priority, SeedMode, build_packets};
 use sych_core::config::{PolicyFiles, RepositoryPolicy, ServerConfig};
 use sych_core::effects::EffectLedger;
 use sych_core::error_contract::{CallerSource, ErrorContractFacts, ErrorContractSettings};
@@ -287,6 +287,7 @@ fn assert_python_broker_packet(
             db_schema: &[],
             error_contracts: run_facts.error_contracts.as_ref(),
             limits: Limits::from_settings(&policy.config.context),
+            seed_mode: SeedMode::DiffHunks,
         },
         snap,
     );

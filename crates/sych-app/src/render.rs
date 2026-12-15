@@ -85,10 +85,12 @@ pub enum ReportFormat {
 mod architecture;
 mod db_schema;
 mod error_contract;
+mod project;
 
 use architecture::{architecture, explanation};
 use db_schema::db_schema;
 use error_contract::error_contracts;
+use project::{write_markdown_project, write_summary_project};
 
 /// Bidi overrides and isolates can make reviewed text read differently than it runs.
 fn is_bidi_control(c: char) -> bool {
@@ -212,6 +214,10 @@ pub fn summary(result: &ReviewResult, head_kind: SnapshotHeadKind) -> String {
     }
     if let Some(history) = &result.project_history {
         write_summary_history(&mut out, history);
+    }
+
+    if let Some(project_meta) = &result.project_review {
+        write_summary_project(&mut out, project_meta, &result.findings);
     }
 
     let u = &result.usage_summary;
@@ -552,7 +558,7 @@ pub(crate) fn uncommitted_label(kind: SnapshotHeadKind) -> Option<&'static str> 
 }
 
 /// Inline Markdown code span: one line, no control/bidi characters, fenced past any backtick run.
-fn md_code(text: &str) -> String {
+pub(super) fn md_code(text: &str) -> String {
     let cleaned = terminal_line(text);
     let longest = cleaned.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     let ticks = "`".repeat(longest + 1);
@@ -812,6 +818,10 @@ pub fn markdown(report: &Report, view: &ReportView) -> String {
 
     if let Some(history) = &view.project_history {
         write_markdown_history(&mut out, history);
+    }
+
+    if let Some(project_meta) = &view.project_review {
+        write_markdown_project(&mut out, project_meta, &r.findings);
     }
 
     snapshot_section(&mut out, report.snapshot.as_ref());

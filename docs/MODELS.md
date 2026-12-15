@@ -45,7 +45,7 @@ For each attempt, before sending:
    `subscription_quota` is 0 per request (overage is disabled), but the provider must have a `fixed_fee`, otherwise
    `FIXED_FEE_UNKNOWN`.
 4. A single SQLite transaction checks and records the reservation: attempts/input/output tokens and run money
-   (per purpose `ANALYSIS | TOUR | FOLLOWUP | CONFIG_LEARN | CONFIG_BOOTSTRAP`), money for the day, the week from Monday 00:00 UTC
+   (per purpose `ANALYSIS | TOUR | FOLLOWUP | CONFIG_LEARN | CONFIG_BOOTSTRAP | PROJECT`), money for the day, the week from Monday 00:00 UTC
    (`budgets.tenant_weekly`, no cap unless set; it spans a month boundary) and the UTC calendar month. A
    configuration needs day ≤ week ≤ month where they are set. An attempt of a playground run (a maintainer's
    try that publishes nothing) also counts against `budgets.playground_daily`, the day's spend of every
@@ -336,8 +336,9 @@ so sign-in itself is not covered by an automated test.
 
 `sych_core::model::Router` is a single deterministic loop on top of `Gateway`; there is no separate orchestrator.
 
-- **Plan.** A `RoutePlan` is fixed per run (recorded in the `analysis` artifact with a revision hash): for the roles
-  `reviewer`, `verifier`, `risk_auditor` — a primary and one chain. `--models roles`: the primary is `models.roles.<role>`
+- **Plan.** A `RoutePlan` is fixed per run (recorded in the `analysis` artifact with a revision hash): for change reviews
+  the roles are `reviewer`, `verifier`, `risk_auditor`; for `--project` reviews they are `reviewer`, `verifier`,
+  `explainer` (`PROJECT_REVIEW_ROLES`) — each with a primary and one chain. `--models roles`: the primary is `models.roles.<role>`
   (no role means the reviewer's profile; in a `deep` manual run `models.deep_roles.<role>` comes first), and the chain by priority is `fallback.chains.profiles.<primary>` →
   `chains.roles.<role>` → `chains.providers.<provider primary>`. `--models PROFILE` pins the profile for all
   roles and takes only its own chain (profile, then provider), without role chains, so that a
@@ -347,7 +348,8 @@ so sign-in itself is not covered by an automated test.
   are rejected by validation. The `analysis` artifact records model, `reasoning_effort` and `upstreams` for each route.
 - **Pass roles.** Assessment, review and discovery use `reviewer`; the obligation-bound high-risk audit uses `risk_auditor`
   (where `models.roles.risk_auditor` points to Astra/Fable, that is the premium escalation: only for
-  high-risk obligations, not for the whole PR); checking candidates uses `verifier`. A more expensive model does not substitute for
+  high-risk obligations, not for the whole PR); checking candidates uses `verifier`; the advisory synthesis pass of
+  `sych review --project` (`project_synthesis@1`) uses `explainer`. A more expensive model does not substitute for
   missing source/environment facts: such obligations stay `UNKNOWN`.
 - **Hop.** Each profile in a chain is visited at most once per task. Before a hop the profile is resolved
   again (mode, billing, egress, credentials, pinned runtime), and the route must match the one planned at the start of the

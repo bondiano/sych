@@ -313,8 +313,8 @@ pub struct ReviewArguments {
 /// `review --project`: the whole head instead of a change.
 #[derive(clap::Args)]
 pub struct ProjectArguments {
-    /// Review the whole project at the head instead of a change: free checks only, with
-    /// `--models fake` until project review with models lands
+    /// Review the whole project at the head instead of a change (uses configured models by
+    /// default; pass `--models fake` for the free static checks alone)
     #[arg(long, conflicts_with_all = ["target", "base", "diff_base", "change"])]
     pub project: bool,
     /// Narrow `--project` to files this glob matches (repeatable)
@@ -324,6 +324,34 @@ pub struct ProjectArguments {
     /// latest matching one
     #[arg(long, value_name = "RUN", value_parser = run_id, requires = "project")]
     pub compare: Option<RunId>,
+    /// Extend a previous project review to the next-ranked unreviewed files, reusing its answers
+    /// (defaults to the latest matching project review in the store)
+    #[arg(
+        long = "continue",
+        value_name = "RUN",
+        num_args = 0..=1,
+        default_missing_value = "latest",
+        value_parser = ContinueTarget::parse,
+        requires = "project"
+    )]
+    pub continue_run: Option<ContinueTarget>,
+}
+
+/// Which earlier project review `--continue [RUN]` extends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContinueTarget {
+    Latest,
+    Run(RunId),
+}
+
+impl ContinueTarget {
+    fn parse(raw: &str) -> Result<Self, String> {
+        if raw.eq_ignore_ascii_case("latest") {
+            return Ok(Self::Latest);
+        }
+
+        run_id(raw).map(Self::Run)
+    }
 }
 
 /// What a review may spend, asked before the first paid call.

@@ -374,8 +374,19 @@ pub fn routing(
     deep: bool,
     mode: RunMode,
 ) -> Result<Routing, ResolveError> {
-    let plan =
-        plan(&server.models, selected, deep, &REVIEW_ROLES).map_err(ResolveError::Invalid)?;
+    routing_for(config, server, selected, deep, mode, &REVIEW_ROLES)
+}
+
+/// Plans a run for an explicit set of [`Role`]s (e.g. `PROJECT_REVIEW_ROLES` for `--project`).
+pub fn routing_for(
+    config: &Path,
+    server: &ServerConfig,
+    selected: Option<&str>,
+    deep: bool,
+    mode: RunMode,
+    roles: &[Role],
+) -> Result<Routing, ResolveError> {
+    let plan = plan(&server.models, selected, deep, roles).map_err(ResolveError::Invalid)?;
     let mut profiles = BTreeMap::new();
     if let Some(name) = selected {
         profiles.insert(name.to_owned(), Ok(resolve(config, server, name, mode)?));
@@ -389,8 +400,9 @@ pub fn routing(
             profiles.insert(name.clone(), resolved);
         }
     }
-    let reviewer = &plan.chains[&Role::Reviewer];
-    if reviewer.iter().all(|n| profiles[n].is_err()) {
+    if let Some(reviewer) = plan.chains.get(&Role::Reviewer)
+        && reviewer.iter().all(|n| profiles[n].is_err())
+    {
         let reasons: Vec<String> = reviewer
             .iter()
             .filter_map(|n| profiles[n].as_ref().err().map(|e| format!("{n}: {e}")))

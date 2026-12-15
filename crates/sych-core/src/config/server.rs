@@ -198,6 +198,10 @@ pub struct Budgets {
     /// which is left out of the config hash.
     #[serde(default, skip_serializing_if = "Budget::is_unset")]
     pub config_bootstrap: Budget,
+    /// Whole-project review with models (`sych review --project`); [`PROJECT_DEFAULT`] while
+    /// unset, which is left out of the config hash.
+    #[serde(default, skip_serializing_if = "Budget::is_unset")]
+    pub project: Budget,
 }
 
 /// `budgets.config_learn` while unset: two attempts of at most 4 000 output tokens each and
@@ -222,6 +226,19 @@ pub const CONFIG_BOOTSTRAP_DEFAULT: Budget = Budget {
     max_output_tokens_per_request: Some(8_000),
     max_parallel_calls: None,
     active_deadline_seconds: None,
+};
+
+/// `budgets.project` while unset: calibrated across real repositories (`docs/ANALYSIS.md`) so
+/// `sych review --project` covers every top-level module/crate and synthesizes advice without
+/// manual tuning.
+pub const PROJECT_DEFAULT: Budget = Budget {
+    max_cost_micro_usd: Some(MicroUsd(1_500_000)),
+    max_attempts: Some(48),
+    max_input_tokens: Some(1_280_000),
+    max_output_tokens: Some(360_000),
+    max_output_tokens_per_request: Some(8_000),
+    max_parallel_calls: Some(4),
+    active_deadline_seconds: Some(1_200),
 };
 
 fn cost(micro_usd: u64) -> Budget {
@@ -253,6 +270,7 @@ impl Default for Budgets {
             playground_daily: Budget::default(),
             config_learn: Budget::default(),
             config_bootstrap: Budget::default(),
+            project: Budget::default(),
         }
     }
 }
@@ -421,6 +439,7 @@ impl ServerConfig {
             ("playground_daily", &b.playground_daily),
             ("config_learn", &b.config_learn),
             ("config_bootstrap", &b.config_bootstrap),
+            ("project", &b.project),
         ] {
             let path = |field: &str| format!("budgets.{name}.{field}");
             positive(
@@ -442,7 +461,11 @@ impl ServerConfig {
                 positive(p, &path(field), value.map(u64::from));
             }
         }
-        for (name, budget) in [("analysis", &b.analysis), ("tour", &b.tour)] {
+        for (name, budget) in [
+            ("analysis", &b.analysis),
+            ("tour", &b.tour),
+            ("project", &b.project),
+        ] {
             let fits = budget
                 .max_output_tokens_per_request
                 .zip(budget.max_output_tokens)
@@ -464,6 +487,7 @@ impl ServerConfig {
             ("followup_session", &b.followup_session),
             ("config_learn", &b.config_learn),
             ("config_bootstrap", &b.config_bootstrap),
+            ("project", &b.project),
         ] {
             p.check(
                 within(cap(budget), cap(&b.tenant_daily)),

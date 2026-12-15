@@ -506,6 +506,11 @@ sych review --repo . --base main --head HEAD --config sych.yaml --models fake
     unless `--yes` ([cost preview](MODELS.md#cost-preview)).
 - `budgets.config_bootstrap` bounds that call; while unset it is two attempts of at most 8 000 output tokens each,
   160 000 input tokens and 300 000 micro-USD, left out of the config hash.
+- `budgets.project` bounds `sych review --project` model runs (separate from `budgets.analysis`, still inside the
+  tenant daily/weekly/monthly pools). While unset, it defaults to 1 500 000 micro-USD ($1.50), 48 attempts,
+  1 280 000 input tokens, 360 000 output tokens (8 000 per request), 4 parallel calls and a 1 200 s active deadline
+  (with 1 attempt and 90 s reserved for advisory synthesis), and is omitted from the config hash so existing snapshots
+  keep their hashes.
 - `doctor` additionally checks the Git repository, the presence of environment variables (only «set/not set»),
   write access to the artifact store and parsing of the price catalog (format — [MODELS.md](MODELS.md)). It does not deploy, does not publish a comment, and
   calls a model only with `--probe-model PROFILE` (see [MODELS.md](MODELS.md)). With the personal config it checks

@@ -25,6 +25,14 @@ pub(super) const CANDIDATES_CONTRACT: &str = "Each candidate has category (DEFEC
     find_references, find_callers, find_callees, find_implementations or search_source). Be brief: at most 4 candidates, the \
     strongest first, and 4 context requests; each text field one sentence.";
 
+pub(super) const PROJECT_CANDIDATES_CONTRACT: &str = "Each candidate has category (DEFECT, \
+    RULE_VIOLATION, IMPROVEMENT, NIT), claim, conditions, causal_chain, consequence, anchors, \
+    evidence_ids, obligation_ids (empty), preference_ids (empty), proposed_severity and \
+    disproof_question. A context request has a concrete question and one typed operation \
+    (read_lines, find_references, find_callers, find_callees, find_implementations or \
+    search_source). Be brief: at most 4 candidates, the strongest first, and 4 context requests; \
+    each text field one sentence.";
+
 /// How a seasoned reviewer picks small remarks.
 pub(super) const NIT_RULES: [&str; 4] = [
     "A NIT or IMPROVEMENT is at most LOW, does not change behaviour and names the place, the \
@@ -79,6 +87,69 @@ pub(super) const DEFECT_RULES: [&str; 8] = [
      nit rules allow. Report a repeated identical mistake once (anchor the primary site, name the \
      others), but keep distinct defects separate even on the same lines or with one fix.",
 ];
+
+/// Minor remarks for existing-code project reviews: concrete improvements and nits are allowed
+/// on existing code, always after real defects.
+pub(super) const PROJECT_NIT_RULES: [&str; 4] = [
+    "A NIT or IMPROVEMENT is at most LOW, does not change behaviour and names the place, the \
+     future mistake or confusion it prevents, and the concrete edit; without all three it is not \
+     a candidate. Zero nits is a fine answer; praise is never a candidate.",
+    "Concrete improvements and nits on existing code are welcome when high-signal: inconsistent \
+     helpers or patterns, stale or misleading comments, magic numbers without rationale, shadowed \
+     names, mutated arguments, dead branches, or tests that cannot fail.",
+    "Never remark on what rustfmt, clippy, gofmt, go vet, eslint, prettier or tsc already report \
+     (formatting, import order, unused code). Prefer removing or inlining code over a new \
+     abstraction; a performance nit needs a hot path or input size.",
+    "At most 3 nits or improvements per review unit, the most useful first, always after defects. \
+     When unsure whether something is a defect, ask about one concrete scenario in the claim \
+     instead of asserting it.",
+];
+
+/// Defect-hunting rules for existing-code project reviews (no diff/BASE).
+pub(super) const PROJECT_DEFECT_RULES: [&str; 6] = [
+    "Defects come first: before any improvement or nit, scan every shown function and data flow \
+     for what input, state, timing or platform breaks it: first/last/empty/boundary inputs, \
+     inverted conditions, off-by-one, null/None dereference, copy-paste wrong variable, what \
+     early returns or error paths skip or swallow, cross-call/iteration state, and broken \
+     defaults or retry/fallback classification.",
+    "Trace callers and callees across files: check callers of shown functions or types for \
+     broken preconditions, return shapes, error contracts or ordering dependencies; request \
+     find_callers, find_callees, find_references, read_lines or search_source instead of guessing.",
+    "Check language and subtle pitfalls: JS/TS falsy-zero (`!x`, `||`), `==` coercion, missing \
+     `await`, loop-captured closures; Python mutable/once-evaluated defaults, late-binding \
+     closures, `hash()` non-determinism; Go nil-map writes, loop-var capture; Rust UTF-8 byte \
+     slicing, lossy `as`/underflow, lock across `.await`; cross-language unescaped regex \
+     metacharacters, timezone/DST drift, float equality, narrowed lock scope, side-effecting \
+     predicates, test setup/teardown asymmetry.",
+    "In any wrapper, cache, proxy, decorator or adapter, check that every method routes through \
+     the wrapped delegate rather than re-entering a registry, session or global (recursion, \
+     bypass, cache re-entry) and forwards all methods/options callers use.",
+    "A DEFECT names one concrete triggering input, state or timing and traces it through HEAD to \
+     the wrong result. Check premises against the spans and drop contradicted claims, but do not \
+     silently drop an unrefuted concrete failure scenario — propose it with a disproof_question \
+     (and context_request if needed) for the verifier. Code that contradicts its comment, message, \
+     name or docs is a DEFECT, not a nit. Never downgrade a reachable defect merely because its \
+     trigger is rare.",
+    "The limit of 4 candidates counts DEFECT and RULE_VIOLATION only; improvements and nits come \
+     on top, as the nit rules allow. Report a repeated identical mistake once (anchor the primary \
+     site, name the others), but keep distinct defects separate even on the same lines.",
+];
+
+/// Security hunt for existing-code project reviews (no diff framing).
+pub const PROJECT_SECURITY_RULE: &str = "Security: follow untrusted data taken from a request, a \
+    file, the environment or another process to where it is used. Data that reaches a SQL \
+    statement, a shell or process command, a file path, an outgoing URL, HTML or a deserializer \
+    without a bound parameter, an allowlist or validation is a DEFECT; so is a request handler \
+    that acts on a resource without checking authorization, and a secret written to a log, an \
+    error or a response. Name the input and the place it reaches.";
+
+pub(super) const PROJECT_QUESTION_RULE: &str = "Before leaving an open question about what the \
+    code is meant to do, look for the answer in the spans: doc comments, messages, types and \
+    names state the intent. If they answer it and the code breaks that intent, propose a \
+    candidate instead; if they answer it otherwise, drop the question. Keep only questions the \
+    spans cannot answer.";
+
+const PROJECT_ABSENCE_RULE: &str = "\"Unused\" or \"missing\" needs a complete HEAD search.";
 
 /// The `security` profile's hunt in discovery: one rule for every language, since the syntax
 /// facts mark SQL and network calls only in Go and Python.
@@ -148,13 +219,21 @@ pub(super) const VERIFY_RULES: [&str; 11] = [
 ];
 
 pub(super) fn shared_rules(context: &Context) -> Vec<String> {
+    shared_rules_with_absence(context, ABSENCE_RULE)
+}
+
+pub(super) fn project_shared_rules(context: &Context) -> Vec<String> {
+    shared_rules_with_absence(context, PROJECT_ABSENCE_RULE)
+}
+
+fn shared_rules_with_absence(context: &Context, absence_rule: &str) -> Vec<String> {
     [
         "Claims must follow from the shown source; say UNKNOWN or leave a question when they do not.",
         "Do not claim that any test, build or command was run; nothing was executed.",
         "An empty answer is valid. Do not invent problems to have something to report.",
         "Keep explanations short and causal. Do not include hidden reasoning.",
         EXTERNAL_GROUNDING_RULE,
-        ABSENCE_RULE,
+        absence_rule,
         ANCHORS,
         context.language.instruction(),
     ]

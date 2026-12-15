@@ -2,7 +2,7 @@
 
 use sych_adapters::git::{LocalSnapshot, SnapshotRequest};
 use sych_adapters::lint;
-use sych_core::broker::{BrokerInput, EvidencePacket, Limits, Priority, build_packets};
+use sych_core::broker::{BrokerInput, EvidencePacket, Limits, Priority, SeedMode, build_packets};
 use sych_core::config::{PolicyFiles, RepositoryPolicy, ServerConfig};
 use sych_core::effects::EffectLedger;
 use sych_core::{
@@ -159,6 +159,7 @@ pub fn packets_of(snap: &LocalSnapshot, facts: &RunFacts) -> Vec<EvidencePacket>
             db_schema: &facts.db_schema,
             error_contracts: facts.error_contracts.as_ref(),
             limits,
+            seed_mode: SeedMode::DiffHunks,
         },
         snap,
     )

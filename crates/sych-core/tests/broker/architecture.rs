@@ -2,7 +2,7 @@
 //! its file's packet; existing debt stays out.
 
 use sych_core::architecture::{ArchitectureFacts, ArchitectureFinding, Change, Check, Limits};
-use sych_core::broker::{BrokerInput, Priority, build_packets};
+use sych_core::broker::{BrokerInput, Priority, SeedMode, build_packets};
 use sych_core::config::{PolicyFiles, RepositoryPolicy, ServerConfig};
 use sych_core::effects::EffectLedger;
 use sych_core::{
@@ -72,6 +72,7 @@ fn reasons(architecture: &[ArchitectureFacts]) -> Vec<(String, Priority)> {
         db_schema: &[],
         error_contracts: None,
         limits: limits(),
+        seed_mode: SeedMode::DiffHunks,
     };
     // The first packet is the file's discovery packet.
     build_packets(&input, &Reader::new())[0]
