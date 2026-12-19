@@ -98,7 +98,7 @@ fn linters_run_on_changed_files_in_an_empty_environment() {
             "mago",
             "jarl",
             "clj-kondo",
-            "jactionlint",
+            "arbitre",
             "zizmor"
         ]
     );

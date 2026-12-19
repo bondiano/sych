@@ -2,173 +2,149 @@
   "tools": [
     {
       "name": "rust-analyzer",
-      "version": "2026-10-19",
+      "version": "2026-12-14",
       "archive": "gzip",
       "binary": "rust-analyzer",
       "targets": {
         "aarch64-linux": {
-          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-10-19/rust-analyzer-aarch64-unknown-linux-gnu.gz",
-          "sha256": "d31ee384ab788b9abd8e7aa8e1322f23e6cd4310471d373e9a79ce4656e21896"
+          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-14/rust-analyzer-aarch64-unknown-linux-gnu.gz",
+          "sha256": "f09f3e77c07f928b9dc8d56589fb33104f8fe0a4c2a7ea8cf3984d33f3f34058"
         },
         "x86_64-linux": {
-          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-10-19/rust-analyzer-x86_64-unknown-linux-gnu.gz",
-          "sha256": "8fde1c9dae81459f98e99eedae3654846a9166abea686306c26e57773be558da"
+          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-14/rust-analyzer-x86_64-unknown-linux-gnu.gz",
+          "sha256": "44c2436c03cc11c5d937bcb6724f7af28ee82912bc8dfd40d93d552b4f683584"
         },
         "aarch64-macos": {
-          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-10-19/rust-analyzer-aarch64-apple-darwin.gz",
-          "sha256": "eedad08a96f7bf92afd0890463787337d17591ea2e3df216033c6bc3ccc9d802"
+          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-14/rust-analyzer-aarch64-apple-darwin.gz",
+          "sha256": "ee92f8dc78d46b0e8929d18da8184f40f6e839c009a7bc1b64a3d4ad00ee9e4f"
         },
         "x86_64-macos": {
-          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-10-19/rust-analyzer-x86_64-apple-darwin.gz",
-          "sha256": "bdfd46e82731a8d3502d852d28b6462c1f1c13eed0b3e76bbcf1ba839028249c"
+          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-14/rust-analyzer-x86_64-apple-darwin.gz",
+          "sha256": "558f50537c3852ca9f911c08fbc9252def05aedfa45f9c0ad641e93b4eab04db"
         }
       }
     },
     {
       "name": "typescript",
-      "version": "7.0.2",
+      "version": "7.1.2",
       "archive": "tar-gzip",
       "binary": "package/lib/tsc",
       "targets": {
         "aarch64-linux": {
-          "url": "https://registry.npmjs.org/@typescript/typescript-linux-arm64/-/typescript-linux-arm64-7.0.2.tgz",
-          "sha256": "c83d931ac9dd7549cde6e71246aa9d6a9812843023df3e277fe3b5dcf41dd0ea"
+          "url": "https://registry.npmjs.org/@typescript/typescript-linux-arm64/-/typescript-linux-arm64-7.1.2.tgz",
+          "sha256": "4a04ab4ee5df406b2de7fa09e8c32bdb6992d759cb7d646e176e19bbd8f2d7ea"
         },
         "x86_64-linux": {
-          "url": "https://registry.npmjs.org/@typescript/typescript-linux-x64/-/typescript-linux-x64-7.0.2.tgz",
-          "sha256": "7ecad6f67377e831856367ab062ef394f21506a611405bf8ac0ff039348637d3"
+          "url": "https://registry.npmjs.org/@typescript/typescript-linux-x64/-/typescript-linux-x64-7.1.2.tgz",
+          "sha256": "aebf2043dea481bfe914e5c5243c3cd988ab3b390a412340de0f96583938e866"
         },
         "aarch64-macos": {
-          "url": "https://registry.npmjs.org/@typescript/typescript-darwin-arm64/-/typescript-darwin-arm64-7.0.2.tgz",
-          "sha256": "902e2fe1cf0799198ef902c6b8c310a450fef629a6baba41d45641ef75c04ebd"
+          "url": "https://registry.npmjs.org/@typescript/typescript-darwin-arm64/-/typescript-darwin-arm64-7.1.2.tgz",
+          "sha256": "2b7fe05be9042551561fe37c9e5e9056d2dd44682593e236246a99c45698e673"
         },
         "x86_64-macos": {
-          "url": "https://registry.npmjs.org/@typescript/typescript-darwin-x64/-/typescript-darwin-x64-7.0.2.tgz",
-          "sha256": "eba158cb54050f723d5ff781438f33de5640054440bb4f2bd170cfe9bc2eb551"
+          "url": "https://registry.npmjs.org/@typescript/typescript-darwin-x64/-/typescript-darwin-x64-7.1.2.tgz",
+          "sha256": "d1765962e9176fda231636bcf6e7b42ac0db538dcf52f01c93786a6cd27a1c60"
         }
       }
     },
     {
       "name": "pnpm",
-      "version": "12.14.0",
+      "version": "12.30.1",
       "archive": "tar-gzip",
       "binary": "package/pnpm",
       "targets": {
         "aarch64-linux": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.linux-arm64/-/exe.linux-arm64-12.14.0.tgz",
-          "sha256": "e7ca24224eb626a032828ec584c67903ad2f389911b849d009ed70a19f70d8d3"
+          "url": "https://registry.npmjs.org/@pnpm/exe.linux-arm64/-/exe.linux-arm64-12.30.1.tgz",
+          "sha256": "97778eb737c7425ee4a3637d9e83ab9b1631cfd471efd68debd3fef686fac200"
         },
         "x86_64-linux": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.14.0.tgz",
-          "sha256": "1de98ed2e9621113b0887b06322b461efb9df73d913fc1d151039b10b7117a41"
+          "url": "https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.30.1.tgz",
+          "sha256": "a380c12cb70d0f40b1e632ca1d19d9c1be6b95bfa885df284e11b3e04c9eeeef"
         },
         "aarch64-macos": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.darwin-arm64/-/exe.darwin-arm64-12.14.0.tgz",
-          "sha256": "06136920c9cccad4f615bb080e054d9ac086fedfc32497bd87a892b7a4586f6f"
+          "url": "https://registry.npmjs.org/@pnpm/exe.darwin-arm64/-/exe.darwin-arm64-12.30.1.tgz",
+          "sha256": "ed0d5ef388322b6a985a89ca491e25e215942fdc2c313a00f5f8de15680f8274"
         },
         "x86_64-macos": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.darwin-x64/-/exe.darwin-x64-12.14.0.tgz",
-          "sha256": "4fe5aa6c0ba3013f8aefb1cc23dd3c54f7272814be4b0275eb4d6a98d7769e26"
-        }
-      }
-    },
-    {
-      "name": "pnpm",
-      "version": "12.16.1",
-      "archive": "tar-gzip",
-      "binary": "package/pnpm",
-      "targets": {
-        "aarch64-linux": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.linux-arm64/-/exe.linux-arm64-12.16.1.tgz",
-          "sha256": "2895aac19e24b17e70d84ca57c934f5dfcee2292c6191fe3ac624706586b80cd"
-        },
-        "x86_64-linux": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.16.1.tgz",
-          "sha256": "c9e9d45f7844d32f8717c4cac7c51aee2a7318cd56afd95eb253125b09d6bc32"
-        },
-        "aarch64-macos": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.darwin-arm64/-/exe.darwin-arm64-12.16.1.tgz",
-          "sha256": "dd8abd12b31406d7f8e0199b3a8fd8b3eb58fc22b7fb330d66af317d60393d25"
-        },
-        "x86_64-macos": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.darwin-x64/-/exe.darwin-x64-12.16.1.tgz",
-          "sha256": "4401797300e857d9909574d7c5881c11ce0569078e614f7d5af40e7d1647f8b3"
+          "url": "https://registry.npmjs.org/@pnpm/exe.darwin-x64/-/exe.darwin-x64-12.30.1.tgz",
+          "sha256": "b1ed56ad52855123de5bf7104742918da116e6fa49feae520eeaa60a72fa8e7a"
         }
       }
     },
     {
       "name": "go",
-      "version": "1.27.3",
+      "version": "1.27.5",
       "archive": "tar-gzip",
       "binary": "go/bin/go",
       "targets": {
         "aarch64-linux": {
-          "url": "https://go.dev/dl/go1.27.3.linux-arm64.tar.gz",
-          "sha256": "a06e99309dbcbdca1a8ccd2282c3ee146e55930886e26b4f1193269587165f49"
+          "url": "https://go.dev/dl/go1.27.5.linux-arm64.tar.gz",
+          "sha256": "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb"
         },
         "x86_64-linux": {
-          "url": "https://go.dev/dl/go1.27.3.linux-amd64.tar.gz",
-          "sha256": "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40"
+          "url": "https://go.dev/dl/go1.27.5.linux-amd64.tar.gz",
+          "sha256": "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
         },
         "aarch64-macos": {
-          "url": "https://go.dev/dl/go1.27.3.darwin-arm64.tar.gz",
-          "sha256": "dd3908cf20959d798c1e06ebe5b72213f0505ce01373b40ce3110975a6cd99c2"
+          "url": "https://go.dev/dl/go1.27.5.darwin-arm64.tar.gz",
+          "sha256": "fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0"
         },
         "x86_64-macos": {
-          "url": "https://go.dev/dl/go1.27.3.darwin-amd64.tar.gz",
-          "sha256": "b6f8e931e4ab497fcde6da8ae4499a58f9d258e55c8a80824a516eae5950a750"
+          "url": "https://go.dev/dl/go1.27.5.darwin-amd64.tar.gz",
+          "sha256": "830cfc7aa9cac957f03908131bee2a0e0e5d5b22f1596e2b5dcdd8740e1ee597"
         }
       }
     },
     {
       "name": "gopls",
-      "version": "0.24.0",
+      "version": "0.25.0",
       "archive": "go-module",
       "binary": "gopls",
-      "module": "golang.org/x/tools/gopls@v0.24.0",
+      "module": "golang.org/x/tools/gopls@v0.25.0",
       "targets": {
         "aarch64-linux": {
-          "url": "https://proxy.golang.org/golang.org/x/tools/gopls/@v/v0.24.0.zip",
-          "sha256": "9cf3bf2df7d86b8b0feb651eb9e99ae4f3e764f19a6631a5faf646bdb4de9388"
+          "url": "https://proxy.golang.org/golang.org/x/tools/gopls/@v/v0.25.0.zip",
+          "sha256": "045e61dffc9aabefbec3e98c465a7522081db7bb20091ac2217a1601c822b1eb"
         },
         "x86_64-linux": {
-          "url": "https://proxy.golang.org/golang.org/x/tools/gopls/@v/v0.24.0.zip",
-          "sha256": "9cf3bf2df7d86b8b0feb651eb9e99ae4f3e764f19a6631a5faf646bdb4de9388"
+          "url": "https://proxy.golang.org/golang.org/x/tools/gopls/@v/v0.25.0.zip",
+          "sha256": "045e61dffc9aabefbec3e98c465a7522081db7bb20091ac2217a1601c822b1eb"
         },
         "aarch64-macos": {
-          "url": "https://proxy.golang.org/golang.org/x/tools/gopls/@v/v0.24.0.zip",
-          "sha256": "9cf3bf2df7d86b8b0feb651eb9e99ae4f3e764f19a6631a5faf646bdb4de9388"
+          "url": "https://proxy.golang.org/golang.org/x/tools/gopls/@v/v0.25.0.zip",
+          "sha256": "045e61dffc9aabefbec3e98c465a7522081db7bb20091ac2217a1601c822b1eb"
         },
         "x86_64-macos": {
-          "url": "https://proxy.golang.org/golang.org/x/tools/gopls/@v/v0.24.0.zip",
-          "sha256": "9cf3bf2df7d86b8b0feb651eb9e99ae4f3e764f19a6631a5faf646bdb4de9388"
+          "url": "https://proxy.golang.org/golang.org/x/tools/gopls/@v/v0.25.0.zip",
+          "sha256": "045e61dffc9aabefbec3e98c465a7522081db7bb20091ac2217a1601c822b1eb"
         }
       }
     },
     {
       "name": "ty",
-      "version": "0.0.93",
+      "version": "1.5.0",
       "archive": "tar-gzip",
       "binary": "ty",
       "targets": {
         "aarch64-linux": {
-          "url": "https://github.com/astral-sh/ty/releases/download/0.0.93/ty-aarch64-unknown-linux-musl.tar.gz",
-          "sha256": "4f29f491984d81ae2dd9221b2c19fc971fcd5bae1d36841db7003fd344d3f750",
+          "url": "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-aarch64-unknown-linux-musl.tar.gz",
+          "sha256": "d346323aa67b1d38c0f4479ba7d649058e3affa90287ea03a42788a93dc2e431",
           "binary": "ty-aarch64-unknown-linux-musl/ty"
         },
         "x86_64-linux": {
-          "url": "https://github.com/astral-sh/ty/releases/download/0.0.93/ty-x86_64-unknown-linux-musl.tar.gz",
-          "sha256": "7b5818953dc37b90bb032298702538ad5cc971024ba3c1bebe3a2795e6761272",
+          "url": "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-x86_64-unknown-linux-musl.tar.gz",
+          "sha256": "5e399a0d6299b2781657aa3fe1602d3ec18d47a39a262dd31f00be56be0a0023",
           "binary": "ty-x86_64-unknown-linux-musl/ty"
         },
         "aarch64-macos": {
-          "url": "https://github.com/astral-sh/ty/releases/download/0.0.93/ty-aarch64-apple-darwin.tar.gz",
-          "sha256": "1bfef47e4e2d64e76a111cedde4fe2e6c0e48291dff6d3a9f4bf53af15550116",
+          "url": "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-aarch64-apple-darwin.tar.gz",
+          "sha256": "96d7d389ffea673a1e5e2c4123a47eb59ea5726af0ffa120f9f7e3925afc2d0b",
           "binary": "ty-aarch64-apple-darwin/ty"
         },
         "x86_64-macos": {
-          "url": "https://github.com/astral-sh/ty/releases/download/0.0.93/ty-x86_64-apple-darwin.tar.gz",
-          "sha256": "495b60f2f757c6730cd6592e09f0bdf4435a5f459a81cad84c22d35f785083ab",
+          "url": "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-x86_64-apple-darwin.tar.gz",
+          "sha256": "64919a4531c11e0af258d966fd0f87cb8e9db60d708885be50be695f2dce80ca",
           "binary": "ty-x86_64-apple-darwin/ty"
         }
       }

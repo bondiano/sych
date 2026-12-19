@@ -128,10 +128,10 @@
   shell-скриптов, kubeconform для манифестов Kubernetes (офлайн, по
   закреплённым схемам Kubernetes 1.35; вид ресурса без схемы становится
   названным пробелом), agnix для инструкций агентов, навыков и файлов плагинов
-  и jactionlint вместо actionlint для workflow, составных действий и
-  `dependabot.yml`. Если jactionlint и zizmor сообщают одно правило на одной
-  строке, остаётся находка zizmor. У agnix нет сборки для Intel macOS, там он
-  помечается как `UNSUPPORTED`.
+  и arbitre (ранее jactionlint) вместо actionlint для workflow, составных
+  действий и `dependabot.yml`. Если arbitre и zizmor сообщают одно правило на
+  одной строке, остаётся находка zizmor. У agnix нет сборки для Intel macOS,
+  там он помечается как `UNSUPPORTED`.
 
 - **Плагин и установка на новых умолчаниях.** `/sych:review` в плагине Claude
   Code запускает `sych review` без аргументов (с `--worktree` по просьбе),

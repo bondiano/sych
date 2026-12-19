@@ -239,7 +239,7 @@ sych explain --run RUN_ID --obligation EFFECT-01 --format markdown
 - `--semantic on|off` (`on` by default): for Rust, TS/JS, Go and Python (ty) files, pinned language
   servers; the same switch runs the pinned linters ruff, oxlint, sqruff (SQL), squawk (PostgreSQL migrations), vacuum (OpenAPI/AsyncAPI 3), mago (PHP), jarl (R), clj-kondo (Clojure), hadolint
   (Dockerfiles), shellcheck (shell scripts), kubeconform (Kubernetes manifests, offline against pinned schemas), agnix
-  (coding-agent instructions, skills, plugins and MCP configs), jactionlint and zizmor (workflows, composite actions,
+  (coding-agent instructions, skills, plugins and MCP configs), arbitre and zizmor (workflows, composite actions,
   Dependabot) on changed head files, oasdiff on `DIFF_BASE`-vs-`HEAD` OpenAPI specifications, and easement on each project an `easement.yml` roots ([SEMANTIC.md](SEMANTIC.md#pinned-linters)); they produce semantic facts
   ([SEMANTIC.md](SEMANTIC.md)), which are stored as derived evidence, and the ContextBroker builds context packets.
   The first run downloads the servers; a repeat on the same snapshot takes facts from the semantic cache.

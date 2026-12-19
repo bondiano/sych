@@ -69,7 +69,7 @@ fn manifest_pins_every_tool_for_supported_hosts() {
         "mago",
         "jarl",
         "clj-kondo",
-        "jactionlint",
+        "arbitre",
         "zizmor",
         "hadolint",
         "shellcheck",
@@ -86,7 +86,7 @@ fn manifest_pins_every_tool_for_supported_hosts() {
         assert!(sole_pinned(linter).is_ok(), "{linter}");
     }
     assert!(sole_pinned("gopls").is_ok_and(|t| t.module.is_some()));
-    assert!(pinned("typescript", "7.0.2").is_ok());
+    assert!(pinned("typescript", "7.1.2").is_ok());
     assert!(matches!(
         pinned("typescript", "5.9.3"),
         Err(ToolError::Unsupported(_))
@@ -196,7 +196,7 @@ async fn pinned_gopls_is_built_with_the_pinned_go() {
         .output()
         .await
         .expect("runs");
-    assert!(String::from_utf8_lossy(&out.stdout).contains("v0.24.0"));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("v0.25.0"));
 }
 
 #[test]
@@ -327,7 +327,7 @@ async fn pinned_indexers_install_and_report_their_versions() {
         }
     };
     let node = ensure("node").await;
-    for (indexer, version) in [("scip-typescript", "0.6.1"), ("scip-python", "0.6.8")] {
+    for (indexer, version) in [("scip-typescript", "0.6.2"), ("scip-python", "0.6.8")] {
         let script = ensure(indexer).await;
         let out = Command::new(&node)
             .arg(&script)
@@ -343,7 +343,7 @@ async fn pinned_indexers_install_and_report_their_versions() {
         .output()
         .await
         .expect("runs");
-    assert!(String::from_utf8_lossy(&out.stdout).contains("0.2.9"));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("0.2.10"));
 }
 
 #[tokio::test]

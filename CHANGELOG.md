@@ -118,11 +118,11 @@ change CLI flags, JSON schemas, or the database schema.
 - **More pinned linters.** hadolint for Dockerfiles, shellcheck for shell
   scripts, kubeconform for Kubernetes manifests (offline, against pinned
   schemas of Kubernetes 1.35; a kind without a schema is a named gap), agnix
-  for agent instructions, skills and plugin files, and jactionlint in place of
-  actionlint for workflows, composite actions and `dependabot.yml`. Where
-  jactionlint and zizmor report the same rule on the same line, zizmor's
-  finding is kept. agnix has no Intel macOS build and reports `UNSUPPORTED`
-  there.
+  for agent instructions, skills and plugin files, and arbitre (formerly
+  jactionlint) in place of actionlint for workflows, composite actions and
+  `dependabot.yml`. Where arbitre and zizmor report the same rule on the same
+  line, zizmor's finding is kept. agnix has no Intel macOS build and reports
+  `UNSUPPORTED` there.
 
 - **Plugin and install on the local defaults.** The Claude Code plugin's
   `/sych:review` runs a bare `sych review` (with `--worktree` on request),

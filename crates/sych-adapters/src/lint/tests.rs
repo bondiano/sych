@@ -136,8 +136,8 @@ fn each_linter_selects_its_files() {
     assert_eq!(picks("R/orders.R"), ["jarl"]);
     assert_eq!(picks("R/orders.r"), ["jarl"]);
     assert_eq!(picks("src/shop/orders.cljc"), ["clj-kondo"]);
-    assert_eq!(picks(".github/workflows/ci.yml"), ["jactionlint", "zizmor"]);
-    assert_eq!(picks("tools/setup/action.yaml"), ["jactionlint", "zizmor"]);
+    assert_eq!(picks(".github/workflows/ci.yml"), ["arbitre", "zizmor"]);
+    assert_eq!(picks("tools/setup/action.yaml"), ["arbitre", "zizmor"]);
     assert!(picks("README.md").is_empty() && picks("config.yml").is_empty());
 }
 
@@ -174,7 +174,7 @@ fn infrastructure_and_agent_linters_select_their_files() {
             .map(|l| l.tool)
             .collect()
     };
-    assert_eq!(picks(".github/dependabot.yml"), ["jactionlint", "zizmor"]);
+    assert_eq!(picks(".github/dependabot.yml"), ["arbitre", "zizmor"]);
     assert_eq!(picks("Dockerfile"), ["hadolint"]);
     assert_eq!(picks("deploy/api.Dockerfile"), ["hadolint"]);
     assert_eq!(picks("scripts/build.sh"), ["shellcheck"]);

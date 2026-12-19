@@ -138,7 +138,7 @@ fn program_mounts(program: &Path) -> Vec<Mount> {
         .collect()
 }
 
-/// `packageManager: "pnpm@12.14.0+sha512…"` of the root `package.json`.
+/// `packageManager: "pnpm@12.30.1+sha512…"` of the root `package.json`.
 fn pnpm_version(root: &Path) -> Option<String> {
     let manifest: Value =
         serde_json::from_str(&fs::read_to_string(root.join("package.json")).ok()?).ok()?;
@@ -426,10 +426,10 @@ mod tests {
         let root = tempfile::tempdir().expect("tempdir");
         fs::write(
             root.path().join("package.json"),
-            r#"{"packageManager": "pnpm@12.14.0+sha512.abc"}"#,
+            r#"{"packageManager": "pnpm@12.30.1+sha512.abc"}"#,
         )
         .expect("write");
-        assert_eq!(pnpm_version(root.path()).as_deref(), Some("12.14.0"));
+        assert_eq!(pnpm_version(root.path()).as_deref(), Some("12.30.1"));
         fs::write(
             root.path().join("package.json"),
             r#"{"packageManager": "yarn@4.0.0"}"#,
@@ -443,7 +443,7 @@ mod tests {
         let linux = target_for(SandboxBackend::Docker);
         assert_eq!(linux, format!("{}-linux", env::consts::ARCH));
         assert_eq!(target_for(SandboxBackend::Bwrap), tools::host_target());
-        let pnpm = tools::pinned("pnpm", "12.14.0").expect("pinned");
+        let pnpm = tools::pinned("pnpm", "12.30.1").expect("pinned");
         assert!(pnpm.targets[&linux].url.contains("exe.linux-"));
     }
 
@@ -453,7 +453,7 @@ mod tests {
     #[ignore = "needs network and a Docker daemon"]
     async fn the_docker_build_of_pnpm_runs_in_a_linux_container() {
         let cache = tempfile::tempdir().expect("cache");
-        let pnpm = tools::pinned("pnpm", "12.14.0").expect("pinned");
+        let pnpm = tools::pinned("pnpm", "12.30.1").expect("pinned");
         let binary = tools::ToolCache::new(cache.path().to_owned())
             .ensure(pnpm, &target_for(SandboxBackend::Docker))
             .await

@@ -1,5 +1,5 @@
 //! Diagnostics of pinned linters Sych runs itself on the head's changed files (ruff, oxlint,
-//! jactionlint, zizmor and others). Unlike imported CI reports they are derived from the pinned snapshot,
+//! arbitre, zizmor and others). Unlike imported CI reports they are derived from the pinned snapshot,
 //! but they are still observations: the linter's rule set, and the project configuration it
 //! read, decide what is reported.
 
