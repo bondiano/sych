@@ -4,107 +4,83 @@ All notable changes to Sych are recorded here. The project follows
 [Semantic Versioning](https://semver.org/); before 1.0 a minor release may
 change CLI flags, JSON schemas, or the database schema.
 
-## Unreleased
+## 0.4.0 — 2026-12-19
+
+The third public release: model-backed whole-project reviews (`--project`,
+`--continue`, `--compare`), `sych setup`, `sych config bootstrap` and `learn`,
+GitLab targets, cost preview (`--estimate`) and cheap local re-review, review
+depth routing, base-revision error-contract checks, cross-PR dismissal memory,
+calibrated rule suggestions, and updated pinned linters and language servers.
 
 ### Added
 
-- **Project review with models (`sych review --project`, `--continue`,
-  `budgets.project`).** `sych review --project` now runs model-backed review by
-  default when a model route is configured (`--models fake` keeps the free
-  static-only run):
-  - Deterministic risk + breadth file selection picks up to 8 files per run
-    from 90-day Git churn and fix commits, free static findings (weighted toward
-    defects, rule violations and `MEDIUM+` issues), SCIP fan-in and test
-    coverage, and file size, covering every top-level crate/package/module
-    first while excluding vendored, generated, lockfile, binary, secret and
-    `review.fixture_paths` paths and listing the rest as `PROJECT_UNSELECTED`.
-  - Whole-file packet seeding (`SeedMode::WholeFile`, 32 000-byte per-unit
-    budget, monotonic split ordering) feeds full `HEAD` files with depth-1
-    neighbours into existing-code discovery (`project_discovery@1`, defects
-    first, improvements and nits allowed) and unchanged `verify@10`.
-  - A new `budgets.project` class (`Purpose::Project`, calibrated defaults:
-    `$1.50`, 48 attempts, `1_280_000` in / `360_000` out tokens, `8_000`/req,
-    4 parallel calls, `1_200 s` deadline with 1 attempt and `90 s` reserved for
-    synthesis) integrates with `--estimate` and terminal confirmation.
-  - Bounded advisory synthesis (`project_synthesis@1`, role `explainer`) groups
-    verified findings and static-fact counts (never source code) into
-    prioritized themes citing only valid finding IDs without affecting
-    `recommendation` or `coverage`.
-  - `--continue [RUN]` extends an earlier project review to unselected files,
-    carrying forward completed unchanged files and their verified findings
-    without re-paying while retrying units whose discovery stopped on budget or
-    provider errors.
+- **Whole-project review (`sych review --project`, `--continue`, `--compare`,
+  `budgets.project`).** Reviews the whole `HEAD` instead of a diff: runs
+  architecture checks on every project (projects past
+  `tooling.indexers.max_projects` are named gaps, in change reviews too),
+  pinned linters in batches of up to 200 files, secret scanning, and — when a
+  model route is configured (`--models fake` keeps the free static-only run) —
+  model-backed review under `budgets.project` (`$1.50`, 48 attempts, `1_280_000`
+  in / `360_000` out tokens, 4 parallel calls, `1_200 s` deadline, integrated
+  with `--estimate` and confirmation). Deterministic risk + breadth selection
+  picks up to 8 files per run (90-day Git churn/fixes, free findings, SCIP
+  fan-in/tests, size; covering top-level crates/packages first, excluding
+  vendored/generated/secret/`review.fixture_paths` files and listing the rest as
+  `PROJECT_UNSELECTED`), feeds full `HEAD` files (`SeedMode::WholeFile`,
+  32 000-byte per-unit budget) into `project_discovery@1` + `verify@10`, and
+  groups verified findings and static counts via bounded `project_synthesis@1`
+  without affecting `recommendation` or `coverage`. `--continue [RUN]` extends a
+  prior run to unselected files while carrying forward completed unchanged files
+  and retrying stopped units. Each run compares against the previous project
+  review with the same `--path` filters (or `--compare RUN`) by fingerprint into
+  `NEW`, `REMAINING`, `FIXED`, and `NOT_COMPARABLE` (never marking excluded or
+  unreviewed files `FIXED`) across `review.json`, `report-view`, terminal,
+  Markdown, and offline HTML reports.
 
-- **`sych config bootstrap`.** It writes a first `.sych/` policy from what the
-  repository already holds at `HEAD` (Git blobs, not the working tree). The
-  static pass runs without a model: review profiles where the migration,
-  Terraform and Kubernetes rules have paths to activate on, test data
-  directories as `fixture_paths`, the schema linter where SQL migrations are,
-  a `deploy.yaml` stub for the migration rules, and an inventory of the linter
-  rules Cargo, clippy, ESLint, oxlint and golangci-lint already enforce. With a
-  model, one call under the new `budgets.config_bootstrap` reads `AGENTS.md`,
-  `CLAUDE.md`, Copilot and Cursor rules, `CONTRIBUTING.md` and ADRs as
-  redacted data: statements a built-in `SEC-*`, `ARCH-*`, `DB-*` or generic
-  rule covers turn that check on instead of becoming rules, ones a linter
-  already enforces are dropped, and at most 15 rules (invariants with criteria
-  and a severity, or preferences) and effects remain. Every generated part
-  carries a `# source:` comment and the result is checked by the policy
-  validators before it is printed; `--write` writes it, and existing files are
-  replaced only with `--force`. `--estimate` and the terminal confirmation work
-  as for reviews.
+- **`sych config bootstrap`.** Generates an initial `.sych/` policy from `HEAD`
+  Git blobs (never the working tree). The static pass runs without a model
+  (review profiles for migrations/Terraform/Kubernetes, `fixture_paths`,
+  `schema_lint`, `deploy.yaml` stub, and an inventory of rules already enforced
+  by Cargo, clippy, ESLint, oxlint, and golangci-lint); with a model, one
+  `budgets.config_bootstrap` call reads `AGENTS.md`, `CLAUDE.md`, Copilot/Cursor
+  rules, `CONTRIBUTING.md`, and ADRs as redacted data, turns covered built-in
+  `SEC-*`/`ARCH-*`/`DB-*`/generic checks on, drops linter-covered rules, and
+  emits at most 15 validated rules/effects with `# source:` comments (`--write`,
+  `--force`, `--estimate`).
 
-- **Project review history (`--compare`).** Each `sych review --project` now
-  compares itself against the previous completed project review of the same
-  repository and `--path` filters in the store (or an explicit `--compare RUN`)
-  by `Finding.fingerprint`. Findings are classified into `NEW`, `REMAINING`,
-  `FIXED`, and `NOT_COMPARABLE` (when outside the `--path` filters or coverage
-  of either run, so excluded or unreviewed files never become `FIXED`). Counts
-  and lists appear in `review.json` (`project_history`), `report-view`, the
-  terminal summary, Markdown, and the offline HTML report; the first project
-  review states that it has no prior history.
+- **Review depth routing (`review_depth`).** `.sych/config.yaml` (read strictly
+  from the target tip) routes each change to `fast_static`, `standard`, or
+  `deep_verification` by target/head branch, risk classes, paths, diff size, and
+  explicit cost/attempt budgets bounded by server limits; downgrades cleanly
+  with `BUDGET_EXHAUSTED` and named skipped checks when remaining budget cannot
+  cover verification, surfacing the routing decision in `review.json`, Markdown,
+  SARIF, and HTML reports.
 
-- **Multi-angle defect hunting and gap-sweep review prompts.** Discovery,
-  combined review, risk audit and expansion prompts (`discovery@13`,
-  `review@13`, `risk_audit@11`, `discovery_expansion@5`) now guide five
-  structured correctness checks — line-by-line diff and enclosing-function
-  scans, removed/replaced/moved-code invariant audits, cross-file caller and
-  callee contract tracing via typed `context_requests`, concrete JS/TS, Python,
-  Go, Rust and cross-language pitfalls, and wrapper/proxy/cache delegation and
-  forwarding checks — alongside recall discipline for unrefuted concrete
-  failure scenarios, rare-trigger severity calibration and deduplication of
-  repeated mistakes. Expansion rounds act as a targeted gap sweep over newly
-  fetched spans, and `verify@10` keeps rare-trigger severity calibrated while
-  requiring concise user-visible explanations and actionable fixes.
+- **Multi-angle defect hunting and gap-sweep prompts.** `discovery@13`,
+  `review@13`, `risk_audit@11`, `discovery_expansion@5`, and `verify@10` add
+  five structured correctness checks (line-by-line diff/enclosing function,
+  removed/moved-code invariants, cross-file caller/callee contract tracing via
+  typed `context_requests`, language pitfalls, and wrapper/proxy/cache
+  delegation), gap-sweep expansion rounds, rare-trigger severity calibration,
+  and deduplication of repeated mistakes.
 
-- **Base-revision error-handling contract review (`ERROR-CONTRACT`).** Sych now
-  detects error-handling fallbacks and swallowed errors across modified Rust
-  (`error_fallback` for `.ok()`, fallback combinators on fallible chains/functions,
-  and non-propagating `Err` matches/guards), TypeScript/JavaScript (`catch` and
-  `.catch()` classified into `swallowed_exception`, `error_fallback`, and
-  `no_op_rethrow`), and Python (log-and-swallow, fallback returns/assignments,
-  and `contextlib.suppress`). When triggered on modified production code, Sych
-  collects bounded `ErrorContractFacts` from Git objects alone (enclosing
-  `DIFF_BASE`/`HEAD` functions, doc comments/docstrings, propagation cues, and
-  callers from LSP or a bounded literal-search fallback marked `LSP_UNAVAILABLE`),
-  keeps lint status, CI status, and contract evidence strictly separate across
-  prompts and Markdown reports, and runs a dedicated `error_contract@1` pass
-  under `ReviewProfile::Correctness` (configurable from target-tip
-  `error_contracts.*`, zero extra calls on unrelated PRs) that names the
-  specific error-path test needed whenever evidence is missing.
+- **Base-revision error-handling contract review (`ERROR-CONTRACT`).** Detects
+  error fallbacks and swallowed errors in modified Rust, TypeScript/JavaScript,
+  and Python code; collects bounded `ErrorContractFacts` from Git objects alone
+  (enclosing `DIFF_BASE`/`HEAD` functions, docs, propagation cues, and LSP or
+  bounded literal-search callers marked `LSP_UNAVAILABLE`); keeps lint, CI, and
+  contract evidence strictly separate; and runs `error_contract@1` under
+  `ReviewProfile::Correctness` (configurable from target-tip `error_contracts.*`,
+  zero extra calls on unrelated PRs), naming the specific error-path test needed
+  when evidence is missing.
 
-- **Dismissal memory across pull requests and `sych config learn`.** The
-  server's review of a change now also sees the repository's recent false
-  positives: findings of other merged changes dismissed as `FALSE_POSITIVE`
-  with a rationale in the last 30 days, on the files a unit reviews, as
-  low-trust prompt data checked against HEAD. They never dismiss or unblock a
-  finding, `WONT_FIX` stays with its change, and other units keep their prompt
-  hashes. `sych config learn` groups a repository's settled findings without
-  a rule (resolved, or dismissed with a rationale) by category, directory and
-  title words; a cluster seen at least `--min-occurrences` times on two changes
-  or more gets one model call under the new `budgets.config_learn`, which
-  proposes rules or effects citing their findings. Each proposal is checked
-  by the `.sych/` validators and printed as a diff with its provenance;
-  `--write` appends it. Below the threshold no model is called.
+- **Dismissal memory across PRs and `sych config learn`.** Server reviews see
+  recent `FALSE_POSITIVE` dismissals with rationale from merged changes over the
+  last 30 days on the unit's files as low-trust prompt data checked against
+  `HEAD` (never auto-dismissing or unblocking; `WONT_FIX` stays per-change).
+  `sych config learn` clusters settled ruleless findings across at least
+  `--min-occurrences` and two changes and proposes validated `.sych/` rules or
+  effects under `budgets.config_learn` (`--write` appends them).
 
 - **Project ast-grep rules and Python model-loading shapes.** When the target
   branch has an `sgconfig.yml`, the pinned ast-grep runs its rules on the
@@ -138,15 +114,6 @@ change CLI flags, JSON schemas, or the database schema.
   exclusion stops applying, the finding it hid comes back, `sych schema check`
   exits 1 and names it, and `sych review` raises `DB-EXPIRED-EXCLUSION`.
   Exclusions without a date work as before.
-
-- **Project review.** `sych review --project [--path GLOB]…` reviews the whole
-  head instead of a change, with the free checks for now: architecture on
-  every project of the head (existing debt raised as improvements), every
-  pinned linter on every file it selects (each located diagnostic a low
-  improvement), and the secret scan on every file. The rules written for
-  changes are not applied, the report shows excerpts without diffs, and a
-  project past `tooling.indexers.max_projects` is a named gap, in change
-  reviews too. Pinned linters now run in batches of at most 200 files.
 
 - **First-run setup.** `sych setup` writes the personal config for one model
   (OpenRouter, OpenCode Go, a ChatGPT or GLM Coding Plan subscription, or a
@@ -185,7 +152,21 @@ change CLI flags, JSON schemas, or the database schema.
   invariant and `RETIRE` removing a preference people mostly reject. A
   database migration adds `findings.rule_version`.
 
+- **Pinned tool freshness refresh.** Updated all 28 pinned language servers,
+  linters, and SCIP indexers across `servers.json`, `pinned.json`,
+  `custom-rules.json`, and `indexers.json` to current stable releases (migrating
+  `jactionlint` to `arbitre 3.1.0`), adding a weekly freshness check workflow.
+
 ### Fixed
+
+- **Prevent `ETXTBSY` during concurrent pinned tool installs.** `ToolCache::install`
+  now detaches unpacked Unix executables through a short-lived child `cp`
+  process before renaming into the cache, preventing Linux `Text file busy`
+  failures when sibling threads fork concurrently.
+
+- **Architecture index cache keys by target.** Cached SCIP architecture indexes
+  are now keyed by the target they were built for so cross-target runs do not
+  reuse mismatched indexes.
 
 - **The model probe writes to the review store.** With the personal config,
   `sych doctor` and `--probe-model` use the store a bare `sych review` uses

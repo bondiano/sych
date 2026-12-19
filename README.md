@@ -54,7 +54,7 @@ sych review
 ```
 
 From source, with Rust 1.94 or newer: `cargo install --git https://github.com/bondiano/sych --branch main --locked sych-app`.
-The server image is `ghcr.io/bondiano/sych:0.3.0`.
+The server image is `ghcr.io/bondiano/sych:0.4.0`.
 
 ## How it works
 
@@ -87,11 +87,12 @@ review of the same diff can differ.
 
 ## Status
 
-**0.3.0 is the current public release** ([changelog](CHANGELOG.md)). It ships zero-flag local and remote GitHub CLI
-reviews (`review`, `show`, `explain`, `tour`, `ask`, `handoff`, `schema`), single-file offline HTML reports, SCIP
-architecture checks, the built-in database/ORM schema linter, and the GitHub App server (`serve`). Sych reviews its own
-pull requests through a live GitHub App; see [self-review](docs/SERVER.md#self-review-bondianosych). Quality is measured
-on the labelled suite in `eval/quality`. The numbers and their limits are in
+**0.4.0 is the current public release** ([changelog](CHANGELOG.md)). It ships zero-flag local, GitHub, and GitLab CLI
+reviews (`review`, `review --project`, `setup`, `config bootstrap|learn`, `show`, `explain`, `tour`, `ask`, `handoff`,
+`schema`), review depth routing and error-contract checks, single-file offline HTML reports, SCIP architecture checks,
+the built-in database/ORM schema linter, and the GitHub App server (`serve`). Sych reviews its own pull requests
+through a live GitHub App; see [self-review](docs/SERVER.md#self-review-bondianosych). Quality is measured on the
+labelled suite in `eval/quality`. The numbers and their limits are in
 [How the analysis works](https://bondiano.github.io/sych/analysis/#measured-quality). Before 1.0, CLI flags, JSON
 documents and the database schema can change between minor versions.
 
