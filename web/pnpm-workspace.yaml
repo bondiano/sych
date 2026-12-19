@@ -7,6 +7,8 @@ allowBuilds:
 minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
   - cross-spawn@7.1.2
+  - semver@6.3.2
+  - semver@7.8.6
 
 # Pin patched transitive dev dependencies flagged by OSV-Scanner (#240).
 overrides:
@@ -18,4 +20,6 @@ overrides:
   'minimatch@>=10 <11.0.10': '>=11.0.10'
   'qs@<6.16.1': '>=6.16.1'
   'css-what@<8.1.0': '>=8.1.0'
+  'semver@>=6 <6.3.2': '^6.3.2'
+  'semver@>=7 <7.8.6': '^7.8.6'
   'zod@<4.6.6': '>=4.6.6'
