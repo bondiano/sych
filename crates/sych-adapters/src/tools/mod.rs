@@ -401,11 +401,86 @@ fn install(
         )));
     }
 
+    detach_executables(staging.path(), parent)?;
     match fs::rename(staging.path(), dir) {
         // A concurrent install of the same verified artifact won.
         Err(_) if dir.join(binary).is_file() => Ok(()),
         other => Ok(other?),
     }
+}
+
+/// Replaces each executable regular file in `root` with a copy written by a short-lived child
+/// `cp` process. Writing an executable directly in a multithreaded process lets a sibling thread's
+/// `fork` inherit the open write descriptor until its `exec`, causing an immediate `exec` of the
+/// installed tool to fail with `ETXTBSY` (`Text file busy`) on Linux.
+#[cfg(unix)]
+fn detach_executables(root: &Path, parent: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::{Command, Stdio};
+
+    let mut executables = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir)? {
+            let path = entry?.path();
+            let meta = fs::symlink_metadata(&path)?;
+            if meta.is_dir() {
+                stack.push(path);
+            } else if meta.is_file() && meta.permissions().mode() & 0o111 != 0 {
+                executables.push((path, meta.permissions()));
+            }
+        }
+    }
+    if executables.is_empty() {
+        return Ok(());
+    }
+
+    let cp = cp_program()?;
+    let fresh = tempfile::tempdir_in(parent)?;
+    for (idx, (exe, perms)) in executables.into_iter().enumerate() {
+        let copy = fresh.path().join(format!("exe-{idx}"));
+        let output = Command::new(&cp)
+            .env_clear()
+            .arg("--")
+            .arg(&exe)
+            .arg(&copy)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()?;
+        if !output.status.success() {
+            return Err(io::Error::other(format!(
+                "cp {} failed ({}): {}",
+                exe.display(),
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+
+        fs::set_permissions(&copy, perms)?;
+        fs::rename(&copy, &exe)?;
+    }
+
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn detach_executables(_: &Path, _: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(unix)]
+fn cp_program() -> io::Result<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let is_exec = |p: &Path| {
+        fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    };
+    env::split_paths(&env::var_os("PATH").unwrap_or_default())
+        .map(|dir| dir.join("cp"))
+        .chain([PathBuf::from("/bin/cp"), PathBuf::from("/usr/bin/cp")])
+        .find(|p| is_exec(p))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "cp not found on PATH"))
 }
 
 #[cfg(unix)]

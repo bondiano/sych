@@ -391,3 +391,101 @@ async fn concurrent_ensure_serializes_install_and_retries_transient_truncation()
         "one failed attempt + one retry across both callers"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn installed_executables_do_not_fail_with_etxtbsy_under_concurrent_spawns() {
+    use std::process::{Command as StdCommand, Stdio};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
+
+    struct StopSpawners {
+        stop: Arc<AtomicBool>,
+        handles: Vec<thread::JoinHandle<()>>,
+    }
+
+    impl Drop for StopSpawners {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Relaxed);
+            for handle in self.handles.drain(..) {
+                let _ = handle.join();
+            }
+        }
+    }
+
+    let true_bin = env::split_paths(&env::var_os("PATH").unwrap_or_default())
+        .map(|d| d.join("true"))
+        .find(|p| p.is_file())
+        .expect("true on PATH");
+    let stop = Arc::new(AtomicBool::new(false));
+    let handles: Vec<_> = (0..4)
+        .map(|_| {
+            let stop = Arc::clone(&stop);
+            let true_bin = true_bin.clone();
+            thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    let _ = StdCommand::new(&true_bin)
+                        .current_dir("/")
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                }
+            })
+        })
+        .collect();
+    let _spawners = StopSpawners { stop, handles };
+
+    let mut script = b"#!/bin/sh\nexit 0\n".to_vec();
+    script.resize(2 << 20, b'#');
+    let binary_artifact = artifact(&script);
+    let binary_tool = tool(ArchiveKind::Binary, "t");
+
+    let mut tar = tar::Builder::new(Vec::new());
+    let mut header = tar::Header::new_gnu();
+    header.set_size(script.len() as u64);
+    header.set_mode(0o755);
+    header.set_cksum();
+    tar.append_data(&mut header, "bin/t", script.as_slice())
+        .expect("append tar");
+    let mut link = tar::Header::new_gnu();
+    link.set_entry_type(tar::EntryType::Symlink);
+    link.set_size(0);
+    link.set_mode(0o777);
+    link.set_cksum();
+    tar.append_link(&mut link, "bin/alias", "t")
+        .expect("append symlink");
+    let tar_bytes = gzip(&tar.into_inner().expect("tar bytes"));
+    let tar_artifact = artifact(&tar_bytes);
+    let tar_tool = tool(ArchiveKind::TarGzip, "bin/t");
+
+    let root = tempfile::tempdir().expect("tempdir");
+    for i in 0..25 {
+        let bin_dir = root.path().join(format!("bin-{i}"));
+        install(&script, &binary_tool, &binary_artifact, &bin_dir).expect("binary install");
+        let status = StdCommand::new(bin_dir.join("t"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap_or_else(|e| panic!("exec binary iter {i}: {e}"));
+        assert!(status.success(), "binary iter {i}: {status}");
+
+        let tar_dir = root.path().join(format!("tar-{i}"));
+        install(&tar_bytes, &tar_tool, &tar_artifact, &tar_dir).expect("tar install");
+        assert!(
+            fs::symlink_metadata(tar_dir.join("bin/alias"))
+                .expect("symlink metadata")
+                .file_type()
+                .is_symlink(),
+            "symlink must stay a symlink"
+        );
+        let status = StdCommand::new(tar_dir.join("bin/alias"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap_or_else(|e| panic!("exec tar iter {i}: {e}"));
+        assert!(status.success(), "tar iter {i}: {status}");
+    }
+}
