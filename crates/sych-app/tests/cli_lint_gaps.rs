@@ -7,6 +7,7 @@ use std::process::Command;
 use std::{env, fs};
 
 use serde_json::Value;
+use sych_adapters::tools::sole_pinned;
 use tempfile::TempDir;
 
 fn git(dir: &Path, args: &[&str]) {
@@ -28,12 +29,8 @@ fn install_broken_linters(tools_dir: &Path) {
         .map(|p| p.join("sh"))
         .find(|p| p.is_file())
         .expect("sh on PATH");
-    for (name, version) in [
-        ("sqruff", "0.43.0"),
-        ("squawk", "2.72.0"),
-        ("vacuum", "0.43.0"),
-        ("oasdiff", "1.37.0"),
-    ] {
+    for name in ["sqruff", "squawk", "vacuum", "oasdiff"] {
+        let version = &sole_pinned(name).expect("pinned").version;
         let bin = tools_dir.join(name).join(version).join(&target).join(name);
         fs::create_dir_all(bin.parent().expect("parent")).expect("mkdir");
         fs::write(

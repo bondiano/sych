@@ -253,7 +253,7 @@ sych explain --run RUN_ID --obligation EFFECT-01 --format markdown
   языковые серверы; этот же переключатель запускает закреплённые линтеры ruff, oxlint, sqruff (SQL), squawk (миграции
   PostgreSQL), vacuum (OpenAPI/AsyncAPI 3), mago (PHP), jarl (R), clj-kondo (Clojure), hadolint
   (Dockerfile), shellcheck (shell-скрипты), kubeconform (манифесты Kubernetes, офлайн по закреплённым схемам), agnix
-  (инструкции, навыки, плагины и MCP-конфиги агентов), jactionlint и zizmor (workflow-файлы, составные actions,
+  (инструкции, навыки, плагины и MCP-конфиги агентов), arbitre и zizmor (workflow-файлы, составные actions,
   Dependabot) на изменённых файлах ревизии `HEAD`, oasdiff при сравнении спецификаций OpenAPI между `DIFF_BASE` и `HEAD`, а также easement на
   каждом проекте с корневым `easement.yml` ([SEMANTIC.md](SEMANTIC.md#закрепленные-линтеры)); они формируют
   семантические факты ([SEMANTIC.md](SEMANTIC.md)), которые сохраняются как производные свидетельства, после чего

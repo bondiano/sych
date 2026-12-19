@@ -11,8 +11,8 @@ use super::{run, specs};
 use crate::semantic::Resolve;
 use crate::tools::{self, ToolError, host_target};
 
-/// jactionlint's baseline, which its config file enables.
-const BASELINE: &str = ".github/jactionlint-baseline.json";
+/// arbitre's baseline, which its config file enables.
+const BASELINE: &str = ".github/arbitre-baseline.json";
 
 pub(super) fn isolate(
     tool: &str,
@@ -80,8 +80,8 @@ pub(super) fn isolate(
         }
     }
 
-    if tool == "jactionlint" {
-        // The workspace has no `.git`, so jactionlint finds no project config on its own.
+    if tool == "arbitre" {
+        // The workspace has no `.git`, so arbitre finds no project config on its own.
         let found = config.iter().find(|c| *c != BASELINE).cloned();
         if let Some(found) = found {
             if reads_outside(root, &found, &["extends", "baseline"])? {
@@ -173,15 +173,15 @@ fn named(value: &Value) -> Vec<&str> {
 mod tests {
     use super::*;
 
-    fn jactionlint(config: &str) -> (Vec<String>, Vec<String>, Vec<String>) {
+    fn arbitre(config: &str) -> (Vec<String>, Vec<String>, Vec<String>) {
         let root = tempfile::tempdir().expect("root");
         fs::create_dir_all(root.path().join(".github")).expect("mkdir");
-        fs::write(root.path().join(".github/jactionlint.yaml"), config).expect("write");
+        fs::write(root.path().join(".github/arbitre.yaml"), config).expect("write");
         let resolve = |_: &'static tools::PinnedTool, _: &str| Ok(PathBuf::from("/pinned/sc"));
         let (mut args, mut found, mut limitations) = (Vec::new(), Vec::new(), Vec::new());
-        found.push(".github/jactionlint.yaml".to_owned());
+        found.push(".github/arbitre.yaml".to_owned());
         isolate(
-            "jactionlint",
+            "arbitre",
             root.path(),
             root.path(),
             &resolve,
@@ -197,12 +197,12 @@ mod tests {
 
     #[test]
     fn a_config_that_reads_outside_the_repository_is_not_used() {
-        let (args, found, limitations) = jactionlint("extends: [shared.yaml]\nbaseline: auto\n");
+        let (args, found, limitations) = arbitre("extends: [shared.yaml]\nbaseline: auto\n");
         assert_eq!(
             args,
             [
                 "-c",
-                "<root>/.github/jactionlint.yaml",
+                "<root>/.github/arbitre.yaml",
                 "--shellcheck=/pinned/sc"
             ]
         );
@@ -210,7 +210,7 @@ mod tests {
         assert!(limitations.is_empty(), "{limitations:?}");
 
         for config in ["extends: [/etc/passwd]\n", "baseline: ../../secret.json\n"] {
-            let (args, found, limitations) = jactionlint(config);
+            let (args, found, limitations) = arbitre(config);
             assert_eq!(args, ["--shellcheck=/pinned/sc"], "{config}");
             assert_eq!(found, [] as [String; 0]);
             assert!(

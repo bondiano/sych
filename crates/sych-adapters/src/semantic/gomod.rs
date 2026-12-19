@@ -10,7 +10,7 @@ use crate::tools::host_target;
 /// Directories walked looking for `go.mod`; deeper modules are not found.
 const MAX_DEPTH: usize = 6;
 /// Toolchain every module is analysed with; a newer `go` directive is a limitation.
-pub const PINNED_GO: &str = "1.27.3";
+pub const PINNED_GO: &str = "1.27.5";
 
 /// Every `go.mod` under `root`, skipping `vendor`, `testdata` and hidden directories.
 pub fn modules(root: &Path) -> Vec<PathBuf> {
@@ -73,7 +73,7 @@ fn directives(text: &str) -> Vec<(String, String)> {
     out
 }
 
-/// `1.27.3` > `1.27`: numeric comparison of dotted versions.
+/// `1.27.5` > `1.27`: numeric comparison of dotted versions.
 fn newer(version: &str, than: &str) -> bool {
     let parts = |v: &str| -> Vec<u32> {
         v.split(['.', 'r', 'b'])

@@ -254,15 +254,17 @@ pub(super) const LINTERS: [Linter; 14] = [
         args: &["--format", "sarif"],
     },
     Linter {
-        tool: "jactionlint",
+        tool: "arbitre",
         selects: |_, p| action_or_workflow(p),
         // In the order it reads them; the first present is passed with `-c` at run time.
         configs: &[
+            ".github/arbitre.yaml",
+            ".github/arbitre.yml",
             ".github/jactionlint.yaml",
             ".github/jactionlint.yml",
             ".github/actionlint.yaml",
             ".github/actionlint.yml",
-            ".github/jactionlint-baseline.json",
+            ".github/arbitre-baseline.json",
         ],
         format: Format::Sarif,
         // The correctness profile is what actionlint checks; zizmor covers the security posture.

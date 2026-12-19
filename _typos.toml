@@ -23,5 +23,6 @@ extend-ignore-re = [
 ]
 
 [default.extend-words]
+arbitre = "arbitre"
 edn = "edn"
 unparseable = "unparseable"

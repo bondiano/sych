@@ -75,17 +75,17 @@ Do not run a review now. Add the section and show me the diff.
 ### 4. Self-host the GitHub App
 
 ```text
-Help me self-host the Sych 0.3.0 GitHub App for my repositories, following
-https://bondiano.github.io/sych/server/ step by step. Use the image ghcr.io/bondiano/sych:0.3.0.
+Help me self-host the Sych 0.4.0 GitHub App for my repositories, following
+https://bondiano.github.io/sych/server/ step by step. Use the image ghcr.io/bondiano/sych:0.4.0.
 It runs `sych serve --config /etc/sych/sych.yaml` as uid 10001.
 
 1. Walk me through creating a GitHub App with the permissions and webhook events the server page
    lists. I click through GitHub myself; you tell me what to set.
 2. Write the server sych.yaml from
-   https://github.com/bondiano/sych/blob/v0.3.0/docs/examples/server/sych.yaml: my app id,
+   https://github.com/bondiano/sych/blob/v0.4.0/docs/examples/server/sych.yaml: my app id,
    repositories and bot login, and absolute storage paths on a mounted volume. Add the
    `openrouter` provider, the `cheap_api` profile and `price_catalog_file` from
-   https://github.com/bondiano/sych/blob/v0.3.0/examples/personal/sych.yaml, with the price
+   https://github.com/bondiano/sych/blob/v0.4.0/examples/personal/sych.yaml, with the price
    catalog next to it. Start the container with
    `serve --config /etc/sych/sych.yaml --models cheap_api`.
 3. Secrets come only from environment variables: SYCH_GITHUB_APP_KEY_FILE (the path of the App's
@@ -138,7 +138,7 @@ The tap's formula is updated from each published release's checksums; `cargo bin
 Or download and verify the release archive directly:
 
 ```sh
-version=0.3.0
+version=0.4.0
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
   Linux-aarch64) target=aarch64-unknown-linux-gnu ;;
@@ -159,7 +159,7 @@ From source, with Rust 1.94 or newer:
 cargo install --git https://github.com/bondiano/sych --branch main --locked sych-app
 ```
 
-The server image is `ghcr.io/bondiano/sych:0.3.0`.
+The server image is `ghcr.io/bondiano/sych:0.4.0`.
 
 At run time Sych needs `git` (2.40 or newer for `.gitattributes` generated-file marking). Language
 servers and linters are pinned downloads into `~/.cache/sych/tools`, never taken from `PATH`; Rust

@@ -26,27 +26,27 @@ issue `Pinned tool freshness report`, который закрывается са
 
 | Язык | Сервер | Выбор версии | Платформы |
 |---|---|---|---|
-| Rust | rust-analyzer `2026-10-19` (релиз GitHub) | единственная закрепленная | linux, macos × x86_64, aarch64 |
+| Rust | rust-analyzer `2026-12-14` (релиз GitHub) | единственная закрепленная | linux, macos × x86_64, aarch64 |
 | TS/JS/React | нативный TypeScript 7 `tsc --lsp --stdio` (npm `@typescript/typescript-<platform>`) | точная версия `typescript` из `pnpm-lock.yaml` (все импортеры, мультидокументный формат pnpm 11+) или `package-lock.json` | те же |
-| Go | gopls `v0.24.0`, собранный закрепленным Go `1.27.3` (go.dev/dl, SHA-256) | единственная закрепленная | те же |
-| Python | ty `0.0.93` `ty server` (релиз GitHub, musl на Linux) с `untrustedWorkspace: true`, плюс синтаксические факты ниже | единственная закрепленная | те же |
+| Go | gopls `v0.25.0`, собранный закрепленным Go `1.27.5` (go.dev/dl, SHA-256) | единственная закрепленная | те же |
+| Python | ty `1.5.0` `ty server` (релиз GitHub, musl на Linux) с `untrustedWorkspace: true`, плюс синтаксические факты ниже | единственная закрепленная | те же |
 
-Линтеры закреплены по той же схеме (релиз GitHub, SHA-256 из дайджеста релиза): ruff `0.17.2`, oxlint `1.89.0`,
-sqruff `0.43.0`, squawk `2.72.0` (готовый бинарник), vacuum `0.43.0`, oasdiff `1.37.0`, mago `1.59.0`, jarl `0.7.1`,
-clj-kondo `2026.10.26`, jactionlint `2.6.0`, zizmor `1.31.1`, hadolint `2.15.1` (готовый бинарник), shellcheck `0.11.0`
-(`.tar.xz`), kubeconform `0.8.0`, agnix `0.61.0` (сборки для Intel macOS нет: там `UNSUPPORTED`), ast-grep `0.51.3`
-(zip), easement `0.6.1` (`.tar.xz`); см. раздел [Закрепленные линтеры](#закрепленные-линтеры). kubeconform проверяет манифесты по
+Линтеры закреплены по той же схеме (релиз GitHub, SHA-256 из дайджеста релиза): ruff `0.17.8`, oxlint `1.98.0`,
+sqruff `0.45.0`, squawk `2.75.0` (готовый бинарник), vacuum `0.43.2`, oasdiff `1.46.0`, mago `1.67.0`, jarl `0.7.1`,
+clj-kondo `2026.12.07`, arbitre `3.1.0`, zizmor `1.33.1`, hadolint `2.17.0` (готовый бинарник), shellcheck `0.12.0`
+(`.tar.xz`), kubeconform `0.8.0`, agnix `0.66.2` (сборки для Intel macOS нет: там `UNSUPPORTED`), ast-grep `0.51.4`
+(zip), easement `0.11.4` (`.tar.xz`); см. раздел [Закрепленные линтеры](#закрепленные-линтеры). kubeconform проверяет манифесты по
 standalone-strict JSON-схемам Kubernetes `1.35.12` из `yannh/kubernetes-json-schema` на фиксированном коммите: по файлу на
 вид ресурса, каждый закреплен в собственном [списке `sha256sum`](../../crates/sych-adapters/src/tools/kubernetes-schemas.sha256)
-(`archive: file-list`; `sha256` относится к списку). Индексаторы easement: Node `26.13.0` (`.tar.xz`, SHA-256 из релизного
-`SHASUMS256.txt`), scip-python `0.6.8` (архив npm с автономным бандлом), scip-typescript `0.6.1` (устанавливается
-закрепленным pnpm `12.14.0` по поддерживаемому Sych
+(`archive: file-list`; `sha256` относится к списку). Индексаторы easement: Node `26.15.1` (`.tar.xz`, SHA-256 из релизного
+`SHASUMS256.txt`), scip-python `0.6.8` (архив npm с автономным бандлом), scip-typescript `0.6.2` (устанавливается
+закрепленным pnpm `12.30.1` по поддерживаемому Sych
 [lock-файлу](../../crates/sych-adapters/src/tools/npm/scip-typescript/pnpm-lock.yaml), содержащему контрольные суммы
-каждого пакета, без запуска скриптов; `sha256` считается от lock-файла) и scip-go `0.2.9` (собирается закрепленным Go,
+каждого пакета, без запуска скриптов; `sha256` считается от lock-файла) и scip-go `0.2.10` (собирается закрепленным Go,
 как и gopls).
 
 Бинарные сборки gopls не публикуются, поэтому в манифесте задан `archive: go-module`: Sych скачивает закрепленный Go,
-проверяет хеш `h1:` модуля `golang.org/x/tools/gopls@v0.24.0` (в манифесте `sha256` хранит его в hex) через
+проверяет хеш `h1:` модуля `golang.org/x/tools/gopls@v0.25.0` (в манифесте `sha256` хранит его в hex) через
 `go mod download -json`, а затем выполняет `go install -trimpath` с переменными `GOPROXY=proxy.golang.org`,
 `GOSUMDB=sum.golang.org`, `GOTOOLCHAIN=local`, `GOENV=off`, `CGO_ENABLED=0`; зависимости gopls проверяются по его
 собственному `go.sum`. Системный Go хоста, `GOFLAGS` и учетные данные не задействуются. Сборка занимает около минуты один
@@ -110,7 +110,7 @@ npm/pnpm, Go, Python, Mix, Gleam, Bundler, Composer, Maven, deps.edn/Leiningen, 
 вызовов покрывают только активную конфигурацию (GOOS/GOARCH без дополнительных тегов) и не проходят сквозь интерфейсную
 диспетчеризацию, рефлексию и функциональные значения. `gopls` запускается с `GOPROXY=off` и собственными каталогами Sych
 `GOMODCACHE`/`GOCACHE`/`GOPATH` внутри `~/.cache/sych`; без установки зависимостей пакеты внешних модулей не разрешаются
-(ограничение `dependencies are not installed`). В поле производителя записывается версия gopls (`v0.24.0`), а не параметры
+(ограничение `dependencies are not installed`). В поле производителя записывается версия gopls (`v0.25.0`), а не параметры
 его сборки.
 
 Поддерживается один профиль: GOOS/GOARCH хоста, без тегов сборки, cgo выключен. Код под другими ограничениями сборки
@@ -139,7 +139,7 @@ npm/pnpm, Go, Python, Mix, Gleam, Bundler, Composer, Maven, deps.edn/Leiningen, 
 - docker: `--rm --cap-drop ALL --read-only --security-opt no-new-privileges`, тот же набор точек монтирования и `uid`
   владельца рабочего каталога. Для Rust зависимости через docker не ставятся (тулчейн хоста не работает внутри образа);
   применяется следующий бэкенд песочницы или заданная политика отказа.
-- Поле `build_configuration.dependencies` отражает итог (`installed (bwrap, pnpm 12.14.0, scripts off)`,
+- Поле `build_configuration.dependencies` отражает итог (`installed (bwrap, pnpm 12.30.1, scripts off)`,
   `fetched (bwrap, sych CARGO_HOME)` или `not installed`). Деградировавший результат в кеш не пишется.
 
 Независимо от установки зависимостей файлы `.cargo/config*` и `rust-analyzer.toml` не записываются в рабочий каталог (они
@@ -320,13 +320,13 @@ workspace через `uv`); настройки читаются из `pyproject.
 | shellcheck | `*.sh`, `*.bash` и файлы без расширения, чей shebang называет sh, bash, dash или ksh | `--format=json1`; находки в файлах вне репозитория, куда ведет `source`, отбрасываются | `.shellcheckrc`, `shellcheckrc` (и вложенные рядом со скриптом) |
 | kubeconform | `*.y(a)ml` с `apiVersion:` и `kind:` верхнего уровня и без `{{` (Helm и другие шаблоны нельзя проверить до рендеринга) | `-strict -output json -verbose -schema-location <закрепленные схемы>/{{ .ResourceKind }}{{ .KindSuffix }}.json`, ничего удаленного. Находка привязывается к ключу, которым кончается ее JSON-путь, внутри документа ресурса. Вид ресурса вне закрепленных схем (`Deployment`, `StatefulSet`, `DaemonSet`, `Job`, `CronJob`, `Service`, `Ingress`, `NetworkPolicy`, `ConfigMap`, `Secret`, `ServiceAccount`, `Role`, `RoleBinding`, `ClusterRole`, `ClusterRoleBinding`, `PersistentVolumeClaim`, `Namespace`, `HorizontalPodAutoscaler` v1/v2, `PodDisruptionBudget`) дает ограничение с его названием; прогон, не проверивший ни одного ресурса, получает `UNSUPPORTED` | нет |
 | agnix | `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `SKILL.md`, `.mcp.json`, `.cursorrules`, `.windsurfrules`, `.github/copilot-instructions.md`, файлы в `.claude/`, `.claude-plugin/`, `.cursor/`, `.codex/`, `.gemini/`, `.clinerules/`, `.github/{instructions,agents,prompts}/` | `--format sarif` | `.agnix.toml`; если его `extend` называет файл вне репозитория, вместо него берется пустой конфиг (`-c`) с ограничением |
-| jactionlint | workflow-файлы, `action.y(a)ml`, `.github/dependabot.y(a)ml` | `--no-online --no-color --profile correctness --pyflakes= --format sarif --shellcheck=<закрепленный shellcheck>`: профиль correctness проверяет то же, что actionlint, плюс составные actions и Dependabot; безопасность покрывает zizmor | первый из `.github/jactionlint.y(a)ml`, `.github/actionlint.y(a)ml`, передается через `-c` (в рабочем каталоге нет `.git`, и сам jactionlint его не найдет); конфиг, чьи `extends` или `baseline` выходят за репозиторий, не используется, с ограничением |
+| arbitre | workflow-файлы, `action.y(a)ml`, `.github/dependabot.y(a)ml` | `--no-online --no-color --profile correctness --pyflakes= --format sarif --shellcheck=<закрепленный shellcheck>`: профиль correctness проверяет то же, что actionlint, плюс составные actions и Dependabot; безопасность покрывает zizmor | первый из `.github/arbitre.y(a)ml`, `.github/jactionlint.y(a)ml`, `.github/actionlint.y(a)ml`, передается через `-c` (в рабочем каталоге нет `.git`, и сам arbitre его не найдет); конфиг, чьи `extends` или `baseline` выходят за репозиторий, не используется, с ограничением |
 | zizmor | workflow-файлы, `action.y(a)ml`, `.github/dependabot.yml` | `--offline --format sarif` | `zizmor.yml`, `.github/zizmor.yml` |
 | ast-grep | файлы языков, которые ast-grep разбирает по расширению (Python, TS/JS, Rust, Go, Java, YAML, …), только если на target tip есть `sgconfig.yml` | `scan --format sarif --custom-languages ignore --config <scratch>/sgconfig.yml -- ./<file>…` (относительные пути, чтобы маски `files`/`ignores` правил сопоставлялись как от корня проекта) | `sgconfig.yml` target tip и YAML-файлы в его `ruleDirs` и `utilDirs`, никогда не head: см. ниже |
 | easement | измененные файлы `.rs`, `.go`, TS/JS и `.py`, манифесты и файлы политики внутри каталога, содержащего на head `easement.yml` | `check --format json --no-cache` для каждого такого проекта в пределах лимитов `tooling.indexers` (по умолчанию 600 с и 4096 MiB резидентной памяти на проект) | `easement.yml`, наследуемые через `extends` файлы (один уровень), `baseline` (по умолчанию `easement.baseline.yml`) и `diagram` |
 
 Сторона head материализуется из объектов Git (так же, как для языковых серверов), и линтер запускается в ней с очищенным
-окружением: пустой `PATH` (oxlint не найдет node; jactionlint получает закрепленный shellcheck по пути), пустой временный каталог в `HOME` (без
+окружением: пустой `PATH` (oxlint не найдет node; arbitre получает закрепленный shellcheck по пути), пустой временный каталог в `HOME` (без
 пользовательских настроек и ключей) и таймаут не более 120 с. Линтеры и языковые серверы выполняются под
 `bwrap --unshare-net` (файловая система хоста как есть, сеть отключена) везде, где bwrap может создать сетевое пространство
 имен; где не может (например, внутри контейнера без пользовательских пространств имен), они работают с сетью хоста, а их
@@ -389,8 +389,8 @@ configuration or rules (…): those edits were ignored, the target branch's ran`
 В пакете единицы ревью срабатывания на измененных строках head помечаются `REFUTING` (`lint <linter> <level> <rule>: …`);
 срабатывания на неизмененных строках в пакет не включаются, если только они не записаны в `introduced` (`easement`,
 `oasdiff`). Линтер, который не удалось скачать или запустить, дает пробел `LINT_UNAVAILABLE`: его молчание не трактуется
-как чистый результат. Находки по workflow-файлам (jactionlint, zizmor) добавляются в пакет любого языка и дополняют правило
-`TEST-INTEGRITY`. Профиль correctness у jactionlint делит несколько правил с zizmor (`template-injection`,
+как чистый результат. Находки по workflow-файлам (arbitre, zizmor) добавляются в пакет любого языка и дополняют правило
+`TEST-INTEGRITY`. Профиль correctness у arbitre делит несколько правил с zizmor (`template-injection`,
 `hardcoded-container-credentials`): если оба сообщают одно правило на одной строке, остается только находка zizmor, если
 сам zizmor не упал. Инструменты ESLint, clippy, golangci-lint и mypy/pyright напрямую не запускаются, так как они исполняют
 проектные конфиги и плагины или требуют сборки; их отчеты принимаются из CI (SARIF, JSON от cargo и другие форматы).

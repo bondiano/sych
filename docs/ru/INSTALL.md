@@ -74,17 +74,17 @@ Do not run a review now. Add the section and show me the diff.
 ### 4. Свой сервер GitHub App
 
 ```text
-Help me self-host the Sych 0.3.0 GitHub App for my repositories, following
-https://bondiano.github.io/sych/ru/server/ step by step. Use the image ghcr.io/bondiano/sych:0.3.0.
+Help me self-host the Sych 0.4.0 GitHub App for my repositories, following
+https://bondiano.github.io/sych/ru/server/ step by step. Use the image ghcr.io/bondiano/sych:0.4.0.
 It runs `sych serve --config /etc/sych/sych.yaml` as uid 10001.
 
 1. Walk me through creating a GitHub App with the permissions and webhook events the server page
    lists. I click through GitHub myself; you tell me what to set.
 2. Write the server sych.yaml from
-   https://github.com/bondiano/sych/blob/v0.3.0/docs/examples/server/sych.yaml: my app id,
+   https://github.com/bondiano/sych/blob/v0.4.0/docs/examples/server/sych.yaml: my app id,
    repositories and bot login, and absolute storage paths on a mounted volume. Add the
    `openrouter` provider, the `cheap_api` profile and `price_catalog_file` from
-   https://github.com/bondiano/sych/blob/v0.3.0/examples/personal/sych.yaml, with the price
+   https://github.com/bondiano/sych/blob/v0.4.0/examples/personal/sych.yaml, with the price
    catalog next to it. Start the container with
    `serve --config /etc/sych/sych.yaml --models cheap_api`.
 3. Secrets come only from environment variables: SYCH_GITHUB_APP_KEY_FILE (the path of the App's
@@ -138,7 +138,7 @@ curl -fsSL https://bondiano.github.io/sych/install.sh | sh
 Либо скачайте и проверьте архив релиза вручную:
 
 ```sh
-version=0.3.0
+version=0.4.0
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
   Linux-aarch64) target=aarch64-unknown-linux-gnu ;;
@@ -159,7 +159,7 @@ sych --version
 cargo install --git https://github.com/bondiano/sych --branch main --locked sych-app
 ```
 
-Серверный образ: `ghcr.io/bondiano/sych:0.3.0`.
+Серверный образ: `ghcr.io/bondiano/sych:0.4.0`.
 
 Во время работы Sych требует `git` (2.40 или новее для разметки сгенерированных файлов через `.gitattributes`). Языковые
 серверы и линтеры скачиваются по закреплённым версиям в `~/.cache/sych/tools` и никогда не берутся из `PATH`; для

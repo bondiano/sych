@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the sych binary from a verified GitHub release archive:
 #   curl -fsSL https://bondiano.github.io/sych/install.sh | sh
-# SYCH_VERSION selects a release (`v0.3.0` or `0.3.0`, default: latest),
+# SYCH_VERSION selects a release (`v0.4.0` or `0.4.0`, default: latest),
 # SYCH_BIN_DIR selects the install directory (default: ~/.local/bin).
 set -eu
 
@@ -17,7 +17,7 @@ fail() {
 release_tag() {
   normalized=v${1#v}
   printf '%s' "$normalized" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' ||
-    fail "no release \`$1\`: SYCH_VERSION takes v0.3.0 or 0.3.0"
+    fail "no release \`$1\`: SYCH_VERSION takes v0.4.0 or 0.4.0"
   printf '%s' "$normalized"
 }
 
@@ -54,7 +54,7 @@ if [ -n "${SYCH_VERSION:-}" ]; then
 else
   tag=$(latest_tag)
 fi
-[ -n "$tag" ] || fail "could not determine the latest release tag; set SYCH_VERSION=0.3.0"
+[ -n "$tag" ] || fail "could not determine the latest release tag; set SYCH_VERSION=0.4.0"
 
 version=${tag#v}
 name=sych-$version-$target

@@ -68,7 +68,7 @@ fn scenario() -> TempDir {
         d,
         "pnpm-lock.yaml",
         "lockfileVersion: '9.0'\nimporters:\n  .:\n    devDependencies:\n      typescript:\n        \
-         specifier: 7.0.2\n        version: 7.0.2\n",
+         specifier: 7.1.2\n        version: 7.1.2\n",
     );
     write(
         d,
@@ -143,7 +143,7 @@ fn base_and_head_are_separate_workspaces_with_exact_anchors() {
         assert_eq!(f.status, BackendStatus::Ready, "{:?}", f.limitations);
         assert_eq!(f.producer.as_ref().expect("producer").name, "fake-lsp");
         assert_eq!(f.position_encoding.as_deref(), Some("utf-16"));
-        assert_eq!(f.build_configuration["typescript"], "7.0.2");
+        assert_eq!(f.build_configuration["typescript"], "7.1.2");
         assert_eq!(f.build_configuration["package:."], "shop");
         assert_eq!(f.build_configuration["tsconfig:tsconfig.json"], "paths=@/*");
     }

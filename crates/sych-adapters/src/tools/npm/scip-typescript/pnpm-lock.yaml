@@ -9,10 +9,13 @@ importers:
   .:
     dependencies:
       '@sourcegraph/scip-typescript':
-        specifier: 0.6.1
-        version: 0.6.1
+        specifier: 0.6.2
+        version: 0.6.2
 
 packages:
+
+  '@bufbuild/protobuf@2.17.0':
+    resolution: {integrity: sha512-hcPkSz6D7MiTU/5VBBhK+kxaYDoOdQ6yJRFJ3kS8Nydp+VZXfg1vrpABKPNod8bXMufsVCmiUJVIKFzCzta4uw==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -30,8 +33,11 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@sourcegraph/scip-typescript@0.6.1':
-    resolution: {integrity: sha512-qzwShoo4+KKweXiok3bnJ9cE56e3t6LphsggHEPh9vqk9wFa0ND3Dx9K7mE1Qv+DxLKRxeoD6/wfqc7kSskLiA==}
+  '@scip-code/scip@0.10.0':
+    resolution: {integrity: sha512-tAQfyCv/Kap1XS3Xw/30JVxUfhmWCvfuIa7SOVOiY7xuUQhCa5A7SfevKVWzzB+6wxVo0rC+jUYSjwSP1YnvKw==}
+
+  '@sourcegraph/scip-typescript@0.6.2':
+    resolution: {integrity: sha512-ABean4n8irltY8YAsaJXaJT2QnsM5ZwYjZXiL028HTrbUoAvw+BsIn3rN09lMhl8qH5EgZoq5is6Ux5odP8JMA==}
     engines: {node: '>=22.23.4'}
     hasBin: true
 
@@ -81,9 +87,6 @@ packages:
       '@typescript-eslint/types':
         optional: true
 
-  google-protobuf@4.0.3:
-    resolution: {integrity: sha512-DI6iiRmF8fE/EzvGK5F9b8RxZeumHC2AAhi3xwOEh+GT5eRhJeW1aOtkDxn0W7cVCFQAtwK+ZDwIO1BYz+9WMA==}
-
   is-reference@3.0.3:
     resolution: {integrity: sha512-ixkJoqQvAP88E6wLydLGGqCJsrFUnqoH6HnaczB8XmDH1oaWU+xxdptvikTgaEhtZ53Ky6YXiBuUI2WXLMCwjw==}
 
@@ -120,6 +123,8 @@ packages:
 
 snapshots:
 
+  '@bufbuild/protobuf@2.17.0': {}
+
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
@@ -139,11 +144,16 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@sourcegraph/scip-typescript@0.6.1':
+  '@scip-code/scip@0.10.0':
     dependencies:
+      '@bufbuild/protobuf': 2.17.0
+
+  '@sourcegraph/scip-typescript@0.6.2':
+    dependencies:
+      '@bufbuild/protobuf': 2.17.0
       '@jridgewell/trace-mapping': 0.3.31
+      '@scip-code/scip': 0.10.0
       commander: 15.1.0
-      google-protobuf: 4.0.3
       progress: 2.0.3
       svelte: 5.57.3
       svelte2tsx: 0.7.63(svelte@5.57.3)(typescript@6.0.3)
@@ -176,8 +186,6 @@ snapshots:
   esrap@2.4.0:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
-
-  google-protobuf@4.0.3: {}
 
   is-reference@3.0.3:
     dependencies:

@@ -25,25 +25,25 @@ Kubernetes schemas, are checked for their repository's health only.
 
 | Language | Server | Version selection | Platforms |
 |---|---|---|---|
-| Rust | rust-analyzer `2026-10-19` (GitHub release) | the single pinned one | linux, macos × x86_64, aarch64 |
+| Rust | rust-analyzer `2026-12-14` (GitHub release) | the single pinned one | linux, macos × x86_64, aarch64 |
 | TS/JS/React | TypeScript 7 native `tsc --lsp --stdio` (npm `@typescript/typescript-<platform>`) | exact `typescript` version from `pnpm-lock.yaml` (all importers, multi-document pnpm 11+) or `package-lock.json` | same |
-| Go | gopls `v0.24.0`, built with the pinned Go `1.27.3` (go.dev/dl, SHA-256) | the single pinned one | same |
-| Python | ty `0.0.93` `ty server` (GitHub release, musl on Linux) with `untrustedWorkspace: true`, plus the syntax facts below | the single pinned one | same |
+| Go | gopls `v0.25.0`, built with the pinned Go `1.27.5` (go.dev/dl, SHA-256) | the single pinned one | same |
+| Python | ty `1.5.0` `ty server` (GitHub release, musl on Linux) with `untrustedWorkspace: true`, plus the syntax facts below | the single pinned one | same |
 
-Linters are pinned the same way (GitHub release, SHA-256 from the release digest): ruff `0.17.2`, oxlint `1.89.0`, sqruff `0.43.0`,
-squawk `2.72.0` (raw binary), vacuum `0.43.0`, oasdiff `1.37.0`, mago `1.59.0`, jarl `0.7.1`, clj-kondo `2026.10.26`,
-jactionlint `2.6.0`, zizmor `1.31.1`, hadolint `2.15.1` (raw binary), shellcheck `0.11.0` (`.tar.xz`), kubeconform `0.8.0`,
-agnix `0.61.0` (no Intel macOS build: `UNSUPPORTED` there), ast-grep `0.51.3` (zip), easement `0.6.1` (`.tar.xz`); see
+Linters are pinned the same way (GitHub release, SHA-256 from the release digest): ruff `0.17.8`, oxlint `1.98.0`, sqruff `0.45.0`,
+squawk `2.75.0` (raw binary), vacuum `0.43.2`, oasdiff `1.46.0`, mago `1.67.0`, jarl `0.7.1`, clj-kondo `2026.12.07`,
+arbitre `3.1.0`, zizmor `1.33.1`, hadolint `2.17.0` (raw binary), shellcheck `0.12.0` (`.tar.xz`), kubeconform `0.8.0`,
+agnix `0.66.2` (no Intel macOS build: `UNSUPPORTED` there), ast-grep `0.51.4` (zip), easement `0.11.4` (`.tar.xz`); see
 [Pinned linters](#pinned-linters).
 kubeconform validates against the standalone-strict JSON schemas of Kubernetes `1.35.12` from
 `yannh/kubernetes-json-schema` at a fixed commit, one file per kind, each pinned in a Sych-owned
-[`sha256sum` list](../crates/sych-adapters/src/tools/kubernetes-schemas.sha256) (`archive: file-list`; `sha256` is the list's). easement's indexers: Node `26.13.0` (`.tar.xz`, SHA-256 from the release `SHASUMS256.txt`),
-scip-python `0.6.8` (the npm tarball, a self-contained bundle), scip-typescript `0.6.1` (installed by the pinned pnpm
-`12.14.0` from a Sych-owned [lockfile](../crates/sych-adapters/src/tools/npm/scip-typescript/pnpm-lock.yaml) that holds the
-integrity of every package, scripts off; `sha256` is the lockfile's) and scip-go `0.2.9` (built with the pinned Go, like gopls).
+[`sha256sum` list](../crates/sych-adapters/src/tools/kubernetes-schemas.sha256) (`archive: file-list`; `sha256` is the list's). easement's indexers: Node `26.15.1` (`.tar.xz`, SHA-256 from the release `SHASUMS256.txt`),
+scip-python `0.6.8` (the npm tarball, a self-contained bundle), scip-typescript `0.6.2` (installed by the pinned pnpm
+`12.30.1` from a Sych-owned [lockfile](../crates/sych-adapters/src/tools/npm/scip-typescript/pnpm-lock.yaml) that holds the
+integrity of every package, scripts off; `sha256` is the lockfile's) and scip-go `0.2.10` (built with the pinned Go, like gopls).
 
 gopls is not published as binaries, hence `archive: go-module`: Sych downloads the pinned Go, verifies the `h1:`
-hash of the `golang.org/x/tools/gopls@v0.24.0` module (`sha256` in the manifest is its hex) via `go mod download -json`,
+hash of the `golang.org/x/tools/gopls@v0.25.0` module (`sha256` in the manifest is its hex) via `go mod download -json`,
 then runs `go install -trimpath` with `GOPROXY=proxy.golang.org`, `GOSUMDB=sum.golang.org`, `GOTOOLCHAIN=local`,
 `GOENV=off`, `CGO_ENABLED=0`; gopls dependencies are verified by its `go.sum`. The host Go, `GOFLAGS` and credentials are not
 used. The build takes about a minute, once per version.
@@ -102,7 +102,7 @@ a path outside the snapshot or without `go.mod`, and the fact that references/ca
 (GOOS/GOARCH without additional tags) and do not go through interface dispatch, reflection or function values.
 gopls runs with `GOPROXY=off` and a Sych-owned `GOMODCACHE`/`GOCACHE`/`GOPATH` in `~/.cache/sych`; without dependency
 installation, packages of external modules are not resolved (limitation `dependencies are not installed`). The producer is
-the gopls version (`v0.24.0`), not its build info.
+the gopls version (`v0.25.0`), not its build info.
 
 There is one supported profile: host GOOS/GOARCH, no tags, cgo off. Code under other build constraints appears in
 syntax facts (`cfg_gate` with `//go:build`), but not in semantic answers.
@@ -127,7 +127,7 @@ installation for each side separately, before the server starts:
 - docker: `--rm --cap-drop ALL --read-only --security-opt no-new-privileges`, the same set of mounts, the uid
   of the workspace owner. Rust is not installed via docker (the host toolchain does not work in the image) — the next
   backend or the policy applies.
-- `build_configuration.dependencies` shows the outcome (`installed (bwrap, pnpm 12.14.0, scripts off)`,
+- `build_configuration.dependencies` shows the outcome (`installed (bwrap, pnpm 12.30.1, scripts off)`,
   `fetched (bwrap, sych CARGO_HOME)` or `not installed`). A degraded result is not cached.
 
 Regardless of installation, `.cargo/config*` and `rust-analyzer.toml` are not written to the workspace (they can define
@@ -299,13 +299,13 @@ execute repository code and work without project setup:
 | shellcheck | `*.sh`, `*.bash`, and extension-less files whose shebang names sh, bash, dash or ksh | `--format=json1`; findings in files a `source` reaches outside the repository are dropped | `.shellcheckrc`, `shellcheckrc` (also nested ones next to a script) |
 | kubeconform | `*.y(a)ml` with a top-level `apiVersion:` and `kind:` and no `{{` (Helm and other templates cannot be validated before rendering) | `-strict -output json -verbose -schema-location <pinned schemas>/{{ .ResourceKind }}{{ .KindSuffix }}.json`, nothing remote. A finding is anchored at the key its JSON path ends with inside the resource's document. A kind outside the pinned schemas (`Deployment`, `StatefulSet`, `DaemonSet`, `Job`, `CronJob`, `Service`, `Ingress`, `NetworkPolicy`, `ConfigMap`, `Secret`, `ServiceAccount`, `Role`, `RoleBinding`, `ClusterRole`, `ClusterRoleBinding`, `PersistentVolumeClaim`, `Namespace`, `HorizontalPodAutoscaler` v1/v2, `PodDisruptionBudget`) is a limitation naming it; a run that validated no resource at all is `UNSUPPORTED` | none |
 | agnix | `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `SKILL.md`, `.mcp.json`, `.cursorrules`, `.windsurfrules`, `.github/copilot-instructions.md`, files under `.claude/`, `.claude-plugin/`, `.cursor/`, `.codex/`, `.gemini/`, `.clinerules/`, `.github/{instructions,agents,prompts}/` | `--format sarif` | `.agnix.toml`; if its `extend` names a file outside the repository, an empty config is used instead (`-c`) with a limitation |
-| jactionlint | workflows, `action.y(a)ml`, `.github/dependabot.y(a)ml` | `--no-online --no-color --profile correctness --pyflakes= --format sarif --shellcheck=<pinned shellcheck>`: the correctness profile is what actionlint checks, plus composite actions and Dependabot; zizmor covers the security posture | the first of `.github/jactionlint.y(a)ml`, `.github/actionlint.y(a)ml`, passed with `-c` (the workspace has no `.git`, so jactionlint would not find it); one whose `extends` or `baseline` leaves the repository is not used, with a limitation |
+| arbitre | workflows, `action.y(a)ml`, `.github/dependabot.y(a)ml` | `--no-online --no-color --profile correctness --pyflakes= --format sarif --shellcheck=<pinned shellcheck>`: the correctness profile is what actionlint checks, plus composite actions and Dependabot; zizmor covers the security posture | the first of `.github/arbitre.y(a)ml`, `.github/jactionlint.y(a)ml`, `.github/actionlint.y(a)ml`, passed with `-c` (the workspace has no `.git`, so arbitre would not find it); one whose `extends` or `baseline` leaves the repository is not used, with a limitation |
 | zizmor | workflows, `action.y(a)ml`, `.github/dependabot.yml` | `--offline --format sarif` | `zizmor.yml`, `.github/zizmor.yml` |
 | ast-grep | files of the languages ast-grep parses by extension (Python, TS/JS, Rust, Go, Java, YAML, …), only when the target tip has an `sgconfig.yml` | `scan --format sarif --custom-languages ignore --config <scratch>/sgconfig.yml -- ./<file>…` (relative paths, so a rule's `files`/`ignores` globs match as from the project root) | the target tip's `sgconfig.yml` and the YAML files under its `ruleDirs` and `utilDirs`, never the head's: see below |
 | easement | changed `.rs`, `.go`, TS/JS and `.py` files, manifests and policy files under a directory whose head has `easement.yml` | `check --format json --no-cache` on each such project, within `tooling.indexers` (600 s and 4096 MiB resident by default) each | `easement.yml`, the files it `extends` (one level), its `baseline` (default `easement.baseline.yml`) and its `diagram` |
 
 Head is materialized from Git objects (as for language servers), and the linter runs in it with a cleared environment:
-empty `PATH` (oxlint will not find node; jactionlint gets the pinned shellcheck by its path), `HOME` is an empty temporary directory (no
+empty `PATH` (oxlint will not find node; arbitre gets the pinned shellcheck by its path), `HOME` is an empty temporary directory (no
 user configs or credentials), at most 120 s. Linters and language servers run under `bwrap --unshare-net` (the host
 file system as is, no network) where bwrap can make a network namespace; where it cannot (a container without user
 namespaces), they run with the host network and their facts carry `NOT_ISOLATED`. Absolute output paths are mapped to
@@ -361,8 +361,8 @@ or changed `.oasdiff.*` config) go into `introduced`, so both enter the specific
 
 In a unit's packet, findings on changed head lines are `REFUTING` (`lint <linter> <level> <rule>: …`); findings on
 unchanged lines do not enter the packet unless recorded in `introduced` (`easement`, `oasdiff`). A linter that could not be downloaded or run is the gap
-`LINT_UNAVAILABLE`: its silence is not read as a clean result. Workflow findings (jactionlint, zizmor) go
-into the packet of any language and supplement TEST-INTEGRITY. jactionlint's correctness profile shares a few rules
+`LINT_UNAVAILABLE`: its silence is not read as a clean result. Workflow findings (arbitre, zizmor) go
+into the packet of any language and supplement TEST-INTEGRITY. arbitre's correctness profile shares a few rules
 with zizmor (`template-injection`, `hardcoded-container-credentials`): when both report the same rule on the same line,
 only zizmor's report is kept, unless zizmor itself failed. ESLint, clippy, golangci-lint, mypy/pyright are not run:
 they execute the project's config/plugins or require a build; their reports are accepted from CI (SARIF, cargo JSON, etc.).

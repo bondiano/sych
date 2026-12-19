@@ -1,4 +1,4 @@
-//! hadolint, shellcheck, kubeconform, agnix and jactionlint: their files through stand-ins,
+//! hadolint, shellcheck, kubeconform, agnix and arbitre: their files through stand-ins,
 //! planted defects through the real pinned binaries, and a host without a build.
 
 use sych_adapters::lint;
@@ -52,7 +52,7 @@ const HEAD: [(&str, &str); 8] = [
 #[test]
 fn infrastructure_and_agent_linters_run_on_their_files_in_an_empty_environment() {
     let facts = common::repo::collect_with(&BASE, &HEAD, |tool| match tool {
-        // zizmor finds nothing, so jactionlint's report stays whole.
+        // zizmor finds nothing, so arbitre's report stays whole.
         "zizmor" => {
             r#"
 printf '{"version":"2.1.0","runs":[{"results":[]}]}'
@@ -68,7 +68,7 @@ printf '{"version":"2.1.0","runs":[{"results":[]}]}'
             "shellcheck",
             "kubeconform",
             "agnix",
-            "jactionlint",
+            "arbitre",
             "zizmor"
         ]
     );
@@ -107,9 +107,9 @@ printf '{"version":"2.1.0","runs":[{"results":[]}]}'
         assert!(d.message.contains(arg), "{arg} in {}", d.message);
     }
 
-    let jactionlint = find_facts(&facts, "jactionlint");
-    assert_eq!(jactionlint.files.len(), 3, "{:?}", jactionlint.files);
-    let args = &jactionlint.diagnostics[0].message;
+    let arbitre = find_facts(&facts, "arbitre");
+    assert_eq!(arbitre.files.len(), 3, "{:?}", arbitre.files);
+    let args = &arbitre.diagnostics[0].message;
     for arg in [
         "--no-online",
         "--profile correctness",
@@ -144,7 +144,7 @@ fn a_host_without_a_build_is_unsupported_and_a_lint_unavailable_gap() {
     let agnix = find_facts(&facts, "agnix");
     assert_eq!(agnix.status, BackendStatus::Unsupported, "{agnix:?}");
     let gaps = context_gaps(&packets_for(&snap, &facts));
-    let expected = "LINT_UNAVAILABLE: agnix for AGENTS.md: unsupported: agnix 0.61.0 has no \
+    let expected = "LINT_UNAVAILABLE: agnix for AGENTS.md: unsupported: agnix 0.66.2 has no \
                     x86_64-macos build";
     assert!(gaps.iter().any(|g| g == expected), "{gaps:?}");
 }
@@ -179,21 +179,21 @@ fn pinned_infrastructure_and_agent_linters_report_planted_defects_on_real_binari
     assert_eq!(line("agnix", "AGENTS.md", "REF-001"), 5);
     assert_eq!(line("agnix", ".claude/skills/deploy/SKILL.md", "AS-004"), 2);
     let ci = ".github/workflows/ci.yml";
-    assert_eq!(line("jactionlint", ci, "undefined-property"), 9);
+    assert_eq!(line("arbitre", ci, "undefined-property"), 9);
     assert_eq!(
-        line("jactionlint", ci, "shellcheck"),
+        line("arbitre", ci, "shellcheck"),
         9,
         "the pinned shellcheck"
     );
     assert_eq!(
-        line("jactionlint", "tools/setup/action.yml", "action-syntax"),
+        line("arbitre", "tools/setup/action.yml", "action-syntax"),
         6
     );
     let dependabot = ".github/dependabot.yml";
-    assert_eq!(line("jactionlint", dependabot, "dependabot-syntax"), 6);
+    assert_eq!(line("arbitre", dependabot, "dependabot-syntax"), 6);
     assert_eq!(line("zizmor", ci, "zizmor/template-injection"), 8);
     assert!(
-        !find_facts(&facts, "jactionlint")
+        !find_facts(&facts, "arbitre")
             .diagnostics
             .iter()
             .any(|d| d.code.as_deref() == Some("template-injection") && d.line == 8),

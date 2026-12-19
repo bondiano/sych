@@ -2,7 +2,7 @@
 //! TypeScript backend applies), sqruff for SQL, squawk for PostgreSQL migrations, vacuum for
 //! `OpenAPI` and `AsyncAPI` 3 specifications, mago for PHP, jarl for R, clj-kondo for Clojure,
 //! hadolint for Dockerfiles, shellcheck for shell scripts, kubeconform for Kubernetes manifests
-//! (against pinned schemas), agnix for coding-agent configuration, jactionlint and zizmor for
+//! (against pinned schemas), agnix for coding-agent configuration, arbitre and zizmor for
 //! GitHub workflows, actions and Dependabot, and ast-grep with the target branch's own rules (see
 //! [`astgrep`]). Each is a single verified binary that reads source and its own config but never
 //! executes repository code: it runs on a materialized head with an empty `PATH` and `HOME`, no
@@ -338,7 +338,7 @@ fn run_batch(
     }
 }
 
-/// jactionlint's correctness profile shares rules such as `template-injection` with zizmor: one
+/// arbitre's correctness profile shares rules such as `template-injection` with zizmor: one
 /// report per file, line and rule, zizmor's, as long as zizmor's report is usable.
 fn drop_workflow_overlaps(out: &mut [LintFacts]) {
     let zizmor: HashSet<(String, u32, String)> = out
@@ -351,7 +351,7 @@ fn drop_workflow_overlaps(out: &mut [LintFacts]) {
             Some((d.path.clone(), d.line, rule.to_owned()))
         })
         .collect();
-    for facts in out.iter_mut().filter(|f| f.producer.name == "jactionlint") {
+    for facts in out.iter_mut().filter(|f| f.producer.name == "arbitre") {
         facts.diagnostics.retain(|d| {
             d.code
                 .as_ref()
