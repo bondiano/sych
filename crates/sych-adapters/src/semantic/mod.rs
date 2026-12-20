@@ -16,7 +16,7 @@ mod locate;
 mod lsp;
 mod profiles;
 mod symbols;
-mod tsproject;
+pub(crate) mod tsproject;
 
 pub(crate) use profiles::toolchain;
 

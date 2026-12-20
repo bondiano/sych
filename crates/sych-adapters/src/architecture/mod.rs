@@ -74,7 +74,7 @@ pub fn projects(
     let fixture = |dir: &str| !dir.is_empty() && skip.iter().any(|g| glob_match(g, dir));
     let mut found: Vec<Project> = found
         .into_iter()
-        .filter(|(_, dir, _)| !fixture(dir))
+        .filter(|(_, dir, language)| !fixture(dir) && has_sources(*language, head.1, dir))
         .map(|(_, dir, l)| (l, dir))
         .collect();
     let more = found.split_off(most.min(found.len()));
@@ -188,7 +188,7 @@ pub fn collect(snapshot: &LocalSnapshot, options: &Options<'_>, skip: &[String])
             );
             // What the base run costs is already said for head.
             let base = match &base {
-                Ok((root, blobs)) if has_project(language, blobs, &dir) => Some(model(
+                Ok((root, blobs)) if has_sources(language, blobs, &dir) => Some(model(
                     language,
                     &dir,
                     (root, blobs),
@@ -212,11 +212,13 @@ pub fn collect(snapshot: &LocalSnapshot, options: &Options<'_>, skip: &[String])
     out
 }
 
-fn has_project(language: Language, blobs: &Materialized, dir: &str) -> bool {
-    blobs
-        .blobs
-        .keys()
-        .any(|p| under(p.as_str(), dir) && easement::env::language(p.as_str()) == Some(language))
+/// Whether `blobs` has at least one source file of `language` under `dir`. Manifest-only
+/// directories (such as a pinned npm tool's `package.json`) hold nothing for an indexer to read.
+fn has_sources(language: Language, blobs: &Materialized, dir: &str) -> bool {
+    blobs.blobs.keys().any(|p| {
+        under(p.as_str(), dir)
+            && sych_core::source_language(p.as_str()).is_some_and(|(l, _)| l == language)
+    })
 }
 
 /// The model of the project on one side, from the cache when its inputs are the same.
@@ -231,7 +233,10 @@ fn model(
     let sources = blobs
         .blobs
         .keys()
-        .filter(|p| under(p.as_str(), dir) && easement::env::language(p.as_str()) == Some(language))
+        .filter(|p| {
+            under(p.as_str(), dir)
+                && sych_core::source_language(p.as_str()).is_some_and(|(l, _)| l == language)
+        })
         .count();
     let most = usize::try_from(options.tooling.indexers.max_files).unwrap_or(usize::MAX);
     if sources > most {
