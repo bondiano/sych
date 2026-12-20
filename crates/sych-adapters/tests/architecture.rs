@@ -6,8 +6,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use sych_adapters::architecture;
-use sych_core::Language;
+use sych_adapters::git::{LocalSnapshot, SnapshotRequest};
 use sych_core::architecture::{Graph, ItemId, ItemKind, Wrapper};
+use sych_core::{Language, SourceSide};
 
 mod common;
 
@@ -276,6 +277,118 @@ fn a_change_touches_the_outermost_cargo_workspace_and_the_nearest_project_of_the
     assert!(
         more.is_empty(),
         "web/app, the fifth, is labelled fixture data"
+    );
+}
+
+#[test]
+fn manifest_only_directory_without_sources_is_not_an_architecture_project() {
+    let repo = tempfile::tempdir().expect("repo");
+    common::repo::git(repo.path(), &["init", "-q", "-b", "main"]);
+    common::repo::commit(
+        repo.path(),
+        &[
+            ("web/package.json", "{\"name\": \"web\"}\n"),
+            ("web/src/app.ts", "export const ok = 1;\n"),
+            (
+                "tools/npm/scip-typescript/package.json",
+                "{\"name\": \"pin\"}\n",
+            ),
+        ],
+        "base",
+    );
+    // Change only manifests: `web` has TypeScript sources and stays; `tools/npm/scip-typescript`
+    // holds only a manifest and has nothing for scip-typescript to index.
+    common::repo::commit(
+        repo.path(),
+        &[
+            (
+                "web/package.json",
+                "{\"name\": \"web\", \"version\": \"1.0.0\"}\n",
+            ),
+            (
+                "tools/npm/scip-typescript/package.json",
+                "{\"name\": \"pin\", \"version\": \"0.6.2\"}\n",
+            ),
+        ],
+        "head",
+    );
+    let snapshot = LocalSnapshot::capture(&SnapshotRequest {
+        repo: repo.path(),
+        base: "HEAD~1",
+        head: "HEAD",
+        diff_base: None,
+        max_blob_bytes: 1 << 20,
+    })
+    .expect("snapshot");
+    let head_tree = tempfile::tempdir().expect("head");
+    let base_tree = tempfile::tempdir().expect("base");
+    let head = snapshot
+        .materialize(SourceSide::Head, head_tree.path(), 1 << 20)
+        .expect("head");
+    let base = snapshot
+        .materialize(SourceSide::DiffBase, base_tree.path(), 1 << 20)
+        .expect("base");
+    let (found, more) = architecture::projects(
+        &snapshot,
+        (head_tree.path(), &head),
+        Some((base_tree.path(), &base)),
+        &[],
+        8,
+    );
+    let found: Vec<(Language, &str)> = found.iter().map(|(l, d)| (*l, d.as_str())).collect();
+    assert_eq!(found, [(Language::Typescript, "web")]);
+    assert_eq!(more, Vec::new());
+}
+
+#[test]
+#[ignore = "downloads the pinned indexers"]
+fn typescript_project_with_uninstalled_tsconfig_extends_still_indexes() {
+    let (_repo, snapshot) = snapshot(&files(&[
+        ("web/package.json", "{\"name\": \"web\"}\n"),
+        (
+            "web/tsconfig.json",
+            "{\n  \"files\": [],\n  \"references\": [{ \"path\": \"./tsconfig.app.json\" }]\n}\n",
+        ),
+        (
+            "web/tsconfig.app.json",
+            "{\n  // comment in JSONC\n  \"extends\": \"@vue/tsconfig/tsconfig.dom.json\",\n  \"include\": [\"src/**/*\"],\n  \"compilerOptions\": {\n    \"paths\": { \"@/*\": [\"./src/*\"] },\n  },\n}\n",
+        ),
+        (
+            "web/src/lib.ts",
+            "export function answer(): number { return 42; }\n",
+        ),
+        (
+            "web/src/app.ts",
+            "import { answer } from '@/lib';\nexport const value = answer();\n",
+        ),
+    ]));
+    let found = with_tools(|options| architecture::collect(&snapshot, options, &[]));
+    let [analysis] = found.as_slice() else {
+        panic!("expected one TypeScript analysis, got {}", found.len());
+    };
+    assert_eq!(analysis.language, Language::Typescript);
+    assert_eq!(analysis.dir, "web");
+    let built = analysis
+        .head
+        .as_ref()
+        .unwrap_or_else(|(_, why)| panic!("expected index to succeed, failed with: {why}"));
+    assert!(
+        built.model.files.iter().any(|f| f.path == "web/src/app.ts")
+            && built.model.files.iter().any(|f| f.path == "web/src/lib.ts"),
+        "indexed files: {:?}",
+        built.model.files
+    );
+    assert!(
+        !built.model.references.is_empty(),
+        "expected cross-file references through @/* alias"
+    );
+    assert!(
+        analysis
+            .limitations
+            .iter()
+            .any(|l| l.contains("@vue/tsconfig/tsconfig.dom.json")),
+        "expected skipped extends limitation, got: {:?}",
+        analysis.limitations
     );
 }
 

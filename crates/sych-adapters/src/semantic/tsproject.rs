@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use super::cargo;
 
-fn is_tsconfig(name: &str) -> bool {
+pub(crate) fn is_tsconfig(name: &str) -> bool {
     name.starts_with("tsconfig")
         && Path::new(name)
             .extension()
@@ -104,7 +104,7 @@ pub fn configuration(root: &Path) -> (BTreeMap<String, String>, Vec<String>) {
 }
 
 /// JSON with comments and trailing commas, as tsconfig allows, made strict JSON.
-fn strip_jsonc(text: &str) -> String {
+pub(crate) fn strip_jsonc(text: &str) -> String {
     let without_comments = strip_outside_strings(text, |c, rest, out| match (c, rest.peek()) {
         ('/', Some('/')) => while rest.next_if(|&n| n != '\n').is_some() {},
         ('/', Some('*')) => {
