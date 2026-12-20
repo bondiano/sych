@@ -2,8 +2,8 @@ name: Homebrew
 
 # Publishing a release updates Formula/sych.rb in bondiano/homebrew-tap (#223). The formula is
 # rendered from the `.sha256` assets the release workflow publishes beside each archive, so it pins
-# exactly what was released. Pushing to the tap needs the HOMEBREW_TAP_TOKEN secret: a fine-grained
-# token with contents: write on bondiano/homebrew-tap only.
+# exactly what was released. Pushing to the tap needs the HOMEBREW_TAP_KEY secret: an SSH deploy
+# key with write access on bondiano/homebrew-tap only.
 on:
   release:
     types: [published]
@@ -35,20 +35,31 @@ jobs:
         run: scripts/homebrew-formula "$TAG" sych.rb
       - name: Push it to the tap
         env:
-          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_KEY }}
         run: |
-          if [[ -z "$TAP_TOKEN" ]]; then
-            echo "::error::HOMEBREW_TAP_TOKEN is not set: cannot update bondiano/homebrew-tap"
+          if [[ -z "$TAP_KEY" ]]; then
+            echo "::error::HOMEBREW_TAP_KEY is not set: cannot update bondiano/homebrew-tap"
             exit 1
           fi
-          git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/bondiano/homebrew-tap.git" tap
+          key="$(mktemp "${RUNNER_TEMP}/tap-key.XXXXXX")"
+          known_hosts="$(mktemp "${RUNNER_TEMP}/known-hosts.XXXXXX")"
+          trap 'rm -f "$key" "$known_hosts"' EXIT
+          chmod 600 "$key" "$known_hosts"
+          printf '%s\n' "$TAP_KEY" > "$key"
+          printf '%s\n' \
+            "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" \
+            > "$known_hosts"
+          export GIT_SSH_COMMAND="ssh -i '${key}' -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile='${known_hosts}'"
+          git clone --depth 1 git@github.com:bondiano/homebrew-tap.git tap
+          mkdir -p tap/Formula
           cp sych.rb tap/Formula/sych.rb
           cd tap
-          if git diff --quiet; then
+          git add Formula/sych.rb
+          if git diff --cached --quiet; then
             echo "Formula/sych.rb already describes ${TAG}"
             exit 0
           fi
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -qam "sych ${TAG#v}"
+            commit -qm "sych ${TAG#v}"
           git push -q origin HEAD
