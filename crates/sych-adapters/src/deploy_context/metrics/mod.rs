@@ -1,12 +1,11 @@
 //! Metric-change extraction from diff hunks (`DIFF_BASE` vs `HEAD`) and bounded, per-rule
-//! observability contract matching (`PrometheusRule`, Alertmanager rules YAML, Grafana JSON
+//! observability contract matching (`PrometheusRule`, Prometheus rules YAML, Grafana JSON
 //! dashboards, OpenSLO/Sloth, Terraform alarms). Unrelated services in shared alert files are
 //! never included in the sliced span.
 
 mod slice;
 
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use sych_core::deploy_context::{
     AlertReference, ArtifactRevision, AttachedArtifact, ContextCategory, MetricChange,
@@ -14,8 +13,8 @@ use sych_core::deploy_context::{
 use sych_core::{CodeRef, PathClass, RepoPath, SourceSide, classify, glob_match, line_range};
 
 use super::RetrievalBounds;
-use super::manifests::is_denied_secret_infra_path;
-use super::mapping::{ResolvedService, path_in_dir, path_matches_tokens};
+use super::manifests::{has_ext, is_denied_secret_infra_path};
+use super::mapping::{ResolvedService, path_in_dir, path_matches_tokens, token_matches_identifier};
 use crate::git::LocalSnapshot;
 use slice::{
     contains_metric_identifier, extract_metrics_from_slice, find_metric_lines, pair_renamed_metric,
@@ -132,12 +131,6 @@ pub(crate) fn classify_observability_files(
         }
     }
     out
-}
-
-fn has_ext(path: &str, want: &str) -> bool {
-    Path::new(path)
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case(want))
 }
 
 /// Extracts removed or renamed metrics from changed production hunks (`DIFF_BASE` vs `HEAD`) and
@@ -383,9 +376,34 @@ pub(crate) fn collect_service_observability(
         let Ok((blob_oid, text)) = snapshot.blob(SourceSide::Head, &obs.path) else {
             continue;
         };
-        let total = u32::try_from(text.lines().count()).unwrap_or(1).max(1);
-        let end = total.min(bounds.span_lines);
-        let code_ref: Option<CodeRef> = snapshot.code_ref(SourceSide::Head, &obs.path, 1, end).ok();
+        let is_owned_file = has_explicit_obs || colocated(&obs.path);
+        let code_ref: Option<CodeRef> = if !is_owned_file
+            && matches!(obs.format, ObsFormat::PrometheusYaml | ObsFormat::SloYaml)
+        {
+            // Shared YAML alert files matched only by path token must still slice to rules
+            // referencing this service so adjacent services stay excluded.
+            let hit_line = text.lines().enumerate().find_map(|(i, line)| {
+                svc.tokens
+                    .iter()
+                    .any(|tok| token_matches_identifier(line, tok))
+                    .then(|| u32::try_from(i + 1).unwrap_or(u32::MAX))
+            });
+            hit_line.and_then(|line| {
+                let (start, end, _) =
+                    slice_observability_rule(&text, obs.format, line, bounds.span_lines);
+                snapshot
+                    .code_ref(SourceSide::Head, &obs.path, start, end)
+                    .ok()
+            })
+        } else {
+            let total = u32::try_from(text.lines().count()).unwrap_or(1).max(1);
+            let end = total.min(bounds.span_lines);
+            snapshot.code_ref(SourceSide::Head, &obs.path, 1, end).ok()
+        };
+        if code_ref.is_none() && !is_owned_file {
+            continue;
+        }
+
         out.push(AttachedArtifact {
             category: ContextCategory::ObservabilityContract,
             path: obs.path.clone(),

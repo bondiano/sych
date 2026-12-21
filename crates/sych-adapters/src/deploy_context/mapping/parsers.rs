@@ -105,15 +105,13 @@ fn parse_cargo_toml(dir: &str, text: &str) -> Option<Package> {
 
     let mut path_deps = Vec::new();
     let mut pkg_deps = Vec::new();
-    for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
-        if let Some(deps) = table.get(section).and_then(toml::Value::as_table) {
-            for (dep_name, spec) in deps {
-                pkg_deps.push(dep_name.clone());
-                if let Some(rel) = spec.get("path").and_then(toml::Value::as_str)
-                    && let Some(resolved) = resolve_relative_dir(dir, rel)
-                {
-                    path_deps.push(resolved);
-                }
+    if let Some(deps) = table.get("dependencies").and_then(toml::Value::as_table) {
+        for (dep_name, spec) in deps {
+            pkg_deps.push(dep_name.clone());
+            if let Some(rel) = spec.get("path").and_then(toml::Value::as_str)
+                && let Some(resolved) = resolve_relative_dir(dir, rel)
+            {
+                path_deps.push(resolved);
             }
         }
     }

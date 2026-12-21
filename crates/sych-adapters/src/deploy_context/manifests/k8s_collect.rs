@@ -46,17 +46,23 @@ impl ServiceInfraCollector<'_> {
 
             if self.manifests.len() < self.bounds.spans {
                 let code_ref = w.safe_span.and_then(|(s, e)| {
-                    let end = e.min(s.saturating_add(self.bounds.span_lines.saturating_sub(1)));
+                    let end = self.bounded_end(s, e);
                     self.snapshot
                         .code_ref(SourceSide::Head, &w.path, s, end)
                         .ok()
                 });
                 let mut omitted = secrets_in_path(&self.k8s.secrets, &w.path);
-                if w.safe_span.is_none_or(|(_, e)| e < w.end_line) {
-                    omitted.push(format!(
+                match w.safe_span {
+                    None => omitted.push(format!(
+                        "{} `{}`: entire document span omitted (literal env value block could \
+                         not be isolated)",
+                        w.summary.kind, w.summary.name
+                    )),
+                    Some((_, e)) if e < w.end_line => omitted.push(format!(
                         "{} `{}`: literal env value block excluded from prompt span",
                         w.summary.kind, w.summary.name
-                    ));
+                    )),
+                    Some(_) => {}
                 }
 
                 self.manifests.push(AttachedArtifact {
@@ -128,6 +134,7 @@ impl ServiceInfraCollector<'_> {
     }
 
     pub(super) fn collect_secrets_and_configmaps(&mut self) {
+        let mut omitted_overflow = 0_usize;
         for sec in &self.k8s.secrets {
             let belongs = self.colocated(&sec.path)
                 || path_matches_tokens(sec.path.as_str(), &self.svc.tokens)
@@ -138,6 +145,11 @@ impl ServiceInfraCollector<'_> {
                     .iter()
                     .any(|m| m.path == sec.path && !m.omitted_secrets.is_empty())
             {
+                if self.manifests.len() >= self.bounds.spans {
+                    omitted_overflow += 1;
+                    continue;
+                }
+
                 self.manifests.push(AttachedArtifact {
                     category: ContextCategory::DeploymentManifest,
                     path: sec.path.clone(),
@@ -155,9 +167,19 @@ impl ServiceInfraCollector<'_> {
                 });
             }
         }
+        if omitted_overflow > 0 {
+            self.missing_context.push(format!(
+                "TRUNCATED: {omitted_overflow} additional omitted-secret notice(s) for service \
+                 `{}` omitted by deploy_context.max_spans_per_category ({})",
+                self.svc.name, self.bounds.spans
+            ));
+        }
 
         for cm in &self.k8s.config_maps {
-            if self.colocated(&cm.path) || path_matches_tokens(cm.path.as_str(), &self.svc.tokens) {
+            if self.colocated(&cm.path)
+                || path_matches_tokens(cm.path.as_str(), &self.svc.tokens)
+                || self.explicit_manifest(&cm.path)
+            {
                 self.deployment_summaries.push(DeploymentSummary {
                     kind: "ConfigMap".into(),
                     name: cm.name.clone(),
@@ -248,10 +270,7 @@ impl ServiceInfraCollector<'_> {
             }
 
             if self.track_file(&b.path) && self.permissions.len() < self.bounds.spans {
-                let end = b.end_line.min(
-                    b.start_line
-                        .saturating_add(self.bounds.span_lines.saturating_sub(1)),
-                );
+                let end = self.bounded_end(b.start_line, b.end_line);
                 let code_ref = self
                     .snapshot
                     .code_ref(SourceSide::Head, &b.path, b.start_line, end)
@@ -333,7 +352,11 @@ impl ServiceInfraCollector<'_> {
     pub(super) fn collect_network_policies(&mut self) {
         let has_explicit_perms = self.has_explicit_perms();
         for np in &self.k8s.network_policies {
-            let label_match = !np.pod_selector.is_empty()
+            let ns_ok = np.namespace.as_deref().is_none_or(|ns| {
+                self.matched_namespaces.is_empty() || self.matched_namespaces.contains(ns)
+            });
+            let label_match = ns_ok
+                && !np.pod_selector.is_empty()
                 && np
                     .pod_selector
                     .iter()
@@ -342,10 +365,7 @@ impl ServiceInfraCollector<'_> {
                 || (has_explicit_perms && self.explicit_perm(&np.path))
                 || (!has_explicit_perms && self.colocated(&np.path));
             if belongs && self.track_file(&np.path) && self.permissions.len() < self.bounds.spans {
-                let end = np.end_line.min(
-                    np.start_line
-                        .saturating_add(self.bounds.span_lines.saturating_sub(1)),
-                );
+                let end = self.bounded_end(np.start_line, np.end_line);
                 let code_ref = self
                     .snapshot
                     .code_ref(SourceSide::Head, &np.path, np.start_line, end)
@@ -398,10 +418,7 @@ impl ServiceInfraCollector<'_> {
                 || path_matches_tokens(mon.path.as_str(), &self.svc.tokens);
             if belongs && self.track_file(&mon.path) && self.observability.len() < self.bounds.spans
             {
-                let end = mon.end_line.min(
-                    mon.start_line
-                        .saturating_add(self.bounds.span_lines.saturating_sub(1)),
-                );
+                let end = self.bounded_end(mon.start_line, mon.end_line);
                 let code_ref = self
                     .snapshot
                     .code_ref(SourceSide::Head, &mon.path, mon.start_line, end)

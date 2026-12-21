@@ -109,7 +109,7 @@ pub fn collect(
         }
     }
 
-    let analyzers = if settings.run_analyzers {
+    let analyzer_summaries = if settings.run_analyzers {
         analyzers::run_analyzers(snapshot, analyzer_options, &attached_files, existing_lint)
     } else {
         Vec::new()
@@ -133,7 +133,7 @@ pub fn collect(
         services,
         metric_changes: metric_outcome.metric_changes,
         alert_references: metric_outcome.alert_references,
-        analyzers,
+        analyzers: analyzer_summaries,
         imported_infra,
         unmapped_packages: mapped.unmapped_packages,
         limitations,

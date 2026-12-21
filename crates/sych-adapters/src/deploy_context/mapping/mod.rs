@@ -429,6 +429,10 @@ pub(crate) fn path_matches_tokens(path: &str, tokens: &BTreeSet<String>) -> bool
 pub(crate) fn token_matches_identifier(haystack: &str, token: &str) -> bool {
     let hay = haystack.to_ascii_lowercase().replace('_', "-");
     let tok = token.to_ascii_lowercase().replace('_', "-");
+    if tok.is_empty() {
+        return false;
+    }
+
     if hay == tok {
         return true;
     }
@@ -444,7 +448,8 @@ pub(crate) fn token_matches_identifier(haystack: &str, token: &str) -> bool {
             return true;
         }
 
-        offset = start + 1;
+        let step = hay[start..].chars().next().map_or(1, char::len_utf8);
+        offset = start + step;
     }
     false
 }

@@ -2122,7 +2122,7 @@
       ]
     },
     "DeploymentSummary": {
-      "description": "Allowlisted deployment structure; env values, Secret data and ConfigMap data are never stored.",
+      "description": "Allowlisted deployment structure; env values, Secret data and `ConfigMap` data are never stored.",
       "type": "object",
       "properties": {
         "config_refs": {
@@ -3152,7 +3152,7 @@
       ]
     },
     "PermissionSummary": {
-      "description": "Allowlisted permission declaration summary (K8s RBAC, NetworkPolicy, Terraform/JSON IAM).",
+      "description": "Allowlisted permission declaration summary (K8s RBAC, `NetworkPolicy`, Terraform/JSON IAM).",
       "type": "object",
       "properties": {
         "actions": {

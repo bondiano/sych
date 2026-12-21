@@ -204,8 +204,10 @@ impl ServiceInfraCollector<'_> {
         let Ok(val) = serde_json::from_str::<Value>(&text) else {
             return;
         };
-        let Some(statements) = val.get("Statement").and_then(Value::as_array) else {
-            return;
+        let statements: Vec<&Value> = match val.get("Statement") {
+            Some(Value::Array(items)) => items.iter().collect(),
+            Some(obj @ Value::Object(_)) => vec![obj],
+            _ => return,
         };
         if !self.track_file(path) {
             return;
@@ -296,30 +298,60 @@ fn brace_delta(line: &str) -> i32 {
     let mut delta = 0_i32;
     let mut in_str = false;
     let mut escape = false;
-    for ch in line.chars() {
+    let mut in_block_comment = false;
+    let chars: Vec<char> = line.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        let next = chars.get(i + 1).copied();
+        if in_block_comment {
+            if ch == '*' && next == Some('/') {
+                in_block_comment = false;
+                i += 2;
+                continue;
+            }
+
+            i += 1;
+            continue;
+        }
+
         if escape {
             escape = false;
+            i += 1;
             continue;
         }
 
         if ch == '\\' && in_str {
             escape = true;
+            i += 1;
             continue;
         }
 
         if ch == '"' {
             in_str = !in_str;
+            i += 1;
             continue;
         }
 
         if !in_str {
+            if ch == '#' || (ch == '/' && next == Some('/')) {
+                break;
+            }
+
+            if ch == '/' && next == Some('*') {
+                in_block_comment = true;
+                i += 2;
+                continue;
+            }
+
             match ch {
-                '#' => break,
                 '{' => delta += 1,
                 '}' => delta -= 1,
                 _ => {}
             }
         }
+
+        i += 1;
     }
     delta
 }

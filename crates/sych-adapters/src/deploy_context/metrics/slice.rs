@@ -218,6 +218,10 @@ pub(super) fn find_metric_lines(text: &str, metric: &str) -> Vec<u32> {
 
 /// Identifier-boundary check so `orders_total` does not match `reorders_total` or `orders_total_v2`.
 pub(crate) fn contains_metric_identifier(text: &str, metric: &str) -> bool {
+    if metric.is_empty() {
+        return false;
+    }
+
     let bytes = text.as_bytes();
     let is_ident = |b: u8| {
         b.is_ascii_alphanumeric() || b == b'_' || b == b':' || (metric.contains('.') && b == b'.')
@@ -232,7 +236,8 @@ pub(crate) fn contains_metric_identifier(text: &str, metric: &str) -> bool {
             return true;
         }
 
-        offset = start + 1;
+        let step = text[start..].chars().next().map_or(1, char::len_utf8);
+        offset = start + step;
     }
     false
 }

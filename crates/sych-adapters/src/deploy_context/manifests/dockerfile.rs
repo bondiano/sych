@@ -74,32 +74,69 @@ impl ServiceInfraCollector<'_> {
                         });
                     }
                 }
-            } else if lint::is_shell_script(self.snapshot, path.as_str())
-                && (self.colocated(path) || self.explicit_manifest(path))
-            {
-                let _ = self.track_file(path);
+            } else if lint::is_shell_script(self.snapshot, path.as_str()) {
+                let belongs = if has_explicit {
+                    self.explicit_manifest(path)
+                } else {
+                    self.colocated(path)
+                };
+                if belongs {
+                    let _ = self.track_file(path);
+                }
             }
         }
     }
 }
 
 fn dockerfile_references_service(text: &str, svc: &ResolvedService) -> bool {
+    let active_lines: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .collect();
+
     for dir in &svc.package_dirs {
-        if !dir.is_empty() && text.contains(dir) {
+        if !dir.is_empty()
+            && active_lines
+                .iter()
+                .any(|line| line_contains_path_dir(line, dir))
+        {
             return true;
         }
     }
-    text.lines().any(|line| {
+
+    active_lines.iter().any(|line| {
         let lower = line.to_ascii_lowercase();
         (lower.contains("cargo ")
             || lower.contains("go build")
             || lower.contains("copy ")
-            || lower.contains("workdir "))
+            || lower.contains("copy\t")
+            || lower.contains("workdir ")
+            || lower.contains("workdir\t"))
             && svc
                 .tokens
                 .iter()
+                .filter(|tok| !tok.is_empty())
                 .any(|tok| token_matches_identifier(&lower, tok))
     })
+}
+
+fn line_contains_path_dir(line: &str, dir: &str) -> bool {
+    let bytes = line.as_bytes();
+    let is_path_char = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.');
+    let mut offset = 0;
+    while let Some(pos) = line[offset..].find(dir) {
+        let start = offset + pos;
+        let end = start + dir.len();
+        let left_ok = start == 0 || !is_path_char(bytes[start - 1]);
+        let right_ok = end == bytes.len() || !is_path_char(bytes[end]);
+        if left_ok && right_ok {
+            return true;
+        }
+
+        let step = line[start..].chars().next().map_or(1, char::len_utf8);
+        offset = start + step;
+    }
+    false
 }
 
 fn parse_dockerfile_summary(text: &str) -> (Vec<u16>, Vec<String>) {
@@ -107,24 +144,25 @@ fn parse_dockerfile_summary(text: &str) -> (Vec<u16>, Vec<String>) {
     let mut env_names = Vec::new();
     for line in text.lines() {
         let trimmed = line.trim();
-        let upper = trimmed.to_ascii_uppercase();
-        if upper.starts_with("EXPOSE ") {
-            for tok in trimmed.split_whitespace().skip(1) {
-                let raw_port = tok.split('/').next().unwrap_or(tok);
-                if let Ok(port) = raw_port.parse::<u16>()
-                    && !ports.contains(&port)
-                {
-                    ports.push(port);
+        let mut words = trimmed.split_whitespace();
+        let Some(keyword) = words.next() else {
+            continue;
+        };
+        if keyword.eq_ignore_ascii_case("EXPOSE") {
+            for tok in words {
+                for item in tok.split(',') {
+                    let raw_port = item.split('/').next().unwrap_or(item);
+                    if let Ok(port) = raw_port.parse::<u16>()
+                        && !ports.contains(&port)
+                    {
+                        ports.push(port);
+                    }
                 }
             }
-        } else if upper.starts_with("ENV ")
-            && let Some(rest) = trimmed.get(4..)
+        } else if keyword.eq_ignore_ascii_case("ENV")
+            && let Some(first_arg) = words.next()
         {
-            let name = rest
-                .trim_start()
-                .split(['=', ' ', '\t'])
-                .next()
-                .unwrap_or_default();
+            let name = first_arg.split('=').next().unwrap_or_default();
             if !name.is_empty() && !env_names.iter().any(|x| x == name) {
                 env_names.push(name.to_owned());
             }
@@ -140,4 +178,45 @@ fn safe_dockerfile_end_line(text: &str, max_span_lines: u32) -> Option<u32> {
     }
 
     Some(total.min(max_span_lines))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use sych_core::deploy_context::MappingSource;
+
+    use super::*;
+
+    #[test]
+    fn dockerfile_reference_ignores_comment_lines() {
+        let svc = ResolvedService {
+            name: "orders".into(),
+            source: MappingSource::PackageManifest,
+            package_dirs: vec!["services/orders".into()],
+            tokens: BTreeSet::from(["orders".to_owned()]),
+            changed_paths: Vec::new(),
+            explicit: None,
+        };
+        let comment_only = "\
+FROM rust:1.94-slim
+# copy services/orders config for reference only
+COPY services/billing /app/billing
+";
+        assert!(!dockerfile_references_service(comment_only, &svc));
+
+        let real_ref = "\
+FROM rust:1.94-slim
+COPY services/orders /app/orders
+";
+        assert!(dockerfile_references_service(real_ref, &svc));
+    }
+
+    #[test]
+    fn parse_dockerfile_summary_handles_tabs_and_commas() {
+        let df = "FROM alpine\nEXPOSE\t8080,8443/tcp 9090\nENV\tLOG_LEVEL=info\n";
+        let (ports, envs) = parse_dockerfile_summary(df);
+        assert_eq!(ports, [8080, 8443, 9090]);
+        assert_eq!(envs, ["LOG_LEVEL"]);
+    }
 }

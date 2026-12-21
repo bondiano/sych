@@ -5,6 +5,7 @@
 mod fixtures;
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 
 use fixtures::{
     CONFIGMAP_CANARY, ENV_CUSTOM_CANARY, ENV_NAMED_SECRET_CANARY, SECRET_DOC_CANARY,
@@ -13,7 +14,7 @@ use fixtures::{
 use sych_adapters::deploy_context;
 use sych_adapters::lint;
 use sych_adapters::semantic::Options;
-use sych_adapters::tools::PinnedTool;
+use sych_adapters::tools::{PinnedTool, ToolError};
 use sych_core::config::Tooling;
 use sych_core::deploy_context::{DeployContextSettings, MappingSource, ServiceMapping};
 use sych_core::{BackendStatus, SnapshotReader, Timestamp};
@@ -332,4 +333,165 @@ fn reuses_pinned_246_analyzers_without_duplicating_already_linted_files() {
         .find(|a| a.tool == "shellcheck")
         .expect("shellcheck ran");
     assert_eq!(sc.status, BackendStatus::Ready);
+}
+
+#[test]
+fn network_policy_filters_foreign_namespace_and_dash_env_hides_literal_secret() {
+    let canary = "dash-env-secret-canary-12345";
+    let deploy_yaml = format!(
+        "\
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders
+  namespace: prod
+  labels:
+    app: orders
+spec:
+  template:
+    metadata:
+      labels:
+        app: orders
+    spec:
+      containers:
+        - env:
+            - name: API_TOKEN
+              value: \"{canary}\"
+          name: orders
+          image: user:secretpass@registry.internal/acme/orders:1.0
+"
+    );
+    let netpol_yaml = "\
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: foreign-staging-netpol
+  namespace: staging
+spec:
+  podSelector:
+    matchLabels:
+      app: orders
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prod-orders-netpol
+  namespace: prod
+spec:
+  podSelector:
+    matchLabels:
+      app: orders
+";
+    let base = [
+        (
+            "services/orders/Cargo.toml",
+            "[package]\nname = \"orders\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("services/orders/src/lib.rs", "pub fn run() -> u32 { 1 }\n"),
+        ("deploy/orders/deployment.yaml", deploy_yaml.as_str()),
+        ("deploy/shared/netpol.yaml", netpol_yaml),
+    ];
+    let head = [("services/orders/src/lib.rs", "pub fn run() -> u32 { 2 }\n")];
+    let (_dir, snap) = make_repo(&base, &head);
+    let facts = deploy_context::collect(
+        &snap,
+        &DeployContextSettings::default(),
+        &[],
+        &[],
+        &[],
+        &[],
+        None,
+    )
+    .expect("collected");
+    let svc = &facts.services[0];
+    let netpol_names: Vec<&str> = svc
+        .permission_summaries
+        .iter()
+        .filter(|p| p.kind == "NetworkPolicy")
+        .map(|p| p.name.as_str())
+        .collect();
+    assert_eq!(netpol_names, ["prod-orders-netpol"]);
+    assert_eq!(
+        svc.deployment_summaries[0].images,
+        ["registry.internal/acme/orders:1.0"]
+    );
+    let json = serde_json::to_string(&facts).expect("json");
+    assert!(!json.contains("secretpass"), "{json}");
+    assert!(!json.contains(canary), "{json}");
+    for art in svc.all_artifacts() {
+        if let Some(r) = &art.code_ref {
+            let text = snap.read_span(r).expect("span").text;
+            assert!(!text.contains(canary), "secret leaked in span: {text}");
+        }
+    }
+}
+
+#[test]
+fn attached_analyzers_preserve_error_contract_on_unsupported_tool_and_unparsable_output() {
+    let base_owned = monorepo_base();
+    let base: Vec<(&str, &str)> = base_owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let head = [(
+        "services/orders/src/metrics.rs",
+        "pub fn record_processed() {\n    metrics::counter!(\"orders_completed_total\");\n}\n",
+    )];
+    let (_dir, snap) = make_repo(&base, &head);
+
+    let tools_dir = tempfile::tempdir().expect("tools");
+    let bad_bin = tools_dir.path().join("hadolint");
+    fs::write(&bad_bin, "#!/bin/sh\necho 'not-json'\nexit 0\n").expect("write");
+    fs::set_permissions(&bad_bin, fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let resolve = |tool: &'static PinnedTool, _target: &str| {
+        if tool.name == "hadolint" {
+            Ok(bad_bin.clone())
+        } else {
+            Err(ToolError::Unsupported(format!(
+                "{} not available on test-target",
+                tool.name
+            )))
+        }
+    };
+    let tooling = Tooling::default();
+    let options = Options {
+        resolve: &resolve,
+        cache: None,
+        tooling: &tooling,
+        state_dir: tools_dir.path(),
+    };
+    let facts = deploy_context::collect(
+        &snap,
+        &DeployContextSettings::default(),
+        &[],
+        &[],
+        &[],
+        &[],
+        Some(&options),
+    )
+    .expect("collected");
+
+    let hado = facts
+        .analyzers
+        .iter()
+        .find(|a| a.tool == "hadolint")
+        .expect("hadolint present");
+    assert_eq!(hado.status, BackendStatus::Failed);
+    assert!(
+        hado.limitations
+            .iter()
+            .any(|l| l.contains("output not readable")),
+        "{:?}",
+        hado.limitations
+    );
+
+    let sc = facts
+        .analyzers
+        .iter()
+        .find(|a| a.tool == "shellcheck")
+        .expect("shellcheck present");
+    assert_eq!(sc.status, BackendStatus::Unsupported);
+    assert!(
+        sc.limitations.iter().any(|l| l.contains("shellcheck")),
+        "{:?}",
+        sc.limitations
+    );
 }

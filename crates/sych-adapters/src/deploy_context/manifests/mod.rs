@@ -36,15 +36,27 @@ pub(crate) fn is_denied_secret_infra_path(path: &str) -> bool {
         || name.ends_with(".tfvars.json")
         || name.contains(".sops.")
         || name.contains(".enc.")
-        || matches!(name, "secret.yaml" | "secret.yml" | "secret.json")
+        || matches!(
+            name,
+            "secret.yaml"
+                | "secret.yml"
+                | "secret.json"
+                | "secrets.yaml"
+                | "secrets.yml"
+                | "secrets.json"
+        )
         || name.ends_with("-secret.yaml")
         || name.ends_with("-secret.yml")
+        || name.ends_with("-secret.json")
         || name.ends_with("-secrets.yaml")
         || name.ends_with("-secrets.yml")
+        || name.ends_with("-secrets.json")
         || name.ends_with("_secret.yaml")
         || name.ends_with("_secret.yml")
+        || name.ends_with("_secret.json")
         || name.ends_with("_secrets.yaml")
         || name.ends_with("_secrets.yml")
+        || name.ends_with("_secrets.json")
 }
 
 /// One YAML document inside a multi-doc file with exact 1-based inclusive line numbers.
@@ -65,13 +77,17 @@ pub(crate) fn split_yaml_docs(text: &str) -> Vec<YamlDoc> {
     let mut docs = Vec::new();
     let mut start = 0_usize;
     for (idx, line) in lines.iter().enumerate() {
-        let trimmed = line.trim();
-        if trimmed == "---" || trimmed.starts_with("--- ") {
-            if idx > start {
-                push_yaml_doc(&lines, start, idx, &mut docs);
-            }
+        // YAML document separators only begin at column 0; indented `---` inside a block scalar
+        // must not split the document.
+        if !line.starts_with([' ', '\t']) {
+            let trimmed = line.trim_end();
+            if trimmed == "---" || trimmed.starts_with("--- ") {
+                if idx > start {
+                    push_yaml_doc(&lines, start, idx, &mut docs);
+                }
 
-            start = idx + 1;
+                start = idx + 1;
+            }
         }
     }
     if start < lines.len() {
@@ -322,6 +338,10 @@ impl<'a> ServiceInfraCollector<'a> {
             .any(|d| !d.is_empty() && path_in_dir(p.as_str(), d))
     }
 
+    pub(super) fn bounded_end(&self, start_line: u32, end_line: u32) -> u32 {
+        end_line.min(start_line.saturating_add(self.bounds.span_lines.saturating_sub(1)))
+    }
+
     pub(super) fn track_file(&mut self, p: &RepoPath) -> bool {
         if self.attached_files.contains(p) {
             return true;
@@ -374,7 +394,7 @@ impl<'a> ServiceInfraCollector<'a> {
     }
 }
 
-pub(super) fn has_ext(path: &str, want: &str) -> bool {
+pub(crate) fn has_ext(path: &str, want: &str) -> bool {
     Path::new(path)
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case(want))

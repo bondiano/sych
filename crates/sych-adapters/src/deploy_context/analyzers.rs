@@ -27,19 +27,22 @@ pub(crate) fn summarize_imported_infra(ci: &[CiFacts]) -> (Vec<String>, bool) {
     let mut lines = Vec::new();
     let mut has_head_rendered_k8s = false;
     for report in ci {
-        let bound = if report.head_bound() {
+        let is_head_bound = report.head_bound();
+        let bound = if is_head_bound {
             "HEAD-bound"
         } else {
             "STALE/UNBOUND"
         };
-        let rev = report.manifest.as_ref().map_or("unknown-oid", |m| {
-            let hex = m.tested_oid.rsplit(':').next().unwrap_or(&m.tested_oid);
-            let end = hex.len().min(12);
-            &hex[..end]
-        });
+        let rev: String = report.manifest.as_ref().map_or_else(
+            || "unknown-oid".to_owned(),
+            |m| {
+                let hex = m.tested_oid.rsplit(':').next().unwrap_or(&m.tested_oid);
+                hex.chars().take(12).collect()
+            },
+        );
 
         if let Some(k8s) = &report.kubernetes {
-            if report.head_bound() {
+            if is_head_bound {
                 has_head_rendered_k8s = true;
             }
 

@@ -221,6 +221,7 @@ struct ContainerFields {
     config_refs: Vec<String>,
     identity_strings: Vec<String>,
     has_readiness: bool,
+    has_literal_env_value: bool,
 }
 
 fn collect_container_fields(pod: &Value) -> ContainerFields {
@@ -265,6 +266,10 @@ fn collect_container_fields(pod: &Value) -> ContainerFields {
                 && !fields.env_names.iter().any(|x| x == en)
             {
                 fields.env_names.push(en.to_owned());
+            }
+
+            if e.get("value").is_some_and(|v| !v.is_null()) {
+                fields.has_literal_env_value = true;
             }
         }
         fields
@@ -331,7 +336,7 @@ fn parse_workload(
     identity_strings.append(&mut fields.identity_strings);
 
     let labels: Vec<String> = pod_labels.iter().map(|(k, v)| format!("{k}={v}")).collect();
-    let safe_span = safe_workload_span(yaml_doc);
+    let safe_span = safe_workload_span(yaml_doc, fields.has_literal_env_value);
     let summary = DeploymentSummary {
         kind: kind.to_owned(),
         name,
@@ -368,27 +373,32 @@ fn parse_workload(
 }
 
 /// Computes a safe line span inside a K8s workload document that excludes any `env:` block
-/// containing literal `value:` entries.
-fn safe_workload_span(doc: &YamlDoc) -> Option<(u32, u32)> {
+/// containing literal `value:` entries. Fails closed (`None`) if the parsed YAML AST detected a
+/// literal `env[].value` that line scanning could not isolate cleanly.
+fn safe_workload_span(doc: &YamlDoc, ast_has_literal_env: bool) -> Option<(u32, u32)> {
     let lines: Vec<&str> = doc.text.lines().collect();
     let mut env_ranges: Vec<(usize, usize)> = Vec::new();
     let mut i = 0;
     while i < lines.len() {
-        let trimmed = lines[i].trim_start();
-        if trimmed == "env:" || trimmed.starts_with("env: [") || trimmed.starts_with("env: ") {
-            let indent = lines[i].len() - trimmed.len();
+        if let Some((key_col, inline_value)) = parse_env_key_line(lines[i]) {
             let start = i;
             i += 1;
-            let mut has_literal_value = trimmed.contains("value:");
+            let mut has_literal_value = inline_value;
             while i < lines.len() {
-                let t = lines[i].trim();
-                let ind = lines[i].len() - lines[i].trim_start().len();
-                if !t.is_empty() && !t.starts_with('#') && ind <= indent {
+                let raw = lines[i];
+                let trimmed = raw.trim();
+                if trimmed.is_empty() || trimmed.starts_with('#') {
+                    i += 1;
+                    continue;
+                }
+
+                let ind = raw.len() - raw.trim_start().len();
+                let same_col_seq = ind == key_col && trimmed.starts_with("- ");
+                if ind <= key_col && !same_col_seq {
                     break;
                 }
 
-                let stripped = t.strip_prefix("- ").unwrap_or(t);
-                if stripped.starts_with("value:") || stripped.contains(" value:") {
+                if line_has_literal_yaml_value(trimmed) {
                     has_literal_value = true;
                 }
 
@@ -403,7 +413,7 @@ fn safe_workload_span(doc: &YamlDoc) -> Option<(u32, u32)> {
     }
 
     if env_ranges.is_empty() {
-        return Some((doc.start_line, doc.end_line));
+        return (!ast_has_literal_env).then_some((doc.start_line, doc.end_line));
     }
 
     let first_env = env_ranges[0].0;
@@ -416,6 +426,49 @@ fn safe_workload_span(doc: &YamlDoc) -> Option<(u32, u32)> {
         doc.start_line
             .saturating_add(u32::try_from(first_env - 1).unwrap_or(0)),
     ))
+}
+
+/// Detects `env:`, `- env:`, `"env":`, `'env':` key lines and returns `(key_column, inline_has_value)`.
+fn parse_env_key_line(line: &str) -> Option<(usize, bool)> {
+    let trimmed = line.trim_start();
+    if trimmed.starts_with('#') {
+        return None;
+    }
+
+    let base_indent = line.len() - trimmed.len();
+    let (key_col, rest) = if let Some(after_dash) = trimmed.strip_prefix("- ") {
+        let extra = after_dash.len() - after_dash.trim_start().len();
+        (base_indent + 2 + extra, after_dash.trim_start())
+    } else {
+        (base_indent, trimmed)
+    };
+
+    let after_key = rest
+        .strip_prefix("env:")
+        .or_else(|| rest.strip_prefix("\"env\":"))
+        .or_else(|| rest.strip_prefix("'env':"))?;
+    let valid_delim = after_key.is_empty() || after_key.starts_with([' ', '\t', '[', '{', '#']);
+    if !valid_delim {
+        return None;
+    }
+
+    let code_part = after_key.split('#').next().unwrap_or("");
+    Some((key_col, line_has_literal_yaml_value(code_part)))
+}
+
+fn line_has_literal_yaml_value(trimmed: &str) -> bool {
+    if trimmed.starts_with('#') {
+        return false;
+    }
+
+    let stripped = trimmed.strip_prefix("- ").unwrap_or(trimmed).trim_start();
+    stripped.starts_with("value:")
+        || stripped.starts_with("\"value\":")
+        || stripped.starts_with("'value':")
+        || stripped.contains(" value:")
+        || stripped.contains("{value:")
+        || stripped.contains("\"value\":")
+        || stripped.contains("'value':")
 }
 
 fn rbac_rules(doc: &Value) -> (Vec<String>, Vec<String>) {
@@ -451,14 +504,25 @@ fn label_map(v: &Value) -> BTreeMap<String, String> {
         .unwrap_or_default()
 }
 
+/// Strips `user[:pass]@` credentials from both scheme-prefixed and scheme-less image references
+/// while preserving OCI digest suffixes (`@sha256:...`) after the registry/path separator.
 fn sanitize_image_ref(image: &str) -> String {
-    if let Some((prefix, rest)) = image.split_once("://")
-        && let Some((_, host_and_path)) = rest.split_once('@')
-    {
-        return format!("{prefix}://{host_and_path}");
-    }
+    let (prefix, rest) = match image.split_once("://") {
+        Some((scheme, after)) => (Some(scheme), after),
+        None => (None, image),
+    };
+    let authority_end = rest.find('/').unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    let stripped = if let Some((_, host)) = authority.rsplit_once('@') {
+        format!("{host}{}", &rest[authority_end..])
+    } else {
+        rest.to_owned()
+    };
 
-    image.to_owned()
+    match prefix {
+        Some(scheme) => format!("{scheme}://{stripped}"),
+        None => stripped,
+    }
 }
 
 fn image_service_tail(image: &str) -> Option<String> {
@@ -514,6 +578,68 @@ spec:
               value: \"canary-secret-123\""
                 .into(),
         };
-        assert_eq!(safe_workload_span(&doc), Some((1, 9)));
+        assert_eq!(safe_workload_span(&doc, true), Some((1, 9)));
+    }
+
+    #[test]
+    fn safe_workload_span_handles_dash_env_quoted_env_same_indent_and_comments() {
+        let dash_env = YamlDoc {
+            start_line: 1,
+            end_line: 8,
+            text: "\
+spec:
+  containers:
+    - env:
+        - name: K
+          value: \"secret\"
+      name: orders"
+                .into(),
+        };
+        assert_eq!(safe_workload_span(&dash_env, true), Some((1, 2)));
+
+        let same_indent = YamlDoc {
+            start_line: 1,
+            end_line: 6,
+            text: "\
+spec:
+  containers:
+    - name: orders
+      \"env\":
+      - name: K
+        value: \"secret\""
+                .into(),
+        };
+        assert_eq!(safe_workload_span(&same_indent, true), Some((1, 3)));
+
+        let comment_only = YamlDoc {
+            start_line: 1,
+            end_line: 6,
+            text: "\
+spec:
+  containers:
+    - name: orders
+      env:
+        # value: placeholder
+        - name: K
+          valueFrom: {secretKeyRef: {name: s, key: k}}"
+                .into(),
+        };
+        assert_eq!(safe_workload_span(&comment_only, false), Some((1, 6)));
+    }
+
+    #[test]
+    fn sanitize_image_ref_strips_credentials_and_keeps_digests() {
+        assert_eq!(
+            sanitize_image_ref("user:pass@registry.internal/team/app:1.2"),
+            "registry.internal/team/app:1.2"
+        );
+        assert_eq!(
+            sanitize_image_ref("https://user:pass@registry.internal/team/app:1.2"),
+            "https://registry.internal/team/app:1.2"
+        );
+        assert_eq!(
+            sanitize_image_ref("ghcr.io/acme/orders@sha256:deadbeef"),
+            "ghcr.io/acme/orders@sha256:deadbeef"
+        );
     }
 }
