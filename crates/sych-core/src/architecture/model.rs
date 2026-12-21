@@ -15,6 +15,8 @@ pub struct Model {
     /// By [`ItemId`].
     pub items: Vec<Item>,
     pub references: Vec<Reference>,
+    /// Inclusive, one-based source lines of an item definition or its name token.
+    pub definition_spans: HashMap<ItemId, (u32, u32)>,
     /// What each wrapper hands on. No chain of forwarders loops.
     pub wrappers: HashMap<ItemId, Wrapper>,
     /// Re-exported item aliases (`reexport_item -> target_item`) from `pub use` / `export ... from`.

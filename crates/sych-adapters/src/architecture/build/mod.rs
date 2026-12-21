@@ -99,6 +99,7 @@ pub fn build(
         items: Vec::new(),
         symbols: HashMap::new(),
         definitions: HashMap::new(),
+        definition_spans: HashMap::new(),
         packages: HashMap::new(),
     };
     let information: HashMap<&str, u64> = index
@@ -210,6 +211,7 @@ fn finish_model(
         files,
         items: builder.items,
         references,
+        definition_spans: builder.definition_spans,
         wrappers,
         ..Model::default()
     };
@@ -242,6 +244,7 @@ struct Builder<'i> {
     symbols: HashMap<&'i str, ItemId>,
     /// Each item's syntax, matched by where its definition is written.
     definitions: HashMap<ItemId, Definition>,
+    definition_spans: HashMap<ItemId, (u32, u32)>,
     packages: HashMap<String, NodeId>,
 }
 
@@ -360,6 +363,13 @@ impl<'i> Builder<'i> {
                     end: byte_pos(&lines, r.end, utf16),
                 })
                 .or(definition.as_ref().map(|d| d.extent));
+            // Some indexers give a definition token without an enclosing range.
+            // Keep its exact location even when syntax has no matching construct.
+            let line = unit.positions[index].line + 1;
+            let lines = extent.map_or((line, line), |span| {
+                (span.start.line + 1, span.end.line + 1)
+            });
+            self.definition_spans.insert(id, lines);
             if let Some(extent) = extent
                 && kind != ItemKind::Impl
             {

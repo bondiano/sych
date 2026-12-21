@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use sych_adapters::git::LocalSnapshot;
 use sych_core::analysis::{Discovered, PriorRevisionContext};
-use sych_core::broker::{ContextPackets, EvidencePacket, Limits};
+use sych_core::broker::{ContextPackets, EvidencePacket, Limits, RelatedContext};
 use sych_core::config::{Budgets, Rule, RuleException};
 use sych_core::db_schema::DbSchemaConfig;
 use sych_core::rule_checks::RuleChecksOutput;
@@ -53,6 +53,7 @@ pub(super) enum Stopped {
 
 pub(super) struct Session<'a> {
     pub(super) snap: &'a LocalSnapshot,
+    pub(super) related: RelatedContext,
     pub(super) policy: &'a PolicySnapshot,
     pub(super) policy_review: &'a PolicyReview,
     pub(super) plan: &'a ReviewPlan,

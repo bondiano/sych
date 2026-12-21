@@ -1,5 +1,4 @@
-//! Real CLI smoke: review → persisted JSON/Markdown → show/explain, exit codes,
-//! failed save and cancellation. Needs `git` in `PATH`; no external API is reachable.
+//! Offline CLI tests with real Git repos, including review, persistence, exit codes and cancellation.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,6 +9,9 @@ use tempfile::TempDir;
 
 #[path = "cli/defaults.rs"]
 mod defaults;
+#[cfg(unix)]
+#[path = "cli/related.rs"]
+mod related;
 
 const RULES: &str = r#"schema_version: 1
 rules:

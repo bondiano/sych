@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use super::neighbours::Neighbourhood;
 use super::observations;
+use super::related::RelatedContext;
 use super::select::select;
 use super::{ContextRequest, EvidencePacket, Priority, Purpose, Relation};
 use crate::architecture::ArchitectureFacts;
@@ -126,8 +127,9 @@ pub(super) struct Candidate {
     pub reason: String,
     pub evidence: Option<EvidenceId>,
     pub completeness: Completeness,
-    /// `(seed side, path, line, relation)`: the construct this span is a neighbour of.
-    pub link: Option<(RepoPath, u32, Relation)>,
+    /// Seed path and line, relation, and the exact target line in this span.
+    /// A window shortened to its first line may lose the target.
+    pub link: Option<(RepoPath, u32, Relation, u32)>,
 }
 
 #[derive(Default)]
@@ -151,6 +153,15 @@ const WHOLE_FILE_UNIT_TOKENS: u32 = 32_000;
 /// Discovery packets per unit, then verification packets per applicable obligation: one,
 /// or several chunks when its required spans do not fit one request together.
 pub fn build_packets(input: &BrokerInput<'_>, reader: &dyn SnapshotReader) -> Vec<EvidencePacket> {
+    build_packets_with_context(input, reader, &RelatedContext::default())
+}
+
+/// As `build_packets`, with related source spans selected from the pinned project index.
+pub fn build_packets_with_context(
+    input: &BrokerInput<'_>,
+    reader: &dyn SnapshotReader,
+    related: &RelatedContext,
+) -> Vec<EvidencePacket> {
     let mut state = RunState::default();
     let mut packets = Vec::new();
     let unit_budget = match input.seed_mode {
@@ -166,7 +177,15 @@ pub fn build_packets(input: &BrokerInput<'_>, reader: &dyn SnapshotReader) -> Ve
         }
 
         let request = request(input, &[unit], None, unit.title.clone(), unit_budget);
-        packets.extend(packet(input, reader, &mut state, &request, &[unit], &[]));
+        packets.extend(packet(
+            input,
+            reader,
+            &mut state,
+            &request,
+            &[unit],
+            &[],
+            related,
+        ));
     }
     for planned in &input.plan.obligations {
         if planned.check.is_some() {
@@ -201,6 +220,7 @@ pub fn build_packets(input: &BrokerInput<'_>, reader: &dyn SnapshotReader) -> Ve
             &request,
             &units,
             &o.code_refs,
+            related,
         ));
     }
     packets
@@ -284,6 +304,7 @@ fn packet(
     request: &ContextRequest,
     units: &[&ReviewUnit],
     seeds: &[CodeRef],
+    related: &RelatedContext,
 ) -> Vec<EvidencePacket> {
     let mut gaps = Vec::new();
     let mut queries = Vec::new();
@@ -372,6 +393,10 @@ fn packet(
                 }
             }
         }
+
+        if input.seed_mode == SeedMode::DiffHunks && request.purpose == Purpose::Discovery {
+            related.append(path, input.limits, &mut candidates);
+        }
     }
     observe(input, units, &mut candidates, &mut gaps);
     let limits = (input.limits.max_files, input.limits.max_span_lines);
@@ -399,7 +424,7 @@ fn is_markup(path: &str) -> bool {
 
 /// Lines around a hunk, as `git diff` shows them; without a semantic backend they are often
 /// the only view of the signature or guard next to a change.
-const HUNK_CONTEXT_LINES: u32 = 3;
+pub(super) const HUNK_CONTEXT_LINES: u32 = 3;
 
 /// Entire `HEAD` file split into required spans of at most `max_span_lines` (project review).
 fn whole_file_candidates(side: &crate::FileSide, limits: Limits, out: &mut Vec<Candidate>) {

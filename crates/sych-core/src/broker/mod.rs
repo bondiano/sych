@@ -10,15 +10,17 @@ mod limited;
 mod neighbours;
 mod observations;
 mod ops;
+mod related;
 mod select;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub use build::{BrokerInput, Limits, SeedMode, build_packets};
+pub use build::{BrokerInput, Limits, SeedMode, build_packets, build_packets_with_context};
 pub use limited::{UNSHOWN_CHANGE, context_gaps, context_limited, unshown_changes};
 pub use observations::{UNRESOLVED_IMPORT, unseen_spans};
 pub use ops::{OpResult, OpStatus, Operation, Ops, SymbolRef};
+pub use related::RelatedContext;
 
 use crate::{
     CodeRef, Completeness, EvidenceId, ObligationId, PolicySnapshotId, QueryStatus, ReviewUnitId,
