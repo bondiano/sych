@@ -14,6 +14,7 @@ mod measure;
 mod replay;
 mod score;
 mod stages;
+mod voting;
 
 pub use measure::{MeasureArguments, measure};
 

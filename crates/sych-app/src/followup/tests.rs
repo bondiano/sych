@@ -258,6 +258,7 @@ fn a_new_defect_claim_goes_to_the_verifier() {
         limitations: Vec::new(),
         suggested_change: None,
         unverified_external_assumptions: Vec::new(),
+        same_defect_as: None,
     };
     for verified in [
         Ok(VerifyOutput {

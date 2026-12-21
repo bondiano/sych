@@ -241,6 +241,11 @@ impl ContextAsk {
         }
 
         let search = matches!(self.operation, AskOperation::SearchSource { .. });
+        let caller_or_ref = matches!(
+            self.operation,
+            AskOperation::FindCallers { .. } | AskOperation::FindReferences { .. }
+        );
+        let mut expanded_call_site = false;
         if search && refs > 0 {
             limitations.push(
                 "search hits include up to 8 neighbouring lines on each side (4096 bytes per \
@@ -251,7 +256,12 @@ impl ContextAsk {
 
         for r in &result.refs[..refs] {
             let expanded;
-            let shown = if search {
+            let narrow = r.end_line.saturating_sub(r.start_line) <= 2;
+            let shown = if search || (caller_or_ref && narrow) {
+                if caller_or_ref && narrow {
+                    expanded_call_site = true;
+                }
+
                 expanded = super::search_context::around(r, ops.reader);
                 &expanded
             } else {
@@ -259,6 +269,14 @@ impl ContextAsk {
             };
             context.add_span(shown, &reason, ops.reader);
         }
+        if expanded_call_site {
+            limitations.push(
+                "call-site hits include up to 8 neighbouring lines on each side (4096 bytes per \
+                 expanded span); bounded windows, not necessarily whole constructs"
+                    .into(),
+            );
+        }
+
         // An empty complete answer is evidence too: "nothing reads it" can refute a claim; an
         // incomplete one shows nothing either way.
         // A path is not a file's content: "not found" must never read as "the file is missing".
@@ -325,6 +343,15 @@ pub struct Discovered {
     /// The high-risk obligation an audit searched for; none for discovery.
     #[serde(default)]
     pub audit: Option<ObligationId>,
+    /// Zero-based reviewer slot index within a multi-reviewer panel, when applicable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<u32>,
+    /// Profile that answered this discovery pass, when recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    /// Resolved model identifier for this discovery pass, when recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 /// Obligations a prompt may link to, under local ids `ob-N`.
@@ -419,6 +446,10 @@ pub fn validate(
             verification_status: VerificationStatus::Pending,
             limitations: Vec::new(),
             verdicts: Vec::new(),
+            provenance: None,
+            cluster_id: None,
+            supporters: Vec::new(),
+            pre_filter: None,
         });
     }
     (found.asks, found.rejected_asks) = context_asks(output.context_requests);

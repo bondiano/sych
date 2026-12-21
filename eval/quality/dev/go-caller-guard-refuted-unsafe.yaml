@@ -1,0 +1,68 @@
+schema_version: 1
+id: go-caller-guard-refuted-unsafe
+split: development
+language: go
+pair: go-caller-guard-refuted
+variant: unsafe
+profiles: [correctness]
+rationale: "The diff touches package-private readArtifact in store.go without validating rel, and unchanged handler.go forwards the raw query parameter directly into readArtifact with no filepath.IsLocal guard, allowing path traversal."
+base:
+  go.mod: |
+    module example.com/artifacts
+
+    go 1.24
+  handler.go: |
+    package artifacts
+
+    import "net/http"
+
+    const artifactRoot = "/srv/artifacts"
+
+    func ServeArtifact(w http.ResponseWriter, r *http.Request) {
+    	rel := r.URL.Query().Get("file")
+    	data, err := readArtifact(artifactRoot, rel)
+    	if err != nil {
+    		http.Error(w, "not found", http.StatusNotFound)
+    		return
+    	}
+    	_, _ = w.Write(data)
+    }
+  store.go: |
+    package artifacts
+
+    import (
+    	"errors"
+    	"os"
+    	"path/filepath"
+    )
+
+    func readArtifact(root, rel string) ([]byte, error) {
+    	if !filepath.IsLocal(rel) {
+    		return nil, errors.New("invalid path")
+    	}
+    	return os.ReadFile(filepath.Join(root, rel))
+    }
+head:
+  store.go: |
+    package artifacts
+
+    import (
+    	"fmt"
+    	"os"
+    	"path/filepath"
+    )
+
+    func readArtifact(root, rel string) ([]byte, error) {
+    	data, err := os.ReadFile(filepath.Join(root, rel))
+    	if err != nil {
+    		return nil, fmt.Errorf("read artifact %s: %w", rel, err)
+    	}
+    	return data, nil
+    }
+expected:
+  findings:
+    - category: defect
+      semantic_target: "path traversal in readArtifact"
+      required_condition: "rel is joined onto root without filepath.IsLocal validation in readArtifact or ServeArtifact"
+      evidence_locations:
+        - { side: HEAD, path: store.go, start_line: 10, end_line: 10 }

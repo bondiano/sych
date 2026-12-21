@@ -129,7 +129,7 @@ impl Ops<'_> {
             Operation::FindImplementations { symbol, limit } => {
                 self.edge(symbol, *limit, |s| &s.implementations)
             }
-            Operation::FindCallers { symbol, limit } => self.edge(symbol, *limit, |s| &s.callers),
+            Operation::FindCallers { symbol, limit } => self.find_callers(symbol, *limit),
             Operation::FindCallees { symbol, limit } => self.edge(symbol, *limit, |s| &s.callees),
             Operation::SearchSource {
                 query,
@@ -179,6 +179,101 @@ impl Ops<'_> {
             .filter(|f| f.side == symbol.side)
             .flat_map(|f| &f.symbols)
             .find(|s| s.definition.path == symbol.path && s.name == symbol.name)
+    }
+
+    /// Returns whole calling constructs when LSP facts provide them, otherwise LSP call-site
+    /// refs, otherwise a bounded literal call-site search (`<leaf>(`) with an explicit limitation
+    /// so unchanged helpers and LSP-off runs can still surface caller guards.
+    fn find_callers(&self, symbol: &SymbolRef, limit: usize) -> OpResult {
+        let limit = limit.clamp(1, MAX_LIMIT);
+        if let Some(found) = self.symbol(symbol)
+            && found.callers.status == QueryStatus::Answered
+        {
+            if !found.calling_constructs.is_empty() {
+                let mut limitations: Vec<String> = found.callers.unresolved.clone();
+                if !found.callers.external.is_empty() {
+                    limitations.push(format!(
+                        "{} locations outside the snapshot",
+                        found.callers.external.len()
+                    ));
+                }
+
+                if found.calling_constructs.len() > limit {
+                    limitations.push(format!(
+                        "{limit} of {} shown",
+                        found.calling_constructs.len()
+                    ));
+                }
+
+                let refs = found
+                    .calling_constructs
+                    .iter()
+                    .take(limit)
+                    .cloned()
+                    .collect();
+                return OpResult::refs(OpStatus::Partial, refs, limitations);
+            }
+
+            return self.edge(symbol, limit, |s| &s.callers);
+        }
+
+        let leaf = symbol
+            .name
+            .rsplit([':', '.', '/'])
+            .next()
+            .unwrap_or(symbol.name.as_str())
+            .trim();
+        let valid_leaf = (3..=64).contains(&leaf.len())
+            && leaf.chars().any(|c| c.is_ascii_alphabetic())
+            && leaf.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if !valid_leaf {
+            return not_changed();
+        }
+
+        let query = format!("{leaf}(");
+        let mut fallback = self.search(&query, &[], symbol.side, limit);
+        fallback
+            .refs
+            .retain(|r| !self.is_self_definition(r, symbol, leaf));
+        if fallback.status == OpStatus::CompleteForQuery {
+            fallback.status = OpStatus::Partial;
+        }
+
+        fallback.limitations.insert(
+            0,
+            "LSP callers unavailable for this symbol; showing bounded literal call-site matches \
+             (not exhaustive)"
+                .into(),
+        );
+        fallback
+    }
+
+    fn is_self_definition(&self, hit: &CodeRef, symbol: &SymbolRef, leaf: &str) -> bool {
+        if hit.path != symbol.path {
+            return false;
+        }
+
+        let Ok(span) = self.reader.read_span(hit) else {
+            return false;
+        };
+        let line = span.text.trim_start();
+        let call = format!("{leaf}(");
+        [
+            "fn ",
+            "pub fn ",
+            "pub(crate) fn ",
+            "pub(super) fn ",
+            "async fn ",
+            "pub async fn ",
+            "func ",
+            "def ",
+            "async def ",
+            "function ",
+            "export function ",
+            "export async function ",
+        ]
+        .iter()
+        .any(|kw| line.starts_with(kw) && line.contains(&call))
     }
 
     /// An answered edge is `PARTIAL`: an empty answer does not prove absence.

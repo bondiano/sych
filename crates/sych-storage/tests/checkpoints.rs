@@ -23,6 +23,7 @@ fn checkpoint(run: RunId, template: &str) -> Checkpoint {
         messages_sha256: sha256(b"messages"),
         schema_sha256: sha256(b"schema"),
         models_revision: "models-1".into(),
+        slot_index: None,
     };
     Checkpoint {
         schema_version: SchemaVersion,

@@ -15,6 +15,8 @@ use crate::storage::{block_on, load_store_config};
 #[derive(Deserialize)]
 struct Prior {
     config_sha256: String,
+    #[serde(default)]
+    budget_sha256: Option<String>,
     runs: Vec<PriorRun>,
 }
 
@@ -46,21 +48,25 @@ pub(super) struct Frozen {
 }
 
 /// The runs of `report` with their stored discoveries, read from the store of `config`, and
-/// the runs that failed there with nothing to replay. The report must have been measured under
-/// the same config (`config_sha256`): its store holds the runs, its budgets bound them.
+/// the runs that failed there with nothing to replay. The report must share either the exact
+/// `config_sha256` or the same `budget_sha256` (so a frozen candidate pool can be replayed under
+/// a different verifier or aggregation mode within identical budgets).
 pub(super) fn frozen(
     report: &Path,
     config: &Path,
     config_sha256: &str,
+    budget_sha256: Option<&str>,
 ) -> anyhow::Result<(Vec<Frozen>, Vec<String>)> {
     let text = fs::read_to_string(report)
         .map_err(|e| Failure::invalid(format!("{}: {e}", report.display())))?;
     let prior: Prior = serde_json::from_str(&text).map_err(|e| {
         Failure::invalid(format!("{}: not a measure report: {e}", report.display()))
     })?;
-    if prior.config_sha256 != config_sha256 {
+    let same_budget = budget_sha256.is_some() && prior.budget_sha256.as_deref() == budget_sha256;
+    if prior.config_sha256 != config_sha256 && !same_budget {
         return Err(Failure::invalid(format!(
-            "{} was measured under another --config (sha256 {}); replay it with that config",
+            "{} was measured under another --config (sha256 {}); replay it with that config or \
+             matching budgets",
             report.display(),
             prior.config_sha256
         ))

@@ -214,6 +214,7 @@ pub(super) fn preference_findings(
             limitations,
             suggested_change: None,
             also: Vec::new(),
+            proposed_by: Vec::new(),
         });
     }
     out

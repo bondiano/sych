@@ -1,13 +1,14 @@
 //! Candidate verification: every candidate ends CONFIRMED, REJECTED or
 //! UNRESOLVED, and only a confirmed one with an admissible basis becomes a finding.
 
-use std::mem;
-
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
+use std::mem;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::aggregation::merge_provenance;
 use super::context::{Anchor, Context};
 use super::discovery::ContextAsk;
 use crate::{
@@ -70,6 +71,11 @@ pub struct CandidateVerdict {
     /// External library, ORM, framework, SQL dialect or protocol behaviours assumed from memory
     /// rather than shown in the repository spans; any non-empty entry prevents `CONFIRMED`.
     pub unverified_external_assumptions: Vec<String>,
+    /// Earlier candidate id (`cand-M`) in this batch describing the exact same underlying defect,
+    /// when both are `CONFIRMED`; null otherwise.
+    /// Strict structured outputs need it listed as required; serde still reads a missing one.
+    #[schemars(required, extend("type" = ["string", "null"]))]
+    pub same_defect_as: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -176,6 +182,7 @@ pub fn validate(
     scope: &str,
 ) -> Verified {
     let mut findings: Vec<Finding> = Vec::new();
+    let mut confirmed_index: BTreeMap<String, usize> = BTreeMap::new();
     for (i, candidate) in candidates.iter_mut().enumerate() {
         let id = format!("cand-{}", i + 1);
         let mut found = output.verdicts.iter().filter(|v| v.candidate_id == id);
@@ -255,12 +262,57 @@ pub fn validate(
             scope,
         );
         finding.suggested_change = change(verdict, context, reader, &mut finding.limitations);
+        let duplicate_target = verdict
+            .same_defect_as
+            .as_deref()
+            .map(str::trim)
+            .filter(|target| !target.is_empty() && *target != id)
+            .and_then(|target| confirmed_index.get(target).copied());
+        if let Some(target_idx) = duplicate_target {
+            absorb_duplicate(&mut findings[target_idx], finding);
+            confirmed_index.insert(id, target_idx);
+            continue;
+        }
+
         // Same-location findings are resolved once, most severe first, by `merge_overlapping`.
+        confirmed_index.insert(id, findings.len());
         findings.push(finding);
     }
     Verified {
         candidates,
         findings,
+    }
+}
+
+/// Merges a confirmed duplicate candidate's provenance, rules, and evidence into `primary`
+/// without repeating identical prose inside `Finding.also`.
+fn absorb_duplicate(primary: &mut Finding, duplicate: Finding) {
+    merge_provenance(&mut primary.proposed_by, &duplicate.proposed_by);
+    let correctness = |c| matches!(c, FindingCategory::Defect | FindingCategory::RuleViolation);
+    if primary.rule_id.is_none()
+        && (correctness(duplicate.category) || !correctness(primary.category))
+    {
+        primary.rule_id = duplicate.rule_id;
+    }
+
+    for oid in duplicate.obligation_ids {
+        if !primary.obligation_ids.contains(&oid) {
+            primary.obligation_ids.push(oid);
+        }
+    }
+
+    for eid in duplicate.evidence_ids {
+        if !primary.evidence_ids.contains(&eid) {
+            primary.evidence_ids.push(eid);
+        }
+    }
+
+    if duplicate.severity > primary.severity {
+        primary.severity = duplicate.severity;
+    }
+
+    if primary.suggested_change.is_none() {
+        primary.suggested_change = duplicate.suggested_change;
     }
 }
 
@@ -405,5 +457,6 @@ fn finding(
         },
         suggested_change: None,
         also: Vec::new(),
+        proposed_by: candidate.provenance.clone().into_iter().collect(),
     }
 }

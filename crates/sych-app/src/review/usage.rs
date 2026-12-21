@@ -202,6 +202,7 @@ mod tests {
             schema_version: SchemaVersion,
             plan: RoutePlan {
                 chains: BTreeMap::new(),
+                reviewer_panel: Vec::new(),
                 revision: "test".into(),
             },
             routes: vec![

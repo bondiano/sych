@@ -50,6 +50,7 @@ fn hop<'a>(provider: &'a Scripted, profile: &str) -> Result<Hop<'a, Scripted>, S
 fn chain(names: &[&str]) -> RoutePlan {
     RoutePlan {
         chains: BTreeMap::from([(Role::Reviewer, names.iter().map(|&n| n.into()).collect())]),
+        reviewer_panel: Vec::new(),
         revision: "test".into(),
     }
 }

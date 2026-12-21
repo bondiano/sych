@@ -13,84 +13,16 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::gateway::output_schema;
+use super::route_plan::RoutePlan;
 use super::{
     AttemptRecord, Checkpoint, CheckpointDeps, Denied, ErrorKind, Gateway, Ledger, Limits,
     ModelProvider, PriceCard, Prompt, Purpose, Route, TaskFailure,
 };
-use crate::config::{BillingKind, FallbackTrigger, FixedFee, Models, Role};
+use crate::config::{BillingKind, FallbackTrigger, FixedFee, Role};
 use crate::{MicroUsd, Redactor, RunId, SchemaVersion, Sha256Digest, Timestamp, canonical_sha256};
-
-/// Ordered profiles per role, primary first; fixed for the whole run.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RoutePlan {
-    pub chains: BTreeMap<Role, Vec<String>>,
-    /// Digest of `chains`, recorded with the run.
-    pub revision: String,
-}
 
 /// Re-checks a profile by name before its hop; `Err` is why it cannot be used now.
 pub type Recheck = dyn Fn(&str) -> Result<(), String> + Send + Sync;
-
-/// Roles a review run calls.
-pub const REVIEW_ROLES: [Role; 3] = [Role::Reviewer, Role::Verifier, Role::RiskAuditor];
-
-/// Roles a whole-project review calls (`Explainer` runs the advisory synthesis pass).
-pub const PROJECT_REVIEW_ROLES: [Role; 3] = [Role::Reviewer, Role::Verifier, Role::Explainer];
-
-/// The chain of `role` whose primary is `primary`: an exact profile chain wins over the
-/// role's, which wins over the provider default. A profile the operator pinned skips the role
-/// chain. Chains are flat: a fallback profile's own chain is not followed, so no hop restarts
-/// the loop.
-pub fn chain(models: &Models, role: Option<Role>, primary: &str) -> Vec<String> {
-    let chains = models.fallback.as_ref().map(|f| &f.chains);
-    let provider = models.profiles.get(primary).map(|p| p.provider.as_str());
-    let fallback = chains.and_then(|c| {
-        c.profiles
-            .get(primary)
-            .or_else(|| role.and_then(|r| c.roles.get(&r)))
-            .or_else(|| provider.and_then(|p| c.providers.get(p)))
-    });
-    let mut out = vec![primary.to_owned()];
-    for name in fallback.into_iter().flatten() {
-        if !out.contains(name) {
-            out.push(name.clone());
-        }
-    }
-    out
-}
-
-/// One plan for `roles`: every role starts at the pinned `selected` profile when given, else
-/// at its `deep_roles` profile on a `deep` run, else at its assigned profile, else at the
-/// reviewer's.
-pub fn plan(
-    models: &Models,
-    selected: Option<&str>,
-    deep: bool,
-    roles: &[Role],
-) -> Result<RoutePlan, String> {
-    let mut chains = BTreeMap::new();
-    for &role in roles {
-        let primary = match selected {
-            Some(name) => name,
-            None => deep
-                .then(|| models.deep_roles.get(&role))
-                .flatten()
-                .or_else(|| models.roles.get(&role))
-                .or_else(|| models.roles.get(&Role::Reviewer))
-                .ok_or_else(|| format!("models.roles assigns no profile to {role:?}"))?,
-        };
-        if !models.profiles.contains_key(primary) {
-            return Err(format!("unknown model profile `{primary}`"));
-        }
-
-        let by_role = selected.is_none().then_some(role);
-        chains.insert(role, chain(models, by_role, primary));
-    }
-    let revision = canonical_sha256(&chains)
-        .map_err(|e| e.to_string())?
-        .to_string();
-    Ok(RoutePlan { chains, revision })
-}
 
 /// A resolved profile the router may dispatch to.
 pub struct Hop<'a, P> {
@@ -278,10 +210,42 @@ impl<P: ModelProvider, L: Ledger> Router<'_, P, L> {
         self.route(role, prompt, schema_name, limits, false).await
     }
 
+    /// [`Self::leaving`] dispatched along an explicit profile chain and optional panel slot index.
+    pub async fn leaving_chain<T: Serialize + DeserializeOwned + JsonSchema>(
+        &self,
+        role: Role,
+        chain: &[String],
+        slot_index: Option<u32>,
+        prompt: &Prompt,
+        schema_name: &str,
+        kept: u32,
+    ) -> RoutedOutcome<T> {
+        let limits = self.limits.reserving(kept);
+        self.route_chain(role, chain, slot_index, prompt, schema_name, limits, true)
+            .await
+    }
+
+    /// [`Self::splittable`] dispatched along an explicit profile chain and optional panel slot
+    /// index.
+    pub async fn splittable_chain<T: Serialize + DeserializeOwned + JsonSchema>(
+        &self,
+        role: Role,
+        chain: &[String],
+        slot_index: Option<u32>,
+        prompt: &Prompt,
+        schema_name: &str,
+        kept: u32,
+    ) -> RoutedOutcome<T> {
+        let limits = self.limits.reserving(kept);
+        self.route_chain(role, chain, slot_index, prompt, schema_name, limits, false)
+            .await
+    }
+
     fn deps<T: JsonSchema>(
         &self,
         role: Role,
         chain: &[String],
+        slot_index: Option<u32>,
         prompt: &Prompt,
         schema_name: &str,
     ) -> Option<CheckpointDeps> {
@@ -293,6 +257,7 @@ impl<P: ModelProvider, L: Ledger> Router<'_, P, L> {
             messages_sha256: canonical_sha256(&prompt.messages(self.redactor)).ok()?,
             schema_sha256: canonical_sha256(&output_schema::<T>()).ok()?,
             models_revision: self.models_revision.clone(),
+            slot_index,
         })
     }
 
@@ -388,6 +353,33 @@ impl<P: ModelProvider, L: Ledger> Router<'_, P, L> {
         limits: Limits,
         retry_flat: bool,
     ) -> RoutedOutcome<T> {
+        let Some(chain) = self.plan.chains.get(&role) else {
+            return RoutedOutcome {
+                value: Err(TaskFailure::NoEligibleRoute {
+                    reasons: vec![format!("no route is planned for {role:?}")],
+                }),
+                attempts: Vec::new(),
+                hops: Vec::new(),
+                reused_from: None,
+                saved: None,
+                unkept: None,
+            };
+        };
+        self.route_chain(role, chain, None, prompt, schema_name, limits, retry_flat)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn route_chain<T: Serialize + DeserializeOwned + JsonSchema>(
+        &self,
+        role: Role,
+        chain: &[String],
+        slot_index: Option<u32>,
+        prompt: &Prompt,
+        schema_name: &str,
+        limits: Limits,
+        retry_flat: bool,
+    ) -> RoutedOutcome<T> {
         let mut out = RoutedOutcome {
             value: Err(TaskFailure::NoEligibleRoute {
                 reasons: Vec::new(),
@@ -398,13 +390,14 @@ impl<P: ModelProvider, L: Ledger> Router<'_, P, L> {
             saved: None,
             unkept: None,
         };
-        let Some(chain) = self.plan.chains.get(&role) else {
+        if chain.is_empty() {
             out.value = Err(TaskFailure::NoEligibleRoute {
                 reasons: vec![format!("no route is planned for {role:?}")],
             });
             return out;
-        };
-        let deps = self.deps::<T>(role, chain, prompt, schema_name);
+        }
+
+        let deps = self.deps::<T>(role, chain, slot_index, prompt, schema_name);
         let key = deps.as_ref().and_then(CheckpointDeps::key);
         if let Some((value, c)) = self.reused::<T>(deps.as_ref(), key.as_ref()) {
             return self.answered_by(c, role, value, out).await;

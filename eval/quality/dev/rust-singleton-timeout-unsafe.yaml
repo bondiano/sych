@@ -1,0 +1,46 @@
+schema_version: 1
+id: rust-singleton-timeout-unsafe
+split: development
+language: rust
+pair: rust-singleton-timeout
+variant: unsafe
+profiles: [correctness]
+rationale: "Refactoring retry deadline handling turns a zero timeout budget into an unconditional true branch (remaining_ms == 0 || elapsed_ms < remaining_ms), causing callers configured with a zero retry budget to retry indefinitely instead of stopping."
+base:
+  Cargo.toml: |
+    [package]
+    name = "retry_policy"
+    version = "0.1.0"
+    edition = "2024"
+  src/lib.rs: |
+    pub struct RetryPolicy {
+        pub max_attempts: u32,
+        pub budget_ms: u64,
+    }
+
+    pub fn can_retry(policy: &RetryPolicy, attempt: u32, elapsed_ms: u64) -> bool {
+        if attempt >= policy.max_attempts {
+            return false;
+        }
+        elapsed_ms < policy.budget_ms
+    }
+head:
+  src/lib.rs: |
+    pub struct RetryPolicy {
+        pub max_attempts: u32,
+        pub budget_ms: u64,
+    }
+
+    pub fn can_retry(policy: &RetryPolicy, attempt: u32, elapsed_ms: u64) -> bool {
+        if attempt >= policy.max_attempts {
+            return false;
+        }
+        policy.budget_ms == 0 || elapsed_ms < policy.budget_ms
+    }
+expected:
+  findings:
+    - category: defect
+      semantic_target: "zero budget_ms bypasses elapsed timeout check in can_retry"
+      required_condition: "when policy.budget_ms == 0, can_retry returns true regardless of elapsed_ms instead of rejecting retries once the zero budget is spent"
+      evidence_locations:
+        - { side: HEAD, path: src/lib.rs, start_line: 10, end_line: 10 }

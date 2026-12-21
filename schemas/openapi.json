@@ -514,6 +514,13 @@
           "claim": {
             "type": "string"
           },
+          "cluster_id": {
+            "description": "Deterministic cluster identifier assigned when a panel aggregates multiple slots.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "conditions": {
             "items": {
               "type": "string"
@@ -557,6 +564,17 @@
           "origin": {
             "$ref": "#/components/schemas/CandidateOrigin"
           },
+          "pre_filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreFilterDisposition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pre-filter disposition before verification, when panel filtering ran."
+          },
           "preference_ids": {
             "items": {
               "type": "string"
@@ -567,8 +585,26 @@
             "$ref": "#/components/schemas/Severity",
             "description": "The proposer's guess; the verifier sets the finding's severity."
           },
+          "provenance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateProvenance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pre-filter proposer provenance (reviewer slot, profile, resolved model, attempt)."
+          },
           "refutation": {
             "type": "string"
+          },
+          "supporters": {
+            "description": "Distinct reviewer slots whose candidates clustered with this one before filtering.",
+            "items": {
+              "$ref": "#/components/schemas/CandidateProvenance"
+            },
+            "type": "array"
           },
           "verdicts": {
             "description": "The verifier's answers about it, one per round, oldest first.",
@@ -602,6 +638,43 @@
           "STATIC"
         ],
         "type": "string"
+      },
+      "CandidateProvenance": {
+        "properties": {
+          "attempt_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttemptId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Accepted generation attempt id; none when a stored checkpoint answered."
+          },
+          "model": {
+            "description": "Resolved model identifier, when known.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "profile": {
+            "description": "Configured model profile that produced the candidate.",
+            "type": "string"
+          },
+          "slot": {
+            "description": "Zero-based reviewer slot index within the panel (`0` for a single reviewer).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slot",
+          "profile"
+        ],
+        "type": "object"
       },
       "CarriedFile": {
         "description": "An unchanged file already reviewed in an earlier run of a `--continue` chain.",
@@ -2757,6 +2830,13 @@
               "null"
             ]
           },
+          "proposed_by": {
+            "description": "Reviewer slots that proposed this confirmed finding (and any duplicates merged into it).",
+            "items": {
+              "$ref": "#/components/schemas/CandidateProvenance"
+            },
+            "type": "array"
+          },
           "rule_id": {
             "type": [
               "string",
@@ -4268,6 +4348,49 @@
               "kind",
               "ref_name",
               "commit"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PreFilterDisposition": {
+        "description": "Pre-filter outcome of a candidate before verification.",
+        "oneOf": [
+          {
+            "description": "Kept and forwarded to the verifier.",
+            "properties": {
+              "disposition": {
+                "const": "KEPT",
+                "type": "string"
+              }
+            },
+            "required": [
+              "disposition"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Filtered out before verification because its cluster fell short of `min_votes`.",
+            "properties": {
+              "disposition": {
+                "const": "BELOW_VOTE_THRESHOLD",
+                "type": "string"
+              },
+              "threshold": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "votes": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "disposition",
+              "votes",
+              "threshold"
             ],
             "type": "object"
           }

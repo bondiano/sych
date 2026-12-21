@@ -18,7 +18,7 @@ pub const DISCOVERY: &str = "discovery@13";
 pub const PROJECT_DISCOVERY: &str = "project_discovery@1";
 pub const RISK_AUDIT: &str = "risk_audit@11";
 pub const ASSESSMENT: &str = "assessment@6";
-pub const VERIFY: &str = "verify@10";
+pub const VERIFY: &str = "verify@11";
 pub const REVIEW: &str = "review@13";
 
 /// The fields of one assessment; `ob` names the obligation id the answer must carry.
@@ -382,13 +382,14 @@ pub fn verify(
             SEMANTIC_ARGUMENT, EXPLICIT_RULE, PREFERENCE), title, explanation, anchors, \
             evidence_ids, alternatives_checked, suggested_action, validation_expectation, \
             limitations, suggested_change (null, or {anchor, replacement}: the full new text of \
-            exactly the anchor's lines) and unverified_external_assumptions (array of external \
+            exactly the anchor's lines), unverified_external_assumptions (array of external \
             library, ORM, framework, dialect or protocol behaviours assumed from memory rather \
-            than shown in the spans; [] when none). Be brief: every text one sentence, \
-            alternatives_checked short phrases; the hypothesis already states conditions and \
-            consequence. context_requests ask for code a verdict needs and the spans do not show, \
-            in the discovery form; they are answered once and the UNRESOLVED hypotheses verified \
-            again."
+            than shown in the spans; [] when none) and same_defect_as (null, or an earlier \
+            cand-M in this batch that states the exact same underlying defect when both are \
+            CONFIRMED). Be brief: every text one sentence, alternatives_checked short phrases; \
+            the hypothesis already states conditions and consequence. context_requests ask for \
+            code a verdict needs and the spans do not show, in the discovery form; they are \
+            answered once and the UNRESOLVED hypotheses verified again."
             .into(),
         rules: {
             let mut rules = shared_rules(context);

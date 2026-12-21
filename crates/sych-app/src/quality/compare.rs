@@ -22,6 +22,12 @@ struct Input {
     runs_per_case: u32,
     /// Absent in reports written before it was recorded; then equal budgets are not proven.
     config_sha256: Option<String>,
+    /// Canonical hash of `budgets` alone: lets matched-budget reports with different model panels
+    /// compare side by side.
+    #[serde(default)]
+    budget_sha256: Option<String>,
+    #[serde(default)]
+    voting_thresholds: Vec<Value>,
     totals: Value,
     runs: Vec<InputRun>,
 }
@@ -48,13 +54,18 @@ struct Side {
     models: String,
     runs_per_case: u32,
     totals: Value,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    voting_thresholds: Vec<Value>,
 }
 
 #[derive(Serialize)]
 struct Comparison {
     suite: String,
-    /// The shared config hash; `null` when a report predates it.
+    /// The shared config hash; `null` when reports differ in models or predate it.
     config_sha256: Option<String>,
+    /// Shared canonical `budgets` hash across matched-budget reports, when present.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    budget_sha256: Option<String>,
     cases: usize,
     reports: Vec<Side>,
     /// Per case, per report (in `reports` order), the outcome of each run.
@@ -77,6 +88,8 @@ fn compare(inputs: Vec<(String, Input)>) -> Result<Comparison, Failure> {
     let ids = |i: &Input| i.runs.iter().map(|r| r.id.clone()).collect::<BTreeSet<_>>();
     let cases = ids(first);
     let mut hashes = BTreeSet::new();
+    let mut budget_hashes = BTreeSet::new();
+    let mut all_have_budget_hash = true;
     for (path, input) in &inputs {
         if input.suite != first.suite || ids(input) != cases {
             return Err(Failure::invalid(format!(
@@ -86,10 +99,23 @@ fn compare(inputs: Vec<(String, Input)>) -> Result<Comparison, Failure> {
         }
 
         hashes.insert(input.config_sha256.clone());
+        match &input.budget_sha256 {
+            Some(hash) => {
+                budget_hashes.insert(hash.clone());
+            }
+            None => all_have_budget_hash = false,
+        }
     }
-    if hashes.iter().flatten().count() > 1 {
+    let budgets_matched = all_have_budget_hash && budget_hashes.len() == 1;
+    if !budgets_matched && hashes.iter().flatten().count() > 1 {
         return Err(Failure::invalid(
             "the reports were measured under different configs, so different budgets",
+        ));
+    }
+
+    if all_have_budget_hash && budget_hashes.len() > 1 {
+        return Err(Failure::invalid(
+            "the reports were measured under different budgets",
         ));
     }
 
@@ -97,6 +123,9 @@ fn compare(inputs: Vec<(String, Input)>) -> Result<Comparison, Failure> {
         [Some(hash)] => Some(hash.clone()),
         _ => None,
     };
+    let budget_sha256 = budgets_matched
+        .then(|| budget_hashes.into_iter().next())
+        .flatten();
 
     let suite = first.suite.clone();
     let mut differing: BTreeMap<String, Vec<Vec<Option<Outcome>>>> = cases
@@ -114,6 +143,7 @@ fn compare(inputs: Vec<(String, Input)>) -> Result<Comparison, Failure> {
             models: input.models,
             runs_per_case: input.runs_per_case,
             totals: input.totals,
+            voting_thresholds: input.voting_thresholds,
         });
     }
     differing.retain(|_, sides| {
@@ -124,6 +154,7 @@ fn compare(inputs: Vec<(String, Input)>) -> Result<Comparison, Failure> {
     Ok(Comparison {
         suite,
         config_sha256,
+        budget_sha256,
         cases: cases.len(),
         reports,
         differing,
@@ -204,5 +235,22 @@ mod tests {
         ])
         .expect("comparable");
         assert_eq!(c.config_sha256, None);
+
+        // Matched budget_sha256 allows comparing different model-panel configs side by side,
+        // while differing budget_sha256 is refused.
+        let mut single = report("C", Some("cfg-single"), &[("x", 0)]);
+        single.1.budget_sha256 = Some("budget-shared".into());
+        let mut panel = report("C", Some("cfg-panel"), &[("x", 1)]);
+        panel.1.budget_sha256 = Some("budget-shared".into());
+        let matched = compare(vec![single, panel]).expect("matched budgets compare");
+        assert_eq!(matched.config_sha256, None);
+        assert_eq!(matched.budget_sha256.as_deref(), Some("budget-shared"));
+        assert!(matched.differing.contains_key("x"));
+
+        let mut other_budget = report("C", Some("cfg-other"), &[("x", 1)]);
+        other_budget.1.budget_sha256 = Some("budget-different".into());
+        let mut ref_budget = report("C", Some("cfg-single"), &[("x", 0)]);
+        ref_budget.1.budget_sha256 = Some("budget-shared".into());
+        assert!(compare(vec![ref_budget, other_budget]).is_err());
     }
 }
