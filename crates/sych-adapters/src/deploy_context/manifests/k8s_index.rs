@@ -505,13 +505,10 @@ fn label_map(v: &Value) -> BTreeMap<String, String> {
 }
 
 /// Strips `user[:pass]@` credentials from both scheme-prefixed and scheme-less image references
-/// (including passwords containing `/`) while preserving trailing OCI digests (`@sha256:...`),
-/// including on path-less references such as `nginx@sha256:...`.
+/// (including passwords containing `/` or `://`) while preserving trailing OCI digest suffixes
+/// (`@sha256:...`), including on path-less references such as `nginx@sha256:...`.
 pub(super) fn sanitize_image_ref(image: &str) -> String {
-    let (prefix, rest) = match image.split_once("://") {
-        Some((scheme, after)) => (Some(scheme), after),
-        None => (None, image),
-    };
+    let (prefix, rest) = strip_valid_scheme(image);
     let (without_digest, digest) = split_oci_digest(rest);
     let stripped = match without_digest.rsplit_once('@') {
         Some((_, host_and_path)) => host_and_path,
@@ -524,20 +521,41 @@ pub(super) fn sanitize_image_ref(image: &str) -> String {
     }
 }
 
+/// Splits an RFC 3986 URI scheme (`[A-Za-z][A-Za-z0-9+.-]*://`) so credentials like
+/// `user:pa://ss@host/img` are never mistaken for a scheme.
+fn strip_valid_scheme(image: &str) -> (Option<&str>, &str) {
+    let Some((scheme, after)) = image.split_once("://") else {
+        return (None, image);
+    };
+    let mut bytes = scheme.bytes();
+    let valid = bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
+        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'));
+    if valid {
+        (Some(scheme), after)
+    } else {
+        (None, image)
+    }
+}
+
 fn split_oci_digest(reference: &str) -> (&str, &str) {
+    const DIGEST_ALGOS: &[&str] = &["sha256", "sha384", "sha512", "blake3", "sha1", "md5"];
     let Some(at) = reference.rfind('@') else {
         return (reference, "");
     };
     let tail = &reference[at + 1..];
-    let Some((algo, hex)) = tail.split_once(':') else {
+    if tail.contains('/') {
         return (reference, "");
+    }
+
+    let is_digest = match tail.split_once(':') {
+        Some((algo, hex)) => {
+            DIGEST_ALGOS.contains(&algo)
+                && !hex.is_empty()
+                && hex.bytes().all(|b| b.is_ascii_hexdigit())
+        }
+        None => DIGEST_ALGOS.contains(&tail),
     };
-    let valid_algo = !algo.is_empty()
-        && algo.bytes().all(|b| {
-            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.')
-        });
-    let valid_hex = hex.len() >= 6 && hex.bytes().all(|b| b.is_ascii_hexdigit());
-    if valid_algo && valid_hex {
+    if is_digest {
         (&reference[..at], &reference[at..])
     } else {
         (reference, "")

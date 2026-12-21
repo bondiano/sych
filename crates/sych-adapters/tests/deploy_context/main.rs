@@ -9,7 +9,8 @@ use std::os::unix::fs::PermissionsExt;
 
 use fixtures::{
     CONFIGMAP_CANARY, ENV_CUSTOM_CANARY, ENV_NAMED_SECRET_CANARY, SECRET_DOC_CANARY,
-    SECRET_FILE_CANARY, TFVARS_CANARY, install_stand_in_analyzers, make_repo, monorepo_base,
+    SECRET_FILE_CANARY, SHARED_NETPOL_YAML, TFVARS_CANARY, TOKEN_NETPOL_AND_ROLE_YAML,
+    install_stand_in_analyzers, make_repo, monorepo_base,
 };
 use sych_adapters::deploy_context;
 use sych_adapters::lint;
@@ -17,7 +18,8 @@ use sych_adapters::semantic::Options;
 use sych_adapters::tools::{PinnedTool, ToolError};
 use sych_core::config::Tooling;
 use sych_core::deploy_context::{DeployContextSettings, MappingSource, ServiceMapping};
-use sych_core::{BackendStatus, SnapshotReader, Timestamp};
+use sych_core::kubernetes::{EvidenceStage, RenderedManifests};
+use sych_core::{BackendStatus, CiFacts, CiFormat, SnapshotReader, Timestamp};
 
 #[test]
 fn renamed_metric_surfaces_unchanged_alert_and_isolates_unrelated_services_and_secrets() {
@@ -373,36 +375,6 @@ spec:
           image: user:secretpass@registry.internal/acme/orders:1.0
 "
     );
-    let netpol_yaml = "\
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: foreign-staging-netpol
-  namespace: staging
-spec:
-  podSelector:
-    matchLabels:
-      app: orders
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: prod-orders-netpol
-  namespace: prod
-spec:
-  podSelector:
-    matchLabels:
-      app: orders
-";
-    let token_netpol_yaml = "\
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: orders-egress-netpol
-  namespace: prod
-spec:
-  podSelector: {}
-";
     let base = [
         (
             "services/orders/Cargo.toml",
@@ -410,8 +382,8 @@ spec:
         ),
         ("services/orders/src/lib.rs", "pub fn run() -> u32 { 1 }\n"),
         ("deploy/orders/deployment.yaml", deploy_yaml.as_str()),
-        ("deploy/orders/netpol.yaml", token_netpol_yaml),
-        ("deploy/shared/netpol.yaml", netpol_yaml),
+        ("deploy/orders/netpol.yaml", TOKEN_NETPOL_AND_ROLE_YAML),
+        ("deploy/shared/netpol.yaml", SHARED_NETPOL_YAML),
     ];
     let head = [("services/orders/src/lib.rs", "pub fn run() -> u32 { 2 }\n")];
     let (_dir, snap) = make_repo(&base, &head);
@@ -434,6 +406,13 @@ spec:
         .collect();
     netpol_names.sort_unstable();
     assert_eq!(netpol_names, ["orders-egress-netpol", "prod-orders-netpol"]);
+    assert!(
+        svc.permission_summaries
+            .iter()
+            .all(|p| p.name != "orders-staging-role"),
+        "foreign-namespace Role must not attach: {:?}",
+        svc.permission_summaries
+    );
     assert_eq!(
         svc.deployment_summaries[0].images,
         ["registry.internal/acme/orders:1.0"]
@@ -517,4 +496,37 @@ fn attached_analyzers_preserve_error_contract_on_unsupported_tool_and_unparsable
         "{:?}",
         sc.limitations
     );
+}
+
+#[test]
+fn imported_ci_infra_is_retained_when_no_service_maps() {
+    let base = [("README.md", "docs\n")];
+    let head = [("README.md", "updated docs\n")];
+    let (_dir, snap) = make_repo(&base, &head);
+    let mut report = CiFacts::new(
+        snap.snapshot.id.clone(),
+        CiFormat::KubernetesRendered,
+        "k8s-render".into(),
+    );
+    report.kubernetes = Some(RenderedManifests {
+        stage: EvidenceStage::Rendered,
+        objects: Vec::new(),
+        unsupported_kinds: (1..=12).map(|i| format!("CustomKind{i}")).collect(),
+    });
+    let facts = deploy_context::collect(
+        &snap,
+        &DeployContextSettings::default(),
+        &[],
+        &[],
+        &[report],
+        &[],
+        None,
+    )
+    .expect("imported CI infra kept even when no service maps");
+    assert_eq!(facts.imported_infra.len(), 1);
+    let summary = &facts.imported_infra[0];
+    assert!(summary.contains("k8s-render"), "{summary}");
+    assert!(summary.contains("0 object(s)"), "{summary}");
+    assert!(summary.contains("(+2 more)"), "{summary}");
+    assert!(!summary.contains("CustomKind11"), "{summary}");
 }

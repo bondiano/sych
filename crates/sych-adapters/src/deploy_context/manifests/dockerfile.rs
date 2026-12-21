@@ -7,9 +7,7 @@ use sych_core::deploy_context::{
 use sych_core::{RepoPath, SourceSide};
 
 use super::{ServiceInfraCollector, is_denied_secret_infra_path};
-use crate::deploy_context::mapping::{
-    ResolvedService, path_matches_tokens, token_matches_identifier,
-};
+use crate::deploy_context::mapping::{ResolvedService, path_matches_tokens};
 use crate::lint;
 
 impl ServiceInfraCollector<'_> {
@@ -116,7 +114,7 @@ fn dockerfile_references_service(text: &str, svc: &ResolvedService) -> bool {
                 .tokens
                 .iter()
                 .filter(|tok| !tok.is_empty())
-                .any(|tok| token_matches_identifier(&lower, tok))
+                .any(|tok| line_contains_path_dir(&lower, tok))
     })
 }
 
@@ -162,9 +160,16 @@ fn parse_dockerfile_summary(text: &str) -> (Vec<u16>, Vec<String>) {
         } else if keyword.eq_ignore_ascii_case("ENV")
             && let Some(first_arg) = words.next()
         {
-            let name = first_arg.split('=').next().unwrap_or_default();
-            if !name.is_empty() && !env_names.iter().any(|x| x == name) {
-                env_names.push(name.to_owned());
+            let mut push_name = |name: &str| {
+                if !name.is_empty() && !env_names.iter().any(|x| x == name) {
+                    env_names.push(name.to_owned());
+                }
+            };
+            push_name(first_arg.split('=').next().unwrap_or_default());
+            for arg in words {
+                if let Some((name, _)) = arg.split_once('=') {
+                    push_name(name);
+                }
             }
         }
     }
@@ -205,6 +210,9 @@ COPY services/billing /app/billing
 ";
         assert!(!dockerfile_references_service(comment_only, &svc));
 
+        let sibling = "FROM rust:1.94-slim\nCOPY services/orders-extra /app\n";
+        assert!(!dockerfile_references_service(sibling, &svc));
+
         let real_ref = "\
 FROM rust:1.94-slim
 COPY services/orders /app/orders
@@ -213,10 +221,10 @@ COPY services/orders /app/orders
     }
 
     #[test]
-    fn parse_dockerfile_summary_handles_tabs_and_commas() {
-        let df = "FROM alpine\nEXPOSE\t8080,8443/tcp 9090\nENV\tLOG_LEVEL=info\n";
+    fn parse_dockerfile_summary_handles_tabs_commas_and_multi_env() {
+        let df = "FROM alpine\nEXPOSE\t8080,8443/tcp 9090\nENV\tLOG_LEVEL=info RUST_LOG=debug\n";
         let (ports, envs) = parse_dockerfile_summary(df);
         assert_eq!(ports, [8080, 8443, 9090]);
-        assert_eq!(envs, ["LOG_LEVEL"]);
+        assert_eq!(envs, ["LOG_LEVEL", "RUST_LOG"]);
     }
 }

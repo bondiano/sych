@@ -2,6 +2,7 @@
 //! sanitization, and Terraform block comment handling.
 
 use super::k8s_index::{safe_workload_span, sanitize_image_ref};
+use super::terraform::extract_tf_quoted_list;
 use super::{YamlDoc, parse_tf_blocks, split_yaml_docs};
 
 #[test]
@@ -126,7 +127,7 @@ spec:
 }
 
 #[test]
-fn sanitize_image_ref_strips_credentials_including_slashes_and_keeps_digests() {
+fn sanitize_image_ref_strips_credentials_including_slashes_schemes_and_keeps_digests() {
     assert_eq!(
         sanitize_image_ref("user:pass@registry.internal/team/app:1.2"),
         "registry.internal/team/app:1.2"
@@ -134,6 +135,16 @@ fn sanitize_image_ref_strips_credentials_including_slashes_and_keeps_digests() {
     assert_eq!(
         sanitize_image_ref("user:p/ss@registry.internal/team/app:1.2"),
         "registry.internal/team/app:1.2"
+    );
+    assert_eq!(sanitize_image_ref("user:pa://ss@host/img"), "host/img");
+    assert_eq!(sanitize_image_ref("user:pa://ss@host"), "host");
+    assert_eq!(
+        sanitize_image_ref("user:pass@localhost:5000"),
+        "localhost:5000"
+    );
+    assert_eq!(
+        sanitize_image_ref("user:pass@registry/img@sha256:dead"),
+        "registry/img@sha256:dead"
     );
     assert_eq!(
         sanitize_image_ref("https://user:p/ss@registry.internal/team/app:1.2@sha256:deadbeef"),
@@ -147,25 +158,44 @@ fn sanitize_image_ref_strips_credentials_including_slashes_and_keeps_digests() {
         sanitize_image_ref("nginx@sha256:deadbeef"),
         "nginx@sha256:deadbeef"
     );
+    assert_eq!(sanitize_image_ref("nginx@sha256"), "nginx@sha256");
+    assert_eq!(
+        sanitize_image_ref("registry/ns/img@sha256:dead"),
+        "registry/ns/img@sha256:dead"
+    );
 }
 
 #[test]
-fn parse_tf_blocks_tracks_multiline_block_comments() {
+fn parse_tf_blocks_tracks_multiline_block_comments_and_lists() {
     let tf = "\
 resource \"aws_iam_policy\" \"orders\" {
   /*
     closing brace inside comment: }
     opening brace inside comment: {
   */
+  actions_extra = [\"ignored\"]
+  actions = [
+    \"s3:GetObject\",
+    \"s3:ListBucket\",
+  ]
+  resources = [\"arn:aws:s3:::orders/*\"]
   name = \"orders-policy\"
 }
 ";
     let blocks = parse_tf_blocks(tf);
     assert_eq!(blocks.len(), 1);
-    assert_eq!((blocks[0].start_line, blocks[0].end_line), (1, 7));
+    assert_eq!((blocks[0].start_line, blocks[0].end_line), (1, 13));
     assert!(
         blocks[0].body.contains("orders-policy"),
         "{}",
         blocks[0].body
+    );
+    assert_eq!(
+        extract_tf_quoted_list(&blocks[0].body, "actions"),
+        ["s3:GetObject", "s3:ListBucket"]
+    );
+    assert_eq!(
+        extract_tf_quoted_list(&blocks[0].body, "resources"),
+        ["arn:aws:s3:::orders/*"]
     );
 }

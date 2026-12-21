@@ -49,7 +49,11 @@ pub fn add_deploy_context(
         })
         .collect();
 
-    if services.is_empty() && alerts.is_empty() && metric_changes.is_empty() && unmapped.is_empty()
+    if services.is_empty()
+        && alerts.is_empty()
+        && metric_changes.is_empty()
+        && unmapped.is_empty()
+        && facts.imported_infra.is_empty()
     {
         return;
     }

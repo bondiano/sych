@@ -20,6 +20,7 @@ impl ServiceInfraCollector<'_> {
                 name == &sa.name && ns_compatible(ns.as_deref(), sa.namespace.as_deref())
             }) || (has_explicit_perms && self.explicit_perm(&sa.path))
                 || (!has_explicit_perms
+                    && self.ns_ok(sa.namespace.as_deref())
                     && (self.colocated(&sa.path)
                         || path_matches_tokens(sa.path.as_str(), &self.svc.tokens)
                         || self
@@ -31,12 +32,13 @@ impl ServiceInfraCollector<'_> {
                 self.matched_sa
                     .insert((sa.name.clone(), sa.namespace.clone()));
                 if self.track_file(&sa.path) && self.permissions.len() < self.bounds.spans {
+                    let end = self.bounded_end(sa.start_line, sa.end_line);
                     push_rbac_artifact(
                         self.snapshot,
                         &self.head_oid,
                         sa,
                         None,
-                        self.bounds.span_lines,
+                        end,
                         &mut self.permissions,
                         &mut self.permission_summaries,
                     );
@@ -131,9 +133,11 @@ impl ServiceInfraCollector<'_> {
                     && (kind == "ClusterRole"
                         || ns_compatible(ns.as_deref(), role.namespace.as_deref()))
             });
+            let role_ns_ok = role.kind == "ClusterRole" || self.ns_ok(role.namespace.as_deref());
             let belongs = bound
                 || (has_explicit_perms && self.explicit_perm(&role.path))
                 || (!has_explicit_perms
+                    && role_ns_ok
                     && (self.colocated(&role.path)
                         || path_matches_tokens(role.path.as_str(), &self.svc.tokens)
                         || self
@@ -143,12 +147,13 @@ impl ServiceInfraCollector<'_> {
                             .any(|tok| token_matches_identifier(&role.name, tok))));
             if belongs && self.track_file(&role.path) && self.permissions.len() < self.bounds.spans
             {
+                let end = self.bounded_end(role.start_line, role.end_line);
                 push_rbac_artifact(
                     self.snapshot,
                     &self.head_oid,
                     role,
                     None,
-                    self.bounds.span_lines,
+                    end,
                     &mut self.permissions,
                     &mut self.permission_summaries,
                 );
@@ -159,9 +164,7 @@ impl ServiceInfraCollector<'_> {
     pub(super) fn collect_network_policies(&mut self) {
         let has_explicit_perms = self.has_explicit_perms();
         for np in &self.k8s.network_policies {
-            let ns_ok = np.namespace.as_deref().is_none_or(|ns| {
-                self.matched_namespaces.is_empty() || self.matched_namespaces.contains(ns)
-            });
+            let ns_ok = self.ns_ok(np.namespace.as_deref());
             let label_match = ns_ok
                 && !np.pod_selector.is_empty()
                 && np
@@ -222,16 +225,12 @@ fn push_rbac_artifact(
     head_oid: &GitObjectId,
     rbac: &ParsedRbac,
     subject: Option<String>,
-    max_span_lines: u32,
+    end_line: u32,
     permissions: &mut Vec<AttachedArtifact>,
     summaries: &mut Vec<PermissionSummary>,
 ) {
-    let end = rbac.end_line.min(
-        rbac.start_line
-            .saturating_add(max_span_lines.saturating_sub(1)),
-    );
     let code_ref = snapshot
-        .code_ref(SourceSide::Head, &rbac.path, rbac.start_line, end)
+        .code_ref(SourceSide::Head, &rbac.path, rbac.start_line, end_line)
         .ok();
     let rev = ArtifactRevision {
         side: SourceSide::Head,

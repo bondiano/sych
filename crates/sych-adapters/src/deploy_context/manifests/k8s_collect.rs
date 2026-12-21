@@ -211,9 +211,7 @@ impl ServiceInfraCollector<'_> {
 
     pub(super) fn collect_monitors(&mut self) {
         for mon in &self.k8s.monitors {
-            let ns_ok = mon.namespace.as_deref().is_none_or(|ns| {
-                self.matched_namespaces.is_empty() || self.matched_namespaces.contains(ns)
-            });
+            let ns_ok = self.ns_ok(mon.namespace.as_deref());
             let label_match = ns_ok
                 && !mon.selector.is_empty()
                 && mon

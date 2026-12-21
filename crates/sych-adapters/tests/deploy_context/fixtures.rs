@@ -274,6 +274,48 @@ spec:
     ]
 }
 
+pub(super) const SHARED_NETPOL_YAML: &str = "\
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: foreign-staging-netpol
+  namespace: staging
+spec:
+  podSelector:
+    matchLabels:
+      app: orders
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prod-orders-netpol
+  namespace: prod
+spec:
+  podSelector:
+    matchLabels:
+      app: orders
+";
+
+pub(super) const TOKEN_NETPOL_AND_ROLE_YAML: &str = "\
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: orders-egress-netpol
+  namespace: prod
+spec:
+  podSelector: {}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: orders-staging-role
+  namespace: staging
+rules:
+  - apiGroups: [\"\"]
+    resources: [\"secrets\"]
+    verbs: [\"get\"]
+";
+
 pub(super) fn install_stand_in_analyzers() -> (TempDir, PathBuf, PathBuf) {
     let tools_dir = tempfile::tempdir().expect("tools");
     let schemas_dir = tools_dir.path().join("schemas");

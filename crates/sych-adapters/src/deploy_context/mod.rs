@@ -66,11 +66,14 @@ pub fn collect(
         max_metric_queries,
         settings.max_span_lines,
     );
-    if !has_repo_infra_or_obs && metric_outcome.metric_changes.is_empty() {
+    let (imported_infra, has_head_rendered_k8s) = analyzers::summarize_imported_infra(ci);
+    if !has_repo_infra_or_obs
+        && metric_outcome.metric_changes.is_empty()
+        && imported_infra.is_empty()
+    {
         return None;
     }
 
-    let (imported_infra, has_head_rendered_k8s) = analyzers::summarize_imported_infra(ci);
     let mapped = mapping::resolve_services(
         snapshot,
         settings,
@@ -99,6 +102,7 @@ pub fn collect(
         && metric_outcome.metric_changes.is_empty()
         && metric_outcome.alert_references.is_empty()
         && mapped.unmapped_packages.is_empty()
+        && imported_infra.is_empty()
     {
         return None;
     }

@@ -54,10 +54,22 @@ pub(crate) fn summarize_imported_infra(ci: &[CiFacts]) -> (Vec<String>, bool) {
             let kinds = if k8s.unsupported_kinds.is_empty() {
                 String::new()
             } else {
-                format!("; unchecked CRDs: {}", k8s.unsupported_kinds.join(", "))
+                const MAX_SHOWN: usize = 10;
+                let shown: Vec<&str> = k8s
+                    .unsupported_kinds
+                    .iter()
+                    .take(MAX_SHOWN)
+                    .map(String::as_str)
+                    .collect();
+                let extra = k8s.unsupported_kinds.len().saturating_sub(MAX_SHOWN);
+                if extra > 0 {
+                    format!("; unchecked CRDs: {} (+{extra} more)", shown.join(", "))
+                } else {
+                    format!("; unchecked CRDs: {}", shown.join(", "))
+                }
             };
             lines.push(format!(
-                "kubernetes_rendered `{}` ({bound}, tested_oid {rev}, stage={stage}): {} workload \
+                "kubernetes_rendered `{}` ({bound}, tested_oid {rev}, stage={stage}): {} \
                  object(s){kinds}",
                 report.report,
                 k8s.objects.len()

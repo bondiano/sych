@@ -358,24 +358,45 @@ fn brace_delta(line: &str, in_block_comment: &mut bool) -> i32 {
     delta
 }
 
-fn extract_tf_quoted_list(body: &str, key: &str) -> Vec<String> {
+/// Extracts quoted string items from single-line or multi-line HCL list attributes matching
+/// exact attribute name `key` (`key = [...]`).
+pub(super) fn extract_tf_quoted_list(body: &str, key: &str) -> Vec<String> {
     let mut out = Vec::new();
+    let mut in_list = false;
     for line in body.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with(key)
-            && let Some((_, rhs)) = trimmed.split_once('=')
+        let scan = if in_list {
+            Some(trimmed)
+        } else if let Some((lhs, rhs)) = trimmed.split_once('=')
+            && lhs.trim() == key
         {
-            let mut rest = rhs;
-            while let Some(start) = rest.find('"') {
-                let after = &rest[start + 1..];
-                let Some(end) = after.find('"') else { break };
-                let item = after[..end].trim();
-                if !item.is_empty() && !out.iter().any(|x| x == item) {
-                    out.push(item.to_owned());
-                }
+            Some(rhs)
+        } else {
+            None
+        };
 
-                rest = &after[end + 1..];
+        let Some(slice) = scan else {
+            continue;
+        };
+
+        let mut rest = slice;
+        while let Some(start) = rest.find('"') {
+            let after = &rest[start + 1..];
+            let Some(end) = after.find('"') else { break };
+            let item = after[..end].trim();
+            if !item.is_empty() && !out.iter().any(|x| x == item) {
+                out.push(item.to_owned());
             }
+
+            rest = &after[end + 1..];
+        }
+
+        if in_list {
+            if slice.contains(']') {
+                in_list = false;
+            }
+        } else if slice.contains('[') && !slice.contains(']') {
+            in_list = true;
         }
     }
     out

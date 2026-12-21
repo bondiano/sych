@@ -365,6 +365,12 @@ impl<'a> ServiceInfraCollector<'a> {
         end_line.min(start_line.saturating_add(self.bounds.span_lines.saturating_sub(1)))
     }
 
+    pub(super) fn ns_ok(&self, namespace: Option<&str>) -> bool {
+        namespace.is_none_or(|ns| {
+            self.matched_namespaces.is_empty() || self.matched_namespaces.contains(ns)
+        })
+    }
+
     pub(super) fn track_file(&mut self, p: &RepoPath) -> bool {
         if self.attached_files.contains(p) {
             return true;
