@@ -71,6 +71,7 @@ fn reasons(architecture: &[ArchitectureFacts]) -> Vec<(String, Priority)> {
         architecture,
         db_schema: &[],
         error_contracts: None,
+        deploy_context: None,
         limits: limits(),
         seed_mode: SeedMode::DiffHunks,
     };

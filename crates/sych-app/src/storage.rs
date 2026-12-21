@@ -249,6 +249,7 @@ pub async fn report_of(
         architecture_facts: facts.architecture,
         db_schema_facts: facts.db_schema,
         error_contract_facts: facts.error_contracts,
+        deploy_context_facts: facts.deploy_context,
         context_packets: packets.packets,
         review_result,
     })

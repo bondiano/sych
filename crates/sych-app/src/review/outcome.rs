@@ -101,6 +101,7 @@ impl Session<'_> {
                     architecture: &self.facts.architecture,
                     db_schema: &self.facts.db_schema,
                     error_contracts: self.facts.error_contracts.as_ref(),
+                    deploy_context: self.facts.deploy_context.as_ref(),
                     limits,
                     seed_mode,
                 },

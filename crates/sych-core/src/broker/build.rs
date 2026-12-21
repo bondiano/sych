@@ -12,6 +12,7 @@ use super::{ContextRequest, EvidencePacket, Priority, Purpose, Relation};
 use crate::architecture::ArchitectureFacts;
 use crate::config::ContextSettings;
 use crate::db_schema::DbSchemaFacts;
+use crate::deploy_context::DeployContextFacts;
 use crate::effects::EffectLedger;
 use crate::error_contract::ErrorContractFacts;
 use crate::{
@@ -111,6 +112,8 @@ pub struct BrokerInput<'a> {
     pub db_schema: &'a [DbSchemaFacts],
     /// Bounded error-handling contract facts (enclosing functions, base/head docs, callers).
     pub error_contracts: Option<&'a ErrorContractFacts>,
+    /// Bounded deployment manifests, permission declarations and observability contracts.
+    pub deploy_context: Option<&'a DeployContextFacts>,
     pub limits: Limits,
     /// Diff hunks for change review, or whole `HEAD` files for project review.
     pub seed_mode: SeedMode,
@@ -293,6 +296,12 @@ fn observe(
                 candidates,
                 gaps,
             );
+        }
+
+        if input.seed_mode == SeedMode::DiffHunks
+            && let Some(dc) = input.deploy_context
+        {
+            super::deploy_context::deploy_context(dc, unit_path, input.manifest, candidates, gaps);
         }
     }
 }

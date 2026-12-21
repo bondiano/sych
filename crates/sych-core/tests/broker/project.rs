@@ -35,6 +35,7 @@ fn whole_file_seeding_includes_full_head_without_diff_hunks() {
         architecture: &[],
         db_schema: &[],
         error_contracts: None,
+        deploy_context: None,
         limits: limits(),
         seed_mode: SeedMode::WholeFile,
     };
@@ -98,6 +99,7 @@ fn split_whole_file_chunks_stay_in_monotonic_line_order() {
         architecture: &[],
         db_schema: &[],
         error_contracts: None,
+        deploy_context: None,
         limits: lim,
         seed_mode: SeedMode::WholeFile,
     };

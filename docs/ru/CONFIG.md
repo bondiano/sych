@@ -216,6 +216,40 @@ execution:
 сохраняя прежний `PolicySnapshotId`. Подробности: [SEMANTIC.md](SEMANTIC.md#факты-контрактов-обработки-ошибок) и
 [ANALYSIS.md](ANALYSIS.md#проходы).
 
+## Контекст развёртывания и наблюдаемости
+
+Секция `deploy_context` в `.sych/config.yaml` ограничивает автоматический и настраиваемый сбор манифестов развёртывания,
+деклараций прав доступа (Kubernetes RBAC, `NetworkPolicy`, Terraform/JSON IAM) и контрактов метрик/алертов строго из
+закреплённого Git-снимка (`HEAD`, `DIFF_BASE`, `TARGET_TIP`) и импортированных CI-артефактов:
+
+- `enabled` (по умолчанию `true`): включает или отключает сбор `DeployContextFacts` при ревью изменений (не запускается
+  в `--project` и в репозиториях без инфраструктурных/observability-файлов и изменений метрик).
+- `run_analyzers` (по умолчанию `true`): переиспользует закреплённые анализаторы `#246` (`kubeconform`, `hadolint`,
+  `shellcheck`, а также уже собранные факты `arbitre`/`zizmor`) для прикреплённых файлов при `--semantic on`.
+- `max_services` (по умолчанию `4`), `max_files_per_service` (по умолчанию `8`), `max_spans_per_category` (по умолчанию `6`),
+  `max_span_lines` (по умолчанию `80`), `max_metric_queries` (по умолчанию `16`): каждое ограничение должно быть не меньше `1`.
+- `services` (по умолчанию `[]`): необязательный явный маппинг пакетов монорепы на сервисы; читается строго из вершины
+  целевой ветки и имеет приоритет над автоопределением:
+
+```yaml
+deploy_context:
+  enabled: true
+  run_analyzers: true
+  max_services: 4
+  services:
+    - name: orders
+      packages: ["services/orders/**", "crates/orders-core/**"]
+      manifests: ["deploy/orders/**", "services/orders/Dockerfile"]
+      permissions: ["deploy/orders/rbac.yaml", "infra/iam/orders.tf"]
+      observability: ["monitoring/alerts.yaml", "monitoring/orders-*.yaml"]
+```
+
+Пока поля равны значениям по умолчанию, секция `deploy_context` не попадает в сериализованный `PolicySnapshot`, сохраняя
+прежние хеши политики. Секретные пути, тела `Secret`/`SealedSecret`, значения `ConfigMap`, `*.tfvars` и литеральные блоки
+`env[].value` в Kubernetes никогда не передаются в модель. Подробности:
+[SEMANTIC.md](SEMANTIC.md#контекст-развёртывания-и-наблюдаемости), [DEPLOYMENT.md](DEPLOYMENT.md) и
+[ADR 0003](../adr/0003-deployment-and-observability-context.md).
+
 ## Маршрутизация глубины ревью
 
 Секция `review_depth` в `.sych/config.yaml` направляет каждое изменение в один из режимов — `fast_static`, `standard`

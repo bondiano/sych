@@ -10,6 +10,7 @@ use sych_core::architecture::ArchitectureFacts;
 use sych_core::broker::EvidencePacket;
 use sych_core::config::{PolicyDiff, Provenance};
 use sych_core::db_schema::DbSchemaFacts;
+use sych_core::deploy_context::DeployContextFacts;
 use sych_core::effects::EffectLedger;
 use sych_core::error_contract::ErrorContractFacts;
 use sych_core::{
@@ -59,6 +60,9 @@ pub struct Report {
     /// Bounded error-handling contract facts (separate lint status, CI status and contract evidence).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_contract_facts: Option<ErrorContractFacts>,
+    /// Bounded deployment, permission and observability context facts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deploy_context_facts: Option<DeployContextFacts>,
     pub context_packets: Vec<EvidencePacket>,
     pub review_result: ReviewResult,
 }
@@ -84,11 +88,13 @@ pub enum ReportFormat {
 
 mod architecture;
 mod db_schema;
+mod deploy_context;
 mod error_contract;
 mod project;
 
 use architecture::{architecture, explanation};
 use db_schema::db_schema;
+use deploy_context::deploy_context;
 use error_contract::error_contracts;
 use project::{write_markdown_project, write_summary_project};
 
@@ -866,6 +872,7 @@ pub fn markdown(report: &Report, view: &ReportView) -> String {
     architecture(&mut out, &report.architecture_facts);
     db_schema(&mut out, &report.db_schema_facts);
     error_contracts(&mut out, report.error_contract_facts.as_ref());
+    deploy_context(&mut out, report.deploy_context_facts.as_ref());
     out.push_str("\n## Gaps\n\n");
     list(
         &mut out,

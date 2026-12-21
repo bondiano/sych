@@ -286,6 +286,7 @@ fn assert_python_broker_packet(
             architecture: &[],
             db_schema: &[],
             error_contracts: run_facts.error_contracts.as_ref(),
+            deploy_context: None,
             limits: Limits::from_settings(&policy.config.context),
             seed_mode: SeedMode::DiffHunks,
         },

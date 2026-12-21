@@ -25,6 +25,17 @@
         "$ref": "#/$defs/DbSchemaFacts"
       }
     },
+    "deploy_context": {
+      "description": "Bounded deployment manifests, permission declarations and observability contracts\nretrieved from the pinned snapshot and imported CI artifacts.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DeployContextFacts"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "error_contracts": {
       "description": "Bounded error-handling changes matched to base-revision contracts, docs and callers,\nkept separate from lint and CI status.",
       "anyOf": [
@@ -87,6 +98,103 @@
     "ci"
   ],
   "$defs": {
+    "AlertReference": {
+      "description": "One alert rule, dashboard panel or alarm contract referencing a removed or renamed metric.",
+      "type": "object",
+      "properties": {
+        "alert_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "code_ref": {
+          "$ref": "#/$defs/CodeRef"
+        },
+        "format": {
+          "type": "string"
+        },
+        "metric_name": {
+          "type": "string"
+        },
+        "path": {
+          "$ref": "#/$defs/RepoPath"
+        },
+        "renamed_to": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revision_oid": {
+          "$ref": "#/$defs/GitObjectId"
+        },
+        "source_path": {
+          "description": "Source file whose metric change triggered this alert lookup.",
+          "$ref": "#/$defs/RepoPath"
+        },
+        "updated_in_change": {
+          "description": "True when this alert file was also updated in the same change to reference `renamed_to`.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "metric_name",
+        "source_path",
+        "path",
+        "code_ref",
+        "revision_oid",
+        "updated_in_change",
+        "format"
+      ]
+    },
+    "AnalyzerSummary": {
+      "description": "Status of one pinned #246 analyzer (`kubeconform`, `hadolint`, `shellcheck`, `arbitre`, `zizmor`)\nreused across matched deployment and permission files.",
+      "type": "object",
+      "properties": {
+        "diagnostics_count": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "evidence_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "status": {
+          "$ref": "#/$defs/BackendStatus"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "validated_resources": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        }
+      },
+      "required": [
+        "tool",
+        "status"
+      ]
+    },
     "ArchitectureFacts": {
       "type": "object",
       "properties": {
@@ -228,6 +336,73 @@
         "notes",
         "picture",
         "size"
+      ]
+    },
+    "ArtifactRevision": {
+      "description": "Exact Git revision and blob identity behind one retrieved artifact.",
+      "type": "object",
+      "properties": {
+        "blob_oid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GitObjectId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "commit_oid": {
+          "$ref": "#/$defs/GitObjectId"
+        },
+        "side": {
+          "$ref": "#/$defs/SourceSide"
+        }
+      },
+      "required": [
+        "side",
+        "commit_oid"
+      ]
+    },
+    "AttachedArtifact": {
+      "description": "One bounded artifact slice attached for a matched service.",
+      "type": "object",
+      "properties": {
+        "category": {
+          "$ref": "#/$defs/ContextCategory"
+        },
+        "code_ref": {
+          "description": "Exact anchorable span on `revision.side`; `None` for secret objects whose body is omitted\nor unrendered templates kept only as structural metadata.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CodeRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "omitted_secrets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "path": {
+          "$ref": "#/$defs/RepoPath"
+        },
+        "revision": {
+          "$ref": "#/$defs/ArtifactRevision"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "path",
+        "revision",
+        "summary"
       ]
     },
     "BackendStatus": {
@@ -908,6 +1083,15 @@
         "COMPLETE_FOR_QUERY",
         "PARTIAL",
         "UNKNOWN"
+      ]
+    },
+    "ContextCategory": {
+      "description": "Kind of retrieved deployment or observability artifact.",
+      "type": "string",
+      "enum": [
+        "deployment_manifest",
+        "permission_declaration",
+        "observability_contract"
       ]
     },
     "DbCheck": {
@@ -1866,6 +2050,175 @@
         "name"
       ]
     },
+    "DeployContextFacts": {
+      "description": "Bounded deployment, permission and observability context facts for one change review.",
+      "type": "object",
+      "properties": {
+        "alert_references": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AlertReference"
+          }
+        },
+        "analyzers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AnalyzerSummary"
+          }
+        },
+        "diff_base_oid": {
+          "$ref": "#/$defs/GitObjectId"
+        },
+        "head_oid": {
+          "$ref": "#/$defs/GitObjectId"
+        },
+        "imported_infra": {
+          "description": "Revision-bound summaries of imported `kubernetes_rendered` / `terraform_plan` CI artifacts.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "metric_changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MetricChange"
+          }
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ServiceContext"
+          }
+        },
+        "source_snapshot_id": {
+          "$ref": "#/$defs/SourceSnapshotId"
+        },
+        "target_tip_oid": {
+          "$ref": "#/$defs/GitObjectId"
+        },
+        "unmapped_packages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schema_version",
+        "source_snapshot_id",
+        "head_oid",
+        "diff_base_oid",
+        "target_tip_oid"
+      ]
+    },
+    "DeploymentSummary": {
+      "description": "Allowlisted deployment structure; env values, Secret data and ConfigMap data are never stored.",
+      "type": "object",
+      "properties": {
+        "config_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "env_names": {
+          "description": "Environment variable names only; values are never kept.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "has_readiness_probe": {
+          "type": "boolean",
+          "default": false
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "kind": {
+          "type": "string"
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "$ref": "#/$defs/RepoPath"
+        },
+        "ports": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0
+          }
+        },
+        "replicas": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "revision": {
+          "$ref": "#/$defs/ArtifactRevision"
+        },
+        "secret_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "service_account": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "strategy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "templated": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "path",
+        "revision"
+      ]
+    },
     "DiagnosticFact": {
       "description": "A server diagnostic on a changed file. `message` is repository-derived data, not an\ninstruction, and compiling without errors is not proof of runtime correctness.",
       "type": "object",
@@ -2670,6 +3023,59 @@
         "diagnostics"
       ]
     },
+    "MappingSource": {
+      "description": "How a changed package or file was mapped to a service.",
+      "type": "string",
+      "enum": [
+        "explicit_policy",
+        "package_manifest",
+        "workspace_dependency",
+        "directory_convention",
+        "metric_contract_lookup"
+      ]
+    },
+    "MetricChange": {
+      "description": "One metric identifier removed or renamed in a changed diff hunk (`DIFF_BASE` -> `HEAD`).",
+      "type": "object",
+      "properties": {
+        "base_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CodeRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "head_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CodeRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "new_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "old_name": {
+          "type": "string"
+        },
+        "source_path": {
+          "$ref": "#/$defs/RepoPath"
+        }
+      },
+      "required": [
+        "old_name",
+        "source_path"
+      ]
+    },
     "Occurrence": {
       "description": "One place an effect happens on one side.",
       "type": "object",
@@ -2743,6 +3149,54 @@
           "type": "string",
           "const": "BUILD"
         }
+      ]
+    },
+    "PermissionSummary": {
+      "description": "Allowlisted permission declaration summary (K8s RBAC, NetworkPolicy, Terraform/JSON IAM).",
+      "type": "object",
+      "properties": {
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "$ref": "#/$defs/RepoPath"
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "revision": {
+          "$ref": "#/$defs/ArtifactRevision"
+        },
+        "subject": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "path",
+        "revision"
       ]
     },
     "Producer": {
@@ -3108,6 +3562,65 @@
         "side",
         "language",
         "status"
+      ]
+    },
+    "ServiceContext": {
+      "description": "Bounded deployment, permission and observability context for one mapped service.",
+      "type": "object",
+      "properties": {
+        "deployment_summaries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeploymentSummary"
+          }
+        },
+        "manifests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AttachedArtifact"
+          }
+        },
+        "mapping_source": {
+          "$ref": "#/$defs/MappingSource"
+        },
+        "matched_changed_paths": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepoPath"
+          }
+        },
+        "missing_context": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "observability": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AttachedArtifact"
+          }
+        },
+        "permission_summaries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PermissionSummary"
+          }
+        },
+        "permissions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AttachedArtifact"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "mapping_source",
+        "matched_changed_paths"
       ]
     },
     "Sha256Digest": {

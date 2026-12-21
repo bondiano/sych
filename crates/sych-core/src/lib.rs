@@ -9,6 +9,7 @@ mod ci;
 pub mod config;
 pub mod db_schema;
 pub mod deploy;
+pub mod deploy_context;
 pub mod depth;
 pub mod effects;
 pub mod error_contract;

@@ -49,7 +49,7 @@ fn head_text(snapshot: &LocalSnapshot, path: &str) -> Option<Arc<str>> {
         .map(|(_, text)| text)
 }
 
-fn dockerfile(path: &str) -> bool {
+pub(crate) fn dockerfile(path: &str) -> bool {
     let name = name(path);
     let named = matches!(name, "Dockerfile" | "Containerfile") || name.starts_with("Dockerfile.");
     // `Dockerfile.dockerignore` is the ignore file of that Dockerfile.
@@ -57,7 +57,7 @@ fn dockerfile(path: &str) -> bool {
 }
 
 /// `*.sh` and `*.bash`, and files without an extension whose shebang names sh, bash, dash or ksh.
-fn shell_script(snapshot: &LocalSnapshot, path: &str) -> bool {
+pub(crate) fn shell_script(snapshot: &LocalSnapshot, path: &str) -> bool {
     if ext(path, &["sh", "bash"]) {
         return true;
     }

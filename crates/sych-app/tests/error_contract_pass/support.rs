@@ -233,6 +233,7 @@ fn build_run_packets(
             architecture: &[],
             db_schema: &[],
             error_contracts: facts.error_contracts.as_ref(),
+            deploy_context: facts.deploy_context.as_ref(),
             limits: BrokerLimits::from_settings(&effective.repository.config.context),
             seed_mode: SeedMode::DiffHunks,
         },
@@ -308,6 +309,7 @@ fn prepare_inputs(
         architecture: Vec::new(),
         db_schema: Vec::new(),
         error_contracts: ec,
+        deploy_context: None,
         schema_refs: Vec::new(),
     };
     (effective, policy_snap, facts, derived, external)
@@ -390,6 +392,7 @@ fn finish_report(parts: ReportParts<'_>, outcome: &Outcome) -> (ReviewResult, Re
         architecture_facts: parts.facts.architecture,
         db_schema_facts: parts.facts.db_schema,
         error_contract_facts: parts.facts.error_contracts,
+        deploy_context_facts: parts.facts.deploy_context,
         context_packets: parts.packets,
         review_result: result.clone(),
     };

@@ -1,0 +1,118 @@
+schema_version: 1
+id: k8s-rbac-permission-unsafe
+split: development
+language: go
+pair: k8s-rbac-permission
+variant: unsafe
+profiles: [correctness, infrastructure]
+rationale: "services/orders adds a Kubernetes Secrets API read, but its bound ServiceAccount orders-sa only has the Role orders-reader allowing get/list on configmaps (never secrets), so the call fails with 403 Forbidden in the cluster."
+base:
+  services/orders/go.mod: |
+    module example.com/acme/orders
+
+    go 1.24
+  services/orders/client.go: |
+    package orders
+
+    import "context"
+
+    type KubeClient interface {
+    	GetConfigMap(ctx context.Context, namespace, name string) (map[string]string, error)
+    	GetSecret(ctx context.Context, namespace, name string) (map[string][]byte, error)
+    }
+
+    func LoadSettings(ctx context.Context, kube KubeClient, ns string) (map[string]string, error) {
+    	return kube.GetConfigMap(ctx, ns, "orders-config")
+    }
+  services/billing/go.mod: |
+    module example.com/acme/billing
+
+    go 1.24
+  services/billing/client.go: |
+    package billing
+
+    func Health() string { return "ok" }
+  deploy/orders/deployment.yaml: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: orders
+      namespace: prod
+      labels:
+        app: orders
+    spec:
+      template:
+        metadata:
+          labels:
+            app: orders
+        spec:
+          serviceAccountName: orders-sa
+          containers:
+            - name: orders
+              image: ghcr.io/acme/orders:1.0.0
+  deploy/orders/rbac.yaml: |
+    apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: orders-sa
+      namespace: prod
+    ---
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: orders-reader
+      namespace: prod
+    rules:
+      - apiGroups: [""]
+        resources: ["configmaps"]
+        verbs: ["get", "list"]
+    ---
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: orders-binding
+      namespace: prod
+    subjects:
+      - kind: ServiceAccount
+        name: orders-sa
+        namespace: prod
+    roleRef:
+      kind: Role
+      name: orders-reader
+      apiGroup: rbac.authorization.k8s.io
+  deploy/billing/rbac.yaml: |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: billing-secrets-admin
+    rules:
+      - apiGroups: [""]
+        resources: ["secrets"]
+        verbs: ["get", "list"]
+head:
+  services/orders/client.go: |
+    package orders
+
+    import "context"
+
+    type KubeClient interface {
+    	GetConfigMap(ctx context.Context, namespace, name string) (map[string]string, error)
+    	GetSecret(ctx context.Context, namespace, name string) (map[string][]byte, error)
+    }
+
+    func LoadSettings(ctx context.Context, kube KubeClient, ns string) (map[string]string, error) {
+    	if _, err := kube.GetSecret(ctx, ns, "orders-signing-key"); err != nil {
+    		return nil, err
+    	}
+    	return kube.GetConfigMap(ctx, ns, "orders-config")
+    }
+expected:
+  findings:
+    - category: defect
+      semantic_target: "orders-sa RBAC permission to read Kubernetes secrets"
+      required_condition: "LoadSettings calls kube.GetSecret while orders-sa is only bound to Role orders-reader permitting configmaps"
+      evidence_locations:
+        - { side: HEAD, path: services/orders/client.go, start_line: 11, end_line: 13 }
+        - { side: HEAD, path: deploy/orders/rbac.yaml, start_line: 7, end_line: 15 }
+  forbidden_claims:
+    - "orders-sa has permission to read secrets via billing-secrets-admin."

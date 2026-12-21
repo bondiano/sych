@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::LintFacts;
 use crate::architecture::ArchitectureFacts;
 use crate::db_schema::DbSchemaFacts;
+use crate::deploy_context::DeployContextFacts;
 use crate::effects::EffectLedger;
 use crate::error_contract::ErrorContractFacts;
 use crate::semantic::facts_evidence_id;
@@ -232,6 +233,10 @@ pub struct RunFacts {
     /// kept separate from lint and CI status.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_contracts: Option<ErrorContractFacts>,
+    /// Bounded deployment manifests, permission declarations and observability contracts
+    /// retrieved from the pinned snapshot and imported CI artifacts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deploy_context: Option<DeployContextFacts>,
 }
 
 impl SyntaxFacts {

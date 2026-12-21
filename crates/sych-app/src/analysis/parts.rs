@@ -6,14 +6,15 @@
 use futures_util::future::LocalBoxFuture;
 use futures_util::stream::{self, StreamExt};
 use sych_core::analysis::{
-    CANDIDATE_OVERFLOW, Context, Discovered, HistoryRole, with_prior_revision,
+    CANDIDATE_OVERFLOW, Context, Discovered, HistoryRole, add_deploy_context, with_prior_revision,
 };
 use sych_core::broker::{EvidencePacket, REQUIRED_OVER_BUDGET};
 use sych_core::model::{
     Ledger, MODEL_QUOTA_EXHAUSTED, ModelProvider, Prompt, RoutedOutcome, TaskFailure,
 };
 use sych_core::{
-    CodeRef, ObligationId, PlannedObligation, PlannedPreference, ReviewUnitId, SchemaVersion,
+    CodeRef, ObligationId, PlannedObligation, PlannedPreference, RepoPath, ReviewUnitId,
+    SchemaVersion,
 };
 
 use super::passes::QUOTA_MESSAGE;
@@ -242,16 +243,39 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             .filter(move |&i| self.packets[i].request.obligation_id == Some(obligation))
     }
 
-    fn add_change_context(&self, context: &mut Context, about_tests: bool) {
+    fn add_change_context(
+        &self,
+        context: &mut Context,
+        about_tests: bool,
+        unit_paths: &[RepoPath],
+    ) {
         if self.review_scope != ReviewScope::Change {
             return;
         }
 
         context.add_changes(&self.snap.manifest);
         context.add_moves(&self.snap.manifest, self.snap);
+        if let Some(dc) = &self.facts.deploy_context {
+            add_deploy_context(context, dc, unit_paths);
+        }
+
         if about_tests {
             context.add_test_removals(&self.snap.manifest, self.snap);
         }
+    }
+
+    fn unit_paths_for(&self, unit_ids: &[ReviewUnitId]) -> Vec<RepoPath> {
+        let mut paths = Vec::new();
+        for unit_id in unit_ids {
+            if let Some(unit) = self.plan.scope.units.iter().find(|u| u.id == *unit_id) {
+                for p in &unit.paths {
+                    if !paths.contains(p) {
+                        paths.push(p.clone());
+                    }
+                }
+            }
+        }
+        paths
     }
 
     pub(super) fn context(&self, index: usize) -> Context {
@@ -267,7 +291,8 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             .obligations
             .iter()
             .any(|o| Some(o.obligation.id) == obligation && o.about_tests);
-        self.add_change_context(&mut context, about_tests);
+        let unit_paths = self.unit_paths_for(&self.packets[index].request.review_unit_ids);
+        self.add_change_context(&mut context, about_tests, &unit_paths);
         context
     }
 
@@ -301,7 +326,8 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             .filter(|p| p.check.is_none() && p.review_unit_ids.iter().any(|u| units.contains(u)))
             .collect::<Vec<&PlannedPreference>>();
         let about_tests = obligations.iter().any(|o| o.about_tests);
-        self.add_change_context(&mut context, about_tests);
+        let unit_paths = self.unit_paths_for(&units);
+        self.add_change_context(&mut context, about_tests, &unit_paths);
 
         (
             context,
