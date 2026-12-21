@@ -415,6 +415,17 @@ implementations, tests and depth-1 references, and import blocks of the changed 
 TS `import`; auxiliary). Overlapping and adjacent spans of the same file and side are merged, keeping
 all reasons.
 
+When architecture review has a project index for HEAD, discovery also follows resolved references
+from changed files to unchanged source. For each file with a hunk, Sych looks for callers and
+definitions, preferring uses and definitions that overlap the change. This works even if the
+language server is unavailable. The extra source is supporting context and leaves semantic gaps
+open. It cannot displace required diff spans or add files to the change.
+
+`context.graph_depth_initial` controls the number of hops (default 1, set 0 to disable this search).
+Each search visits at most 16 files and selects up to two unchanged files with at most 24 lines
+each, subject to the usual file and byte budgets. It skips tests, secret paths and files classified
+as generated. Project reviews and verification packets keep their own selection rules.
+
 Limits: the unit budget is `context.initial_tokens_per_unit` (16000), a verification packet gets the sum over units, but no
 more than `context.max_tokens_per_request` (48000); tokens are counted as bytes of text (an upper bound). Files per
 run: `context.max_source_files` (80, does not apply to required spans). 24 semantic queries per unit and 160 per run,

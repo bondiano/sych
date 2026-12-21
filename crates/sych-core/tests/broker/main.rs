@@ -25,6 +25,7 @@ mod generated;
 mod ledger;
 mod lint;
 mod project;
+mod related;
 mod syntax;
 mod unshown;
 

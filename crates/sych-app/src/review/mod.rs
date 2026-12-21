@@ -11,7 +11,7 @@ use sych_adapters::git::{LocalHead, LocalSnapshot};
 use sych_adapters::{error_contract, execution, rule_checks as adapter_checks, syntax};
 use sych_core::analysis::intent::{clean_intent, strip_intent_controls};
 use sych_core::architecture::ArchitectureFacts;
-use sych_core::broker::Limits;
+use sych_core::broker::{Limits, RelatedContext};
 use sych_core::config::{
     ArchitectureSettings, Budgets, EffectiveConfig, PolicyFiles, PolicyInput, ReviewProfile, Role,
     RuleException, ServerConfig, ServerInput, policy_diff,
@@ -184,7 +184,11 @@ fn collect_architecture_facts(
             &effective.server.tooling,
             &effective.repository.config.architecture,
             &effective.repository.config.review.fixture_paths,
-            need_scip,
+            // The architecture pass already built the HEAD model. Keep it for discovery
+            // even when no deterministic rule needs it.
+            need_scip
+                || (args.project.is_none()
+                    && effective.repository.config.context.graph_depth_initial > 0),
         )
     } else if need_scip && args.semantic == Switch::On {
         let scip_only = ArchitectureSettings {
@@ -235,7 +239,11 @@ fn derived_facts(
     };
     let (architecture, scip_projects) =
         collect_architecture_facts(args, snap, effective, routed, need_scip)?;
-    let scip_map = scip_signals(&scip_projects);
+    let scip_map = if options.need_project_scip {
+        scip_signals(&scip_projects)
+    } else {
+        BTreeMap::new()
+    };
     let effects = &effective.repository.effects;
     let rule_check_facts =
         adapter_checks::collect(snap, &effective.repository.rules, scip_projects);
@@ -837,8 +845,22 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         (other, _) => other,
     };
     let prior_model_findings = continued.map(|c| c.prior_findings).unwrap_or_default();
+    let related = if args.project.is_none() && routed.facts.architecture {
+        RelatedContext::from_models(
+            &snap.manifest,
+            rule_check_facts
+                .scip_projects
+                .iter()
+                .filter_map(|project| project.model.as_ref()),
+            effective.repository.config.context.graph_depth_initial,
+        )
+    } else {
+        RelatedContext::default()
+    };
+    drop(rule_check_facts);
     let session = Session {
         snap: &snap,
+        related,
         policy: &policy,
         policy_review: &policy_review,
         plan: &plan,

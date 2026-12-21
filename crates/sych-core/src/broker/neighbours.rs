@@ -138,7 +138,7 @@ impl Neighbourhood<'_, '_> {
                         reason,
                         evidence,
                         completeness: edge.completeness,
-                        link: Some((def.path.clone(), def.start_line, relation)),
+                        link: Some((def.path.clone(), def.start_line, relation, r.start_line)),
                     });
                 }
             }
@@ -171,7 +171,12 @@ impl Neighbourhood<'_, '_> {
                 reason: format!("construct calling `{}`", symbol.name),
                 evidence: Some(self.facts.evidence_id()),
                 completeness: symbol.callers.completeness,
-                link: Some((def.path.clone(), def.start_line, Relation::CalledBy)),
+                link: Some((
+                    def.path.clone(),
+                    def.start_line,
+                    Relation::CalledBy,
+                    r.start_line,
+                )),
             });
         }
     }
@@ -228,7 +233,7 @@ impl Neighbourhood<'_, '_> {
             reason,
             evidence: Some(self.facts.evidence_id()),
             completeness: Completeness::Partial,
-            link: link.map(|rel| (self.path.clone(), start, rel)),
+            link: link.map(|rel| (self.path.clone(), start, rel, start)),
         });
     }
 

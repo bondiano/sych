@@ -7,8 +7,8 @@ use anyhow::Context as _;
 use sych_core::analysis::{merge_overlapping, packet_evidence};
 use sych_core::architecture;
 use sych_core::broker::{
-    BrokerInput, EvidencePacket, PacketResolution, SeedMode, build_packets, context_gaps,
-    context_limited, unshown_changes,
+    BrokerInput, EvidencePacket, PacketResolution, SeedMode, build_packets_with_context,
+    context_gaps, context_limited, unshown_changes,
 };
 use sych_core::config::{Budget, Role};
 use sych_core::db_schema;
@@ -55,7 +55,7 @@ impl Session<'_> {
             SeedMode::DiffHunks
         };
         let build = |limits| {
-            build_packets(
+            build_packets_with_context(
                 &BrokerInput {
                     run_id: run.id,
                     snapshot_id: &self.snap.snapshot.id,
@@ -76,6 +76,7 @@ impl Session<'_> {
                     seed_mode,
                 },
                 self.snap,
+                &self.related,
             )
         };
         let mut packets = build(self.limits);

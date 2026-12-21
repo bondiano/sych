@@ -489,7 +489,7 @@ fn raw_links(candidates: &[Candidate]) -> Vec<RawLink> {
         .filter_map(|c| {
             c.link
                 .clone()
-                .map(|(path, line, rel)| (c.side, path, line, c.path.clone(), c.start, rel))
+                .map(|(path, line, rel, target)| (c.side, path, line, c.path.clone(), target, rel))
         })
         .collect()
 }
