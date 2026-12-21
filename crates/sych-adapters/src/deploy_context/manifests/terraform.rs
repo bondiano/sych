@@ -53,12 +53,11 @@ impl ServiceInfraCollector<'_> {
 
             if has_ext(s, "tf") {
                 self.collect_terraform_file(path);
-            } else if has_ext(s, "json")
-                && (s.to_ascii_lowercase().contains("iam")
-                    || s.to_ascii_lowercase().contains("policy")
-                    || self.explicit_perm(path))
-            {
-                self.collect_iam_json_file(path);
+            } else if has_ext(s, "json") {
+                let lower = s.to_ascii_lowercase();
+                if lower.contains("iam") || lower.contains("policy") || self.explicit_perm(path) {
+                    self.collect_iam_json_file(path);
+                }
             }
         }
     }
@@ -251,19 +250,22 @@ impl ServiceInfraCollector<'_> {
     }
 }
 
-/// Brace-balanced Terraform `resource` / `data` block extractor with exact 1-based line numbers.
+/// Brace-balanced Terraform `resource` / `data` block extractor with exact 1-based line numbers
+/// and multi-line `/* ... */` block comment tracking.
 pub(crate) fn parse_tf_blocks(text: &str) -> Vec<TfBlock> {
     let lines: Vec<&str> = text.lines().collect();
     let mut blocks = Vec::new();
+    let mut in_block_comment = false;
     let mut i = 0;
     while i < lines.len() {
-        let trimmed = lines[i].trim_start();
-        if let Some((res_type, res_name)) = parse_tf_header(trimmed) {
+        if !in_block_comment
+            && let Some((res_type, res_name)) = parse_tf_header(lines[i].trim_start())
+        {
             let start = i;
-            let mut depth = brace_delta(lines[i]);
+            let mut depth = brace_delta(lines[i], &mut in_block_comment);
             i += 1;
             while i < lines.len() && depth > 0 {
-                depth += brace_delta(lines[i]);
+                depth += brace_delta(lines[i], &mut in_block_comment);
                 i += 1;
             }
             let end = i.max(start + 1);
@@ -275,6 +277,7 @@ pub(crate) fn parse_tf_blocks(text: &str) -> Vec<TfBlock> {
                 body: lines[start..end].join("\n"),
             });
         } else {
+            let _ = brace_delta(lines[i], &mut in_block_comment);
             i += 1;
         }
     }
@@ -294,19 +297,18 @@ fn parse_tf_header(trimmed: &str) -> Option<(String, String)> {
         .then(|| (res_type.to_owned(), res_name.to_owned()))
 }
 
-fn brace_delta(line: &str) -> i32 {
+fn brace_delta(line: &str, in_block_comment: &mut bool) -> i32 {
     let mut delta = 0_i32;
     let mut in_str = false;
     let mut escape = false;
-    let mut in_block_comment = false;
     let chars: Vec<char> = line.chars().collect();
     let mut i = 0;
     while i < chars.len() {
         let ch = chars[i];
         let next = chars.get(i + 1).copied();
-        if in_block_comment {
+        if *in_block_comment {
             if ch == '*' && next == Some('/') {
-                in_block_comment = false;
+                *in_block_comment = false;
                 i += 2;
                 continue;
             }
@@ -339,7 +341,7 @@ fn brace_delta(line: &str) -> i32 {
             }
 
             if ch == '/' && next == Some('*') {
-                in_block_comment = true;
+                *in_block_comment = true;
                 i += 2;
                 continue;
             }

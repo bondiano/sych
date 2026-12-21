@@ -206,6 +206,11 @@ fn explicit_policy_mapping_and_missing_context_for_helm_templates_are_explicit()
             "charts/cart/templates/deployment.yaml",
             "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Values.name }}\n",
         ),
+        // Token-matching secret outside explicit `manifests` allowlist must NOT attach.
+        (
+            "deploy/cart-svc/secret.yaml",
+            "apiVersion: v1\nkind: Secret\nmetadata:\n  name: unrelated-cart-secret\nstringData:\n  k: \"never\"\n",
+        ),
     ];
     let head = [(
         "packages/checkout-engine/src/index.ts",
@@ -228,6 +233,13 @@ fn explicit_policy_mapping_and_missing_context_for_helm_templates_are_explicit()
     let svc = &facts.services[0];
     assert_eq!(svc.name, "cart-svc");
     assert_eq!(svc.mapping_source, MappingSource::ExplicitPolicy);
+    assert!(
+        svc.manifests
+            .iter()
+            .all(|m| m.path.as_str() != "deploy/cart-svc/secret.yaml"),
+        "explicit manifests allowlist must exclude token-matching secrets outside globs: {:?}",
+        svc.manifests
+    );
     assert!(
         svc.missing_context
             .iter()
@@ -382,6 +394,15 @@ spec:
     matchLabels:
       app: orders
 ";
+    let token_netpol_yaml = "\
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: orders-egress-netpol
+  namespace: prod
+spec:
+  podSelector: {}
+";
     let base = [
         (
             "services/orders/Cargo.toml",
@@ -389,6 +410,7 @@ spec:
         ),
         ("services/orders/src/lib.rs", "pub fn run() -> u32 { 1 }\n"),
         ("deploy/orders/deployment.yaml", deploy_yaml.as_str()),
+        ("deploy/orders/netpol.yaml", token_netpol_yaml),
         ("deploy/shared/netpol.yaml", netpol_yaml),
     ];
     let head = [("services/orders/src/lib.rs", "pub fn run() -> u32 { 2 }\n")];
@@ -404,13 +426,14 @@ spec:
     )
     .expect("collected");
     let svc = &facts.services[0];
-    let netpol_names: Vec<&str> = svc
+    let mut netpol_names: Vec<&str> = svc
         .permission_summaries
         .iter()
         .filter(|p| p.kind == "NetworkPolicy")
         .map(|p| p.name.as_str())
         .collect();
-    assert_eq!(netpol_names, ["prod-orders-netpol"]);
+    netpol_names.sort_unstable();
+    assert_eq!(netpol_names, ["orders-egress-netpol", "prod-orders-netpol"]);
     assert_eq!(
         svc.deployment_summaries[0].images,
         ["registry.internal/acme/orders:1.0"]

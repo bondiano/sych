@@ -325,17 +325,38 @@ fn scip_depends_on(scip_projects: &[ScipProject], from_dir: &str, to_dir: &str) 
 }
 
 fn infra_dir_service_name(path: &str) -> Option<String> {
+    const INFRA_CONTAINERS: &[&str] = &[
+        "deploy",
+        "k8s",
+        "kubernetes",
+        "manifests",
+        "helm",
+        "charts",
+        "infra",
+        "ops",
+        "terraform",
+        "monitoring",
+        "alerts",
+        "observability",
+        "prometheus",
+        "grafana",
+        "slo",
+        "rbac",
+        "iam",
+    ];
     let parts: Vec<&str> = path.split('/').collect();
     for (i, seg) in parts.iter().enumerate() {
         if matches!(
             *seg,
             "deploy" | "k8s" | "manifests" | "helm" | "charts" | "infra" | "ops"
-        ) && let Some(next) = parts.get(i + 1)
-            && parts.len() > i + 2
-            && !is_generic_name(next)
-            && !matches!(*next, "k8s" | "helm" | "charts" | "monitoring" | "alerts")
-        {
-            return Some((*next).to_owned());
+        ) {
+            let mut j = i + 1;
+            while j + 1 < parts.len() && INFRA_CONTAINERS.contains(&parts[j]) {
+                j += 1;
+            }
+            if j + 1 < parts.len() && !is_generic_name(parts[j]) {
+                return Some(parts[j].to_owned());
+            }
         }
     }
     None

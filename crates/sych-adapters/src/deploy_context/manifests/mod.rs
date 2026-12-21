@@ -6,7 +6,10 @@
 mod dockerfile;
 mod k8s_collect;
 mod k8s_index;
+mod k8s_rbac;
 mod terraform;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -67,7 +70,9 @@ pub(crate) struct YamlDoc {
     pub(crate) text: String,
 }
 
-/// Splits YAML text on `---` document separators with accurate 1-based line numbers.
+/// Splits YAML text on column-0 `---` and `...` document markers with accurate 1-based line
+/// numbers, preserving content on `--- <content>` lines and indented `...` lines inside block
+/// scalars.
 pub(crate) fn split_yaml_docs(text: &str) -> Vec<YamlDoc> {
     let lines: Vec<&str> = text.lines().collect();
     if lines.is_empty() {
@@ -75,56 +80,74 @@ pub(crate) fn split_yaml_docs(text: &str) -> Vec<YamlDoc> {
     }
 
     let mut docs = Vec::new();
-    let mut start = 0_usize;
-    for (idx, line) in lines.iter().enumerate() {
-        // YAML document separators only begin at column 0; indented `---` inside a block scalar
-        // must not split the document.
+    let mut cur: Vec<(u32, &str)> = Vec::new();
+    for (idx, &line) in lines.iter().enumerate() {
+        let line_no = u32::try_from(idx + 1).unwrap_or(u32::MAX);
         if !line.starts_with([' ', '\t']) {
-            let trimmed = line.trim_end();
-            if trimmed == "---" || trimmed.starts_with("--- ") {
-                if idx > start {
-                    push_yaml_doc(&lines, start, idx, &mut docs);
+            if let Some(rest) = strip_yaml_doc_marker(line, "---") {
+                flush_yaml_doc(&mut cur, &mut docs);
+                let content = rest.trim_start();
+                if !content.is_empty() && !content.starts_with('#') {
+                    cur.push((line_no, content));
                 }
 
-                start = idx + 1;
+                continue;
+            }
+
+            if let Some(rest) = strip_yaml_doc_marker(line, "...") {
+                let trailing = rest.trim();
+                if trailing.is_empty() || trailing.starts_with('#') {
+                    flush_yaml_doc(&mut cur, &mut docs);
+                    continue;
+                }
             }
         }
-    }
-    if start < lines.len() {
-        push_yaml_doc(&lines, start, lines.len(), &mut docs);
-    }
 
+        cur.push((line_no, line));
+    }
+    flush_yaml_doc(&mut cur, &mut docs);
     docs
 }
 
-fn push_yaml_doc(lines: &[&str], start: usize, end: usize, out: &mut Vec<YamlDoc>) {
-    let mut first = start;
-    while first < end {
-        let t = lines[first].trim();
+fn strip_yaml_doc_marker<'a>(line: &'a str, marker: &str) -> Option<&'a str> {
+    let rest = line.strip_prefix(marker)?;
+    if rest.is_empty() || rest.starts_with([' ', '\t']) {
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+fn flush_yaml_doc(cur: &mut Vec<(u32, &str)>, out: &mut Vec<YamlDoc>) {
+    let mut first = 0_usize;
+    while first < cur.len() {
+        let t = cur[first].1.trim();
         if t.is_empty() || t.starts_with('#') {
             first += 1;
         } else {
             break;
         }
     }
-    let mut last = end;
-    while last > first {
-        let t = lines[last - 1].trim();
-        if t.is_empty() || t == "..." {
-            last -= 1;
-        } else {
-            break;
-        }
+    let mut last = cur.len();
+    while last > first && cur[last - 1].1.trim().is_empty() {
+        last -= 1;
     }
-    if first >= last {
-        return;
+    if first < last {
+        let start_line = cur[first].0;
+        let end_line = cur[last - 1].0;
+        let text = cur[first..last]
+            .iter()
+            .map(|(_, l)| *l)
+            .collect::<Vec<_>>()
+            .join("\n");
+        out.push(YamlDoc {
+            start_line,
+            end_line,
+            text,
+        });
     }
 
-    out.push(YamlDoc {
-        start_line: u32::try_from(first + 1).unwrap_or(u32::MAX),
-        end_line: u32::try_from(last).unwrap_or(u32::MAX),
-        text: lines[first..last].join("\n"),
-    });
+    cur.clear();
 }
 
 /// Parsed Kubernetes index across non-templated YAML files on HEAD.
@@ -264,7 +287,7 @@ pub(super) struct ServiceInfraCollector<'a> {
     pub(super) matched_sa: BTreeSet<(String, Option<String>)>,
     pub(super) matched_namespaces: BTreeSet<String>,
     pub(super) matched_labels: BTreeMap<String, String>,
-    pub(super) truncated_files: usize,
+    pub(super) omitted_files: BTreeSet<RepoPath>,
 }
 
 impl<'a> ServiceInfraCollector<'a> {
@@ -292,7 +315,7 @@ impl<'a> ServiceInfraCollector<'a> {
             matched_sa: BTreeSet::new(),
             matched_namespaces: BTreeSet::new(),
             matched_labels: BTreeMap::new(),
-            truncated_files: 0,
+            omitted_files: BTreeSet::new(),
         }
     }
 
@@ -348,7 +371,7 @@ impl<'a> ServiceInfraCollector<'a> {
         }
 
         if self.attached_files.len() >= self.bounds.files {
-            self.truncated_files += 1;
+            self.omitted_files.insert(p.clone());
             return false;
         }
 
@@ -357,11 +380,13 @@ impl<'a> ServiceInfraCollector<'a> {
     }
 
     fn finish(mut self) -> ServiceInfraOutcome {
-        if self.truncated_files > 0 {
+        if !self.omitted_files.is_empty() {
             self.missing_context.push(format!(
                 "TRUNCATED: {} additional file(s) for service `{}` omitted by \
                  deploy_context.max_files_per_service ({})",
-                self.truncated_files, self.svc.name, self.bounds.files
+                self.omitted_files.len(),
+                self.svc.name,
+                self.bounds.files
             ));
         }
 

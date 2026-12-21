@@ -375,7 +375,7 @@ fn parse_workload(
 /// Computes a safe line span inside a K8s workload document that excludes any `env:` block
 /// containing literal `value:` entries. Fails closed (`None`) if the parsed YAML AST detected a
 /// literal `env[].value` that line scanning could not isolate cleanly.
-fn safe_workload_span(doc: &YamlDoc, ast_has_literal_env: bool) -> Option<(u32, u32)> {
+pub(super) fn safe_workload_span(doc: &YamlDoc, ast_has_literal_env: bool) -> Option<(u32, u32)> {
     let lines: Vec<&str> = doc.text.lines().collect();
     let mut env_ranges: Vec<(usize, usize)> = Vec::new();
     let mut i = 0;
@@ -505,23 +505,42 @@ fn label_map(v: &Value) -> BTreeMap<String, String> {
 }
 
 /// Strips `user[:pass]@` credentials from both scheme-prefixed and scheme-less image references
-/// while preserving OCI digest suffixes (`@sha256:...`) after the registry/path separator.
-fn sanitize_image_ref(image: &str) -> String {
+/// (including passwords containing `/`) while preserving trailing OCI digests (`@sha256:...`),
+/// including on path-less references such as `nginx@sha256:...`.
+pub(super) fn sanitize_image_ref(image: &str) -> String {
     let (prefix, rest) = match image.split_once("://") {
         Some((scheme, after)) => (Some(scheme), after),
         None => (None, image),
     };
-    let authority_end = rest.find('/').unwrap_or(rest.len());
-    let authority = &rest[..authority_end];
-    let stripped = if let Some((_, host)) = authority.rsplit_once('@') {
-        format!("{host}{}", &rest[authority_end..])
-    } else {
-        rest.to_owned()
+    let (without_digest, digest) = split_oci_digest(rest);
+    let stripped = match without_digest.rsplit_once('@') {
+        Some((_, host_and_path)) => host_and_path,
+        None => without_digest,
     };
 
     match prefix {
-        Some(scheme) => format!("{scheme}://{stripped}"),
-        None => stripped,
+        Some(scheme) => format!("{scheme}://{stripped}{digest}"),
+        None => format!("{stripped}{digest}"),
+    }
+}
+
+fn split_oci_digest(reference: &str) -> (&str, &str) {
+    let Some(at) = reference.rfind('@') else {
+        return (reference, "");
+    };
+    let tail = &reference[at + 1..];
+    let Some((algo, hex)) = tail.split_once(':') else {
+        return (reference, "");
+    };
+    let valid_algo = !algo.is_empty()
+        && algo.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.')
+        });
+    let valid_hex = hex.len() >= 6 && hex.bytes().all(|b| b.is_ascii_hexdigit());
+    if valid_algo && valid_hex {
+        (&reference[..at], &reference[at..])
+    } else {
+        (reference, "")
     }
 }
 
@@ -530,116 +549,4 @@ fn image_service_tail(image: &str) -> Option<String> {
     let last_seg = without_digest.rsplit('/').next()?;
     let name = last_seg.split(':').next().unwrap_or(last_seg).trim();
     (!name.is_empty()).then(|| name.to_owned())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn split_yaml_docs_preserves_exact_one_based_line_numbers() {
-        let yaml = "\
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: orders
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: orders-creds
-stringData:
-  password: secret-value
-";
-        let docs = split_yaml_docs(yaml);
-        assert_eq!(docs.len(), 2);
-        assert_eq!((docs[0].start_line, docs[0].end_line), (2, 5));
-        assert_eq!((docs[1].start_line, docs[1].end_line), (7, 12));
-    }
-
-    #[test]
-    fn safe_workload_span_excludes_literal_env_value_blocks() {
-        let doc = YamlDoc {
-            start_line: 1,
-            end_line: 12,
-            text: "\
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: orders
-spec:
-  template:
-    spec:
-      containers:
-        - name: orders
-          env:
-            - name: UNUSUAL_CUSTOM_KEY
-              value: \"canary-secret-123\""
-                .into(),
-        };
-        assert_eq!(safe_workload_span(&doc, true), Some((1, 9)));
-    }
-
-    #[test]
-    fn safe_workload_span_handles_dash_env_quoted_env_same_indent_and_comments() {
-        let dash_env = YamlDoc {
-            start_line: 1,
-            end_line: 8,
-            text: "\
-spec:
-  containers:
-    - env:
-        - name: K
-          value: \"secret\"
-      name: orders"
-                .into(),
-        };
-        assert_eq!(safe_workload_span(&dash_env, true), Some((1, 2)));
-
-        let same_indent = YamlDoc {
-            start_line: 1,
-            end_line: 6,
-            text: "\
-spec:
-  containers:
-    - name: orders
-      \"env\":
-      - name: K
-        value: \"secret\""
-                .into(),
-        };
-        assert_eq!(safe_workload_span(&same_indent, true), Some((1, 3)));
-
-        let comment_only = YamlDoc {
-            start_line: 1,
-            end_line: 6,
-            text: "\
-spec:
-  containers:
-    - name: orders
-      env:
-        # value: placeholder
-        - name: K
-          valueFrom: {secretKeyRef: {name: s, key: k}}"
-                .into(),
-        };
-        assert_eq!(safe_workload_span(&comment_only, false), Some((1, 6)));
-    }
-
-    #[test]
-    fn sanitize_image_ref_strips_credentials_and_keeps_digests() {
-        assert_eq!(
-            sanitize_image_ref("user:pass@registry.internal/team/app:1.2"),
-            "registry.internal/team/app:1.2"
-        );
-        assert_eq!(
-            sanitize_image_ref("https://user:pass@registry.internal/team/app:1.2"),
-            "https://registry.internal/team/app:1.2"
-        );
-        assert_eq!(
-            sanitize_image_ref("ghcr.io/acme/orders@sha256:deadbeef"),
-            "ghcr.io/acme/orders@sha256:deadbeef"
-        );
-    }
 }

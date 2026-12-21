@@ -178,25 +178,29 @@ fn extract_metric_changes(
             continue;
         }
 
-        let (Some(old), Some(new)) = (&file.old, &file.new) else {
+        let Some(old) = &file.old else {
             continue;
         };
-        if obs_paths.contains(&new.path)
-            || classify(new.path.as_str(), false) == PathClass::Test
+        let target_path = file.new.as_ref().map_or(&old.path, |s| &s.path);
+        if obs_paths.contains(target_path)
+            || classify(target_path.as_str(), false) == PathClass::Test
             || fixture_paths
                 .iter()
-                .any(|g| glob_match(g, new.path.as_str()))
-            || is_denied_secret_infra_path(new.path.as_str())
+                .any(|g| glob_match(g, target_path.as_str()))
+            || is_denied_secret_infra_path(target_path.as_str())
         {
             continue;
         }
 
-        let (Ok((_, base_text)), Ok((_, head_text))) = (
-            snapshot.blob(SourceSide::DiffBase, &old.path),
-            snapshot.blob(SourceSide::Head, &new.path),
-        ) else {
+        let Ok((_, base_text)) = snapshot.blob(SourceSide::DiffBase, &old.path) else {
             continue;
         };
+        let head_text = file
+            .new
+            .as_ref()
+            .and_then(|new| snapshot.blob(SourceSide::Head, &new.path).ok())
+            .map(|(_, t)| t)
+            .unwrap_or_default();
 
         for hunk in &file.hunks {
             if hunk.old_lines == 0 {
@@ -213,7 +217,7 @@ fn extract_metric_changes(
                 continue;
             }
 
-            let head_hits = if hunk.new_lines > 0 {
+            let head_hits = if hunk.new_lines > 0 && !head_text.is_empty() {
                 let head_end = hunk
                     .new_start
                     .saturating_add(hunk.new_lines)
@@ -234,8 +238,8 @@ fn extract_metric_changes(
 
             for (old_name, old_line) in &base_hits {
                 if head_names.contains(old_name.as_str())
-                    || contains_metric_identifier(&head_text, old_name)
-                    || !seen_old.insert((new.path.clone(), old_name.clone()))
+                    || (!head_text.is_empty() && contains_metric_identifier(&head_text, old_name))
+                    || !seen_old.insert((target_path.clone(), old_name.clone()))
                 {
                     continue;
                 }
@@ -250,14 +254,16 @@ fn extract_metric_changes(
                     .code_ref(SourceSide::DiffBase, &old.path, *old_line, *old_line)
                     .ok();
                 let head_ref = paired.and_then(|(_, line)| {
-                    snapshot
-                        .code_ref(SourceSide::Head, &new.path, line, line)
-                        .ok()
+                    file.new.as_ref().and_then(|new| {
+                        snapshot
+                            .code_ref(SourceSide::Head, &new.path, line, line)
+                            .ok()
+                    })
                 });
                 metric_changes.push(MetricChange {
                     old_name: old_name.clone(),
                     new_name: paired.map(|(n, _)| n.to_owned()),
-                    source_path: new.path.clone(),
+                    source_path: target_path.clone(),
                     base_ref,
                     head_ref,
                 });
@@ -377,11 +383,15 @@ pub(crate) fn collect_service_observability(
             continue;
         };
         let is_owned_file = has_explicit_obs || colocated(&obs.path);
-        let code_ref: Option<CodeRef> = if !is_owned_file
-            && matches!(obs.format, ObsFormat::PrometheusYaml | ObsFormat::SloYaml)
-        {
-            // Shared YAML alert files matched only by path token must still slice to rules
-            // referencing this service so adjacent services stay excluded.
+        let code_ref: Option<CodeRef> = if is_owned_file {
+            let total = u32::try_from(text.lines().count())
+                .unwrap_or(u32::MAX)
+                .max(1);
+            let end = total.min(bounds.span_lines);
+            snapshot.code_ref(SourceSide::Head, &obs.path, 1, end).ok()
+        } else {
+            // Shared observability files matched only by path token must slice to the rule,
+            // panel or alarm resource mentioning this service so adjacent services stay excluded.
             let hit_line = text.lines().enumerate().find_map(|(i, line)| {
                 svc.tokens
                     .iter()
@@ -395,10 +405,6 @@ pub(crate) fn collect_service_observability(
                     .code_ref(SourceSide::Head, &obs.path, start, end)
                     .ok()
             })
-        } else {
-            let total = u32::try_from(text.lines().count()).unwrap_or(1).max(1);
-            let end = total.min(bounds.span_lines);
-            snapshot.code_ref(SourceSide::Head, &obs.path, 1, end).ok()
         };
         if code_ref.is_none() && !is_owned_file {
             continue;
