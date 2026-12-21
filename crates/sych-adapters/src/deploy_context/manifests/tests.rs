@@ -1,9 +1,9 @@
 //! Unit tests for YAML multi-doc splitting, workload env-span hygiene, image credential
 //! sanitization, and Terraform block comment handling.
 
-use super::k8s_index::{safe_workload_span, sanitize_image_ref};
+use super::k8s_index::safe_workload_span;
 use super::terraform::extract_tf_quoted_list;
-use super::{YamlDoc, parse_tf_blocks, split_yaml_docs};
+use super::{YamlDoc, parse_tf_blocks, sanitize_image_ref, split_yaml_docs};
 
 #[test]
 fn split_yaml_docs_preserves_exact_one_based_line_numbers() {
@@ -162,6 +162,30 @@ fn sanitize_image_ref_strips_credentials_including_slashes_schemes_and_keeps_dig
     assert_eq!(
         sanitize_image_ref("registry/ns/img@sha256:dead"),
         "registry/ns/img@sha256:dead"
+    );
+    assert_eq!(sanitize_image_ref("nginx@v2"), "nginx@v2");
+    assert_eq!(
+        sanitize_image_ref("ghcr.io/team/app@v2"),
+        "ghcr.io/team/app@v2"
+    );
+    assert_eq!(
+        sanitize_image_ref("registry.internal:5000/team/app@v2"),
+        "registry.internal:5000/team/app@v2"
+    );
+    assert_eq!(
+        sanitize_image_ref("https://registry.internal:5000/team/app@v2"),
+        "https://registry.internal:5000/team/app@v2"
+    );
+    assert_eq!(sanitize_image_ref("nginx@sha256:"), "nginx@sha256:");
+    assert_eq!(sanitize_image_ref("nginx:1.0@sha256:"), "nginx:1.0@sha256:");
+    assert_eq!(sanitize_image_ref("nginx@"), "nginx@");
+    assert_eq!(
+        sanitize_image_ref("user@registry.internal/team/app:1.2"),
+        "registry.internal/team/app:1.2"
+    );
+    assert_eq!(
+        sanitize_image_ref("user:pass@ghcr.io/team/app@v2"),
+        "ghcr.io/team/app@v2"
     );
 }
 

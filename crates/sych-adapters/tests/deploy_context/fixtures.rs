@@ -316,6 +316,54 @@ rules:
     verbs: [\"get\"]
 ";
 
+pub(super) const COLOCATED_RBAC_BINDINGS_YAML: &str = "\
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: orders-staging-binding
+  namespace: staging
+subjects:
+  - kind: ServiceAccount
+    name: other-sa
+    namespace: staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: orders-staging-role
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: orders-prod-binding
+  namespace: prod
+subjects:
+  - kind: ServiceAccount
+    name: orders-sa
+    namespace: prod
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: orders-prod-role
+";
+
+pub(super) const MULTI_SECRET_YAML: &str = "\
+apiVersion: v1
+kind: Secret
+metadata:
+  name: orders-api-key
+  namespace: prod
+stringData:
+  token: \"multi-secret-canary-one\"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: orders-tls-cert
+  namespace: prod
+stringData:
+  tls.key: \"multi-secret-canary-two\"
+";
+
 pub(super) fn install_stand_in_analyzers() -> (TempDir, PathBuf, PathBuf) {
     let tools_dir = tempfile::tempdir().expect("tools");
     let schemas_dir = tools_dir.path().join("schemas");

@@ -455,15 +455,128 @@ pub(super) fn ns_compatible(a: Option<&str>, b: Option<&str>) -> bool {
     }
 }
 
+pub(super) fn format_omitted_secret(s: &OmittedSecret) -> String {
+    format!(
+        "{} `{}` (lines {}-{}): body omitted by secret hygiene",
+        s.kind, s.name, s.start_line, s.end_line
+    )
+}
+
 pub(super) fn secrets_in_path(secrets: &[OmittedSecret], path: &RepoPath) -> Vec<String> {
     secrets
         .iter()
         .filter(|s| &s.path == path)
-        .map(|s| {
-            format!(
-                "{} `{}` (lines {}-{}): body omitted by secret hygiene",
-                s.kind, s.name, s.start_line, s.end_line
-            )
-        })
+        .map(format_omitted_secret)
         .collect()
+}
+
+/// Strips `user[:pass]@` credentials from both scheme-prefixed and scheme-less image references
+/// (including passwords containing `/` or `://`) while preserving trailing OCI digest suffixes
+/// (`@sha256:...`) and non-digest `@` suffixes (such as `nginx@v2` or `nginx@sha256:`).
+pub(super) fn sanitize_image_ref(image: &str) -> String {
+    let (prefix, rest) = strip_valid_scheme(image);
+    let (without_digest, digest) = split_oci_digest(rest);
+    let has_scheme = prefix.is_some();
+
+    let stripped = without_digest
+        .rmatch_indices('@')
+        .find_map(|(idx, _)| {
+            let before = &without_digest[..idx];
+            let after = &without_digest[idx + 1..];
+            (looks_like_userinfo(before, true)
+                && looks_like_authority(after, has_scheme && !before.contains('/')))
+            .then_some(after)
+        })
+        .or_else(|| {
+            without_digest.rmatch_indices('@').find_map(|(idx, _)| {
+                let before = &without_digest[..idx];
+                let after = &without_digest[idx + 1..];
+                (looks_like_userinfo(before, false) && !after.is_empty() && !after.ends_with(':'))
+                    .then_some(after)
+            })
+        })
+        .unwrap_or(without_digest);
+
+    match prefix {
+        Some(scheme) => format!("{scheme}://{stripped}{digest}"),
+        None => format!("{stripped}{digest}"),
+    }
+}
+
+/// Splits an RFC 3986 URI scheme (`[A-Za-z][A-Za-z0-9+.-]*://`) so credentials like
+/// `user:pa://ss@host/img` are never mistaken for a scheme.
+fn strip_valid_scheme(image: &str) -> (Option<&str>, &str) {
+    let Some((scheme, after)) = image.split_once("://") else {
+        return (None, image);
+    };
+    let mut bytes = scheme.bytes();
+    let valid = bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
+        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'));
+    if valid {
+        (Some(scheme), after)
+    } else {
+        (None, image)
+    }
+}
+
+fn split_oci_digest(reference: &str) -> (&str, &str) {
+    const DIGEST_ALGOS: &[&str] = &["sha256", "sha384", "sha512", "blake3", "sha1", "md5"];
+    let Some(at) = reference.rfind('@') else {
+        return (reference, "");
+    };
+    let tail = &reference[at + 1..];
+    if tail.contains('/') {
+        return (reference, "");
+    }
+
+    let is_digest = match tail.split_once(':') {
+        Some((algo, hex)) => {
+            DIGEST_ALGOS.contains(&algo)
+                && !hex.is_empty()
+                && hex.bytes().all(|b| b.is_ascii_hexdigit())
+        }
+        None => DIGEST_ALGOS.contains(&tail),
+    };
+    if is_digest {
+        (&reference[..at], &reference[at..])
+    } else {
+        (reference, "")
+    }
+}
+
+fn looks_like_userinfo(before: &str, allow_bare_user: bool) -> bool {
+    if before.is_empty() {
+        return false;
+    }
+
+    match before.split_once(':') {
+        Some((user, pass)) => !user.contains('/') && !is_port_prefix(pass),
+        None => allow_bare_user && !before.contains('/'),
+    }
+}
+
+fn is_port_prefix(pass: &str) -> bool {
+    let Some((port, _)) = pass.split_once('/') else {
+        return false;
+    };
+    !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok()
+}
+
+fn looks_like_authority(after: &str, allow_bare_host: bool) -> bool {
+    if after.is_empty() {
+        return false;
+    }
+
+    if let Some((host, _)) = after.split_once('/') {
+        return !host.is_empty();
+    }
+
+    if let Some((host, port)) = after.split_once(':') {
+        return !host.is_empty()
+            && !port.is_empty()
+            && port.bytes().all(|b| b.is_ascii_digit())
+            && port.parse::<u16>().is_ok();
+    }
+
+    allow_bare_host
 }

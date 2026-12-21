@@ -1,6 +1,8 @@
 //! Per-service Dockerfile and deployment shell script discovery for allowlisted summary and
 //! #246 `hadolint`/`shellcheck` reuse.
 
+use std::mem;
+
 use sych_core::deploy_context::{
     ArtifactRevision, AttachedArtifact, ContextCategory, DeploymentSummary,
 };
@@ -157,23 +159,68 @@ fn parse_dockerfile_summary(text: &str) -> (Vec<u16>, Vec<String>) {
                     }
                 }
             }
-        } else if keyword.eq_ignore_ascii_case("ENV")
-            && let Some(first_arg) = words.next()
-        {
-            let mut push_name = |name: &str| {
-                if !name.is_empty() && !env_names.iter().any(|x| x == name) {
-                    env_names.push(name.to_owned());
-                }
-            };
-            push_name(first_arg.split('=').next().unwrap_or_default());
-            for arg in words {
-                if let Some((name, _)) = arg.split_once('=') {
-                    push_name(name);
+        } else if keyword.eq_ignore_ascii_case("ENV") {
+            let rest = trimmed[keyword.len()..].trim_start();
+            let args = split_dockerfile_args(rest);
+            if let Some(first_arg) = args.first() {
+                let first_assignment = first_arg.contains('=');
+                let mut push_name = |name: &str| {
+                    if !name.is_empty() && !env_names.iter().any(|x| x == name) {
+                        env_names.push(name.to_owned());
+                    }
+                };
+                push_name(first_arg.split('=').next().unwrap_or_default());
+                if first_assignment {
+                    for arg in &args[1..] {
+                        if let Some((name, _)) = arg.split_once('=') {
+                            push_name(name);
+                        }
+                    }
                 }
             }
         }
     }
     (ports, env_names)
+}
+
+fn split_dockerfile_args(rest: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut escape = false;
+    for ch in rest.chars() {
+        if escape {
+            current.push(ch);
+            escape = false;
+            continue;
+        }
+
+        if ch == '\\' && quote != Some('\'') {
+            escape = true;
+            continue;
+        }
+
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            } else {
+                current.push(ch);
+            }
+        } else if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+        } else if ch.is_whitespace() {
+            if !current.is_empty() {
+                args.push(mem::take(&mut current));
+            }
+        } else {
+            current.push(ch);
+        }
+    }
+    if !current.is_empty() {
+        args.push(current);
+    }
+
+    args
 }
 
 fn safe_dockerfile_end_line(text: &str, max_span_lines: u32) -> Option<u32> {
@@ -222,9 +269,18 @@ COPY services/orders /app/orders
 
     #[test]
     fn parse_dockerfile_summary_handles_tabs_commas_and_multi_env() {
-        let df = "FROM alpine\nEXPOSE\t8080,8443/tcp 9090\nENV\tLOG_LEVEL=info RUST_LOG=debug\n";
+        let df = "\
+FROM alpine
+EXPOSE\t8080,8443/tcp 9090
+ENV\tLOG_LEVEL=info RUST_LOG=debug
+ENV CFLAGS -DFOO=1
+ENV QUOTED=\"a b=c\" AFTER_QUOTED=1
+";
         let (ports, envs) = parse_dockerfile_summary(df);
         assert_eq!(ports, [8080, 8443, 9090]);
-        assert_eq!(envs, ["LOG_LEVEL", "RUST_LOG"]);
+        assert_eq!(
+            envs,
+            ["LOG_LEVEL", "RUST_LOG", "CFLAGS", "QUOTED", "AFTER_QUOTED"]
+        );
     }
 }

@@ -6,7 +6,7 @@ use sych_core::deploy_context::{
     ArtifactRevision, AttachedArtifact, ContextCategory, DeploymentSummary,
 };
 
-use super::{ServiceInfraCollector, secrets_in_path};
+use super::{ServiceInfraCollector, format_omitted_secret, secrets_in_path};
 use crate::deploy_context::mapping::{path_matches_tokens, token_matches_identifier};
 
 impl ServiceInfraCollector<'_> {
@@ -140,12 +140,11 @@ impl ServiceInfraCollector<'_> {
                 self.colocated(&sec.path)
                     || path_matches_tokens(sec.path.as_str(), &self.svc.tokens)
             };
-            if belongs
-                && !self
-                    .manifests
-                    .iter()
-                    .any(|m| m.path == sec.path && !m.omitted_secrets.is_empty())
-            {
+            let notice = format_omitted_secret(sec);
+            let already_covered = self.manifests.iter().any(|m| {
+                m.path == sec.path && m.omitted_secrets.iter().any(|entry| entry == &notice)
+            });
+            if belongs && !already_covered {
                 if self.manifests.len() >= self.bounds.spans {
                     omitted_overflow += 1;
                     continue;
@@ -161,10 +160,7 @@ impl ServiceInfraCollector<'_> {
                     },
                     code_ref: None,
                     summary: format!("{} `{}` (secret body omitted)", sec.kind, sec.name),
-                    omitted_secrets: vec![format!(
-                        "{} `{}` (lines {}-{}): body omitted by secret hygiene",
-                        sec.kind, sec.name, sec.start_line, sec.end_line
-                    )],
+                    omitted_secrets: vec![notice],
                 });
             }
         }

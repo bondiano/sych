@@ -61,9 +61,11 @@ impl ServiceInfraCollector<'_> {
                             )
                     })
             });
+            let binding_ns_ok =
+                b.kind == "ClusterRoleBinding" || self.ns_ok(b.namespace.as_deref());
             let belongs = sa_match
                 || (has_explicit_perms && self.explicit_perm(&b.path))
-                || (!has_explicit_perms && self.colocated(&b.path));
+                || (!has_explicit_perms && binding_ns_ok && self.colocated(&b.path));
             if !belongs {
                 continue;
             }
@@ -92,7 +94,10 @@ impl ServiceInfraCollector<'_> {
                 let subj = b
                     .subjects
                     .iter()
-                    .map(|(k, n, _)| format!("{k}/{n}"))
+                    .map(|(k, n, ns)| match ns.as_deref() {
+                        Some(ns) => format!("{k}/{ns}/{n}"),
+                        None => format!("{k}/{n}"),
+                    })
                     .collect::<Vec<_>>()
                     .join(", ");
                 self.permission_summaries.push(PermissionSummary {
