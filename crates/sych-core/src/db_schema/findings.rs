@@ -197,6 +197,7 @@ fn build_finding(
         limitations,
         suggested_change: None,
         also: Vec::new(),
+        proposed_by: Vec::new(),
     }
 }
 
@@ -265,6 +266,7 @@ fn exclusion_finding(
         limitations,
         suggested_change: None,
         also: Vec::new(),
+        proposed_by: Vec::new(),
     }
 }
 

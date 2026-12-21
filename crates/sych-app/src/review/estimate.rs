@@ -172,12 +172,13 @@ pub fn of(
 
     let fast_static = depth.is_some_and(|d| d.selected_mode == ReviewDepthMode::FastStatic);
     let skip_role = (fast_static || scope == EstimateScope::Project).then_some(Role::RiskAuditor);
+    let panel_slots = routing.plan.reviewer_panel.len().max(1);
     estimate.routes = routes(routing, skip_role);
     estimate.calls = match scope {
         EstimateScope::Change => vec![
             Calls {
                 pass: "discovery",
-                up_to: Some(plan.scope.units.len()),
+                up_to: Some(plan.scope.units.len() * panel_slots),
             },
             Calls {
                 pass: "rule review",
@@ -195,7 +196,7 @@ pub fn of(
         EstimateScope::Project => vec![
             Calls {
                 pass: "discovery",
-                up_to: Some(plan.scope.units.len()),
+                up_to: Some(plan.scope.units.len() * panel_slots),
             },
             Calls {
                 pass: "verification and repair",
@@ -213,13 +214,17 @@ pub fn of(
 }
 
 fn routes(routing: &Routing, skip_role: Option<Role>) -> Vec<RouteBound> {
-    let names: BTreeSet<&String> = routing
+    let mut names: BTreeSet<&String> = routing
         .plan
         .chains
         .iter()
         .filter(|(role, _)| Some(**role) != skip_role)
         .flat_map(|(_, chain)| chain)
         .collect();
+    if skip_role != Some(Role::Reviewer) {
+        names.extend(routing.plan.reviewer_panel.iter().flatten());
+    }
+
     names
         .into_iter()
         .filter_map(|name| routing.profiles.get(name)?.as_ref().ok())

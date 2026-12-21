@@ -9,6 +9,7 @@ use anyhow::Context;
 
 use sych_adapters::git::{LocalHead, LocalSnapshot};
 use sych_adapters::{error_contract, execution, rule_checks as adapter_checks, syntax};
+use sych_core::analysis::Discovered;
 use sych_core::analysis::intent::{clean_intent, strip_intent_controls};
 use sych_core::architecture::ArchitectureFacts;
 use sych_core::broker::{Limits, RelatedContext};
@@ -40,7 +41,9 @@ use crate::{ci, config, semantic, snapshot, storage};
 mod checkpoints;
 mod db_schema;
 mod estimate;
+mod gaps;
 mod outcome;
+mod persist;
 mod project;
 mod project_history;
 mod request;
@@ -338,16 +341,24 @@ fn model_profile(
         return Err(Failure::invalid("--fake-responses only works with --models fake").into());
     }
 
-    let roles: &[Role] = if args.project.is_some() {
-        &PROJECT_REVIEW_ROLES
+    let (roles, panel_scope): (&[Role], backend::PanelScope) = if args.project.is_some() {
+        (&PROJECT_REVIEW_ROLES, backend::PanelScope::Project)
     } else {
-        &REVIEW_ROLES
+        (&REVIEW_ROLES, backend::PanelScope::Change)
     };
-    let routing = backend::routing_for(config, server, selected, deep, args.run_mode, roles)
-        .map_err(|e| match e {
-            ResolveError::Invalid(e) => Failure::invalid(redact(&e)),
-            ResolveError::Credentials(e) => Failure::permission(e),
-        })?;
+    let routing = backend::routing_for(
+        config,
+        server,
+        selected,
+        deep,
+        args.run_mode,
+        roles,
+        panel_scope,
+    )
+    .map_err(|e| match e {
+        ResolveError::Invalid(e) => Failure::invalid(redact(&e)),
+        ResolveError::Credentials(e) => Failure::permission(e),
+    })?;
     Ok(Some(routing))
 }
 
@@ -512,17 +523,26 @@ pub enum Reviewed {
     Estimate(Box<Estimate>),
 }
 
+/// What an evaluation review returns: the report plus raw pre-filter discoveries and candidates.
+pub struct EvalOutcome {
+    pub report: Report,
+    pub candidates: Vec<Candidate>,
+    pub searched: Vec<usize>,
+    pub discovered: Vec<Discovered>,
+    pub panel_size: usize,
+}
+
 /// The output of a review that was asked to run.
-fn ran(reviewed: Outcome) -> anyhow::Result<(Report, Vec<Candidate>, Vec<usize>)> {
+fn ran(reviewed: Outcome) -> anyhow::Result<EvalOutcome> {
     match reviewed {
-        Outcome::Ran(report, candidates, searched) => Ok((*report, candidates, searched)),
+        Outcome::Ran(outcome) => Ok(*outcome),
         Outcome::Estimated(_) => anyhow::bail!("an estimate came back where a review was asked"),
     }
 }
 
 /// What [`execute`] returns.
 enum Outcome {
-    Ran(Box<Report>, Vec<Candidate>, Vec<usize>),
+    Ran(Box<EvalOutcome>),
     Estimated(Box<Estimate>),
 }
 
@@ -541,16 +561,16 @@ pub fn run_local_cli(mut args: Request, local_head: Option<LocalHead>) -> anyhow
 
     let target = Target::local(&args, kind, local_head);
     Ok(match execute(&args, None, target)? {
-        Outcome::Ran(report, ..) => Reviewed::Report(report),
+        Outcome::Ran(outcome) => Reviewed::Report(Box::new(outcome.report)),
         Outcome::Estimated(estimate) => Reviewed::Estimate(estimate),
     })
 }
 
-/// Runs an evaluation, returning all candidates and the packets a finished discovery searched.
+/// Runs an evaluation, returning all candidates, pre-filter discoveries, and searched packets.
 pub fn run_with_candidates(
     args: &Request,
     store: Option<StoreConfig>,
-) -> anyhow::Result<(Report, Vec<Candidate>, Vec<usize>)> {
+) -> anyhow::Result<EvalOutcome> {
     ran(execute(
         args,
         store,
@@ -565,7 +585,7 @@ pub fn run_claimed(
     run: RunHandle,
     cancel: watch::Receiver<bool>,
 ) -> anyhow::Result<Report> {
-    ran(execute(args, Some(store), Target::Claimed { run, cancel })?).map(|(report, ..)| report)
+    ran(execute(args, Some(store), Target::Claimed { run, cancel })?).map(|outcome| outcome.report)
 }
 
 #[tracing::instrument(name = "review", skip_all, fields(base = %args.comparison.base, head = %args.comparison.head))]
@@ -921,9 +941,11 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         context_packets: saved.packets,
         review_result: saved.result,
     };
-    Ok(Outcome::Ran(
-        Box::new(report),
-        saved.candidates,
-        saved.searched,
-    ))
+    Ok(Outcome::Ran(Box::new(EvalOutcome {
+        report,
+        candidates: saved.candidates,
+        searched: saved.searched,
+        discovered: saved.discovered,
+        panel_size: saved.panel_size,
+    })))
 }

@@ -2,6 +2,7 @@
 //! and the checks that turn its answer into candidates, assessments and findings. Model text
 //! never sets a final status by itself; the reducer still decides the result.
 
+mod aggregation;
 mod assess;
 mod context;
 mod discovery;
@@ -16,6 +17,9 @@ mod search_context;
 pub mod tour_prompt;
 mod verify;
 
+pub use aggregation::{
+    CLUSTER_LINE_WINDOW, CandidateCluster, cluster_candidates, filter_by_votes, merge_provenance,
+};
 pub use assess::{
     AssessmentOutput, AssessmentRecord, CriterionRecord, CriterionResult, CriterionStatus,
     ProposedStatus, not_assessed, unknown, unseen_violation, validate as validate_assessment,

@@ -12,7 +12,9 @@ use sych_core::analysis::{PriorRevisionContext, packet_evidence};
 use sych_core::broker::{
     BrokerInput, EvidencePacket, Limits as BrokerLimits, SeedMode, build_packets,
 };
-use sych_core::config::{Budgets, EffectiveConfig, PolicyDiff, PolicyInput, ServerInput};
+use sych_core::config::{
+    AggregationMode, Budgets, EffectiveConfig, PolicyDiff, PolicyInput, ServerInput,
+};
 use sych_core::effects::EffectLedger;
 use sych_core::model::{ModelReply, ModelRequest, ProviderError, Speaker};
 use sych_core::{
@@ -177,6 +179,9 @@ pub async fn run_engine(
         discovery_scope: DiscoveryScope::AllUnits,
         review_scope: ReviewScope::Change,
         expansion_rounds: 0,
+        aggregation_mode: AggregationMode::Evidence,
+        min_votes: None,
+        panel_expansion_rounds: 0,
         intent: None,
         parallel: 1,
         language: ReviewLanguage::En,

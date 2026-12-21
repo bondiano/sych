@@ -2,8 +2,9 @@
 
 use super::server::{Mode, ServerConfig};
 use super::{
-    Adapter, Fallback, Models, OPENCODE_GO_ENDPOINT, Problems, Provider, Role, RunMode,
-    SIWC_ENDPOINT, Transport, ZAI_CODING_ENDPOINT, endpoint,
+    Adapter, Aggregation, AggregationMode, Fallback, MAX_PANEL_SLOTS, Models, OPENCODE_GO_ENDPOINT,
+    Problems, Provider, ReviewerSpec, Role, RunMode, SIWC_ENDPOINT, Transport, ZAI_CODING_ENDPOINT,
+    endpoint,
 };
 
 impl ServerConfig {
@@ -88,6 +89,74 @@ impl ServerConfig {
         }
         if let Some(fallback) = &m.fallback {
             Self::validate_fallback(m, p, fallback);
+        }
+
+        if let Some(aggregation) = &m.aggregation {
+            Self::validate_aggregation(m, p, aggregation);
+        }
+    }
+
+    fn validate_aggregation(m: &Models, p: &mut Problems<'_>, agg: &Aggregation) {
+        let check_list = |p: &mut Problems<'_>, field: &str, specs: &[ReviewerSpec]| -> usize {
+            let mut total: usize = 0;
+            for (i, spec) in specs.iter().enumerate() {
+                p.check(
+                    m.profiles.contains_key(&spec.profile),
+                    format!("models.aggregation.{field}[{i}].profile"),
+                    &format!("unknown profile `{}`", spec.profile),
+                );
+                p.check(
+                    spec.repeat >= 1
+                        && usize::try_from(spec.repeat).unwrap_or(usize::MAX) <= MAX_PANEL_SLOTS,
+                    format!("models.aggregation.{field}[{i}].repeat"),
+                    &format!("must be between 1 and {MAX_PANEL_SLOTS}"),
+                );
+                total = total.saturating_add(usize::try_from(spec.repeat).unwrap_or(usize::MAX));
+            }
+            p.check(
+                total <= MAX_PANEL_SLOTS,
+                format!("models.aggregation.{field}"),
+                &format!("expanded panel has {total} slots; maximum is {MAX_PANEL_SLOTS}"),
+            );
+            total
+        };
+
+        let change_slots = check_list(p, "reviewers", &agg.reviewers);
+        let project_slots = agg
+            .project_reviewers
+            .as_deref()
+            .map(|specs| check_list(p, "project_reviewers", specs));
+
+        match agg.mode {
+            AggregationMode::Evidence => {
+                p.check(
+                    agg.min_votes.is_none(),
+                    "models.aggregation.min_votes",
+                    "only allowed when models.aggregation.mode is `vote_then_evidence`",
+                );
+            }
+            AggregationMode::VoteThenEvidence => {
+                let Some(min_votes) = agg.min_votes else {
+                    p.push(
+                        "models.aggregation.min_votes",
+                        "required when models.aggregation.mode is `vote_then_evidence`",
+                    );
+                    return;
+                };
+                p.check(
+                    min_votes >= 1,
+                    "models.aggregation.min_votes",
+                    "must be at least 1",
+                );
+                let max_slots = change_slots.max(project_slots.unwrap_or(0)).max(1);
+                p.check(
+                    usize::try_from(min_votes).unwrap_or(usize::MAX) <= max_slots,
+                    "models.aggregation.min_votes",
+                    &format!(
+                        "exceeds the configured panel size ({max_slots}); no candidate could ever pass"
+                    ),
+                );
+            }
         }
     }
 

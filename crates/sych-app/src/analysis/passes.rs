@@ -2,17 +2,18 @@
 
 use sych_core::analysis::{
     AssessmentOutput, AssessmentRecord, Context, ContextAsk, Discovered, DiscoveryOutput,
-    HistoryRole, ReviewOutput, Verified, VerifyOutput, context_asks, drop_fixture_claims,
-    effect_asks, intent, not_assessed, prompts, refuting_asks, unseen_violation,
-    validate_assessment, validate_discovery, validate_verdicts,
+    HistoryRole, ReviewOutput, drop_fixture_claims, intent, not_assessed, prompts,
+    unseen_violation, validate_assessment, validate_discovery,
 };
 use sych_core::broker::{Ops, REQUIRED_OVER_BUDGET, unseen_spans};
 use sych_core::config::Role;
-use sych_core::model::{Ledger, MODEL_QUOTA_EXHAUSTED, ModelProvider, Prompt, TaskFailure};
-use sych_core::{Candidate, CodeRef, ObligationId, PlannedObligation, VerificationStatus};
+use sych_core::model::{
+    HopOutcome, Ledger, MODEL_QUOTA_EXHAUSTED, ModelProvider, Prompt, RoutedOutcome, TaskFailure,
+};
+use sych_core::{CandidateProvenance, ObligationId, PlannedObligation};
 
 use super::parts::{BatchRules, note, record};
-use super::redo::{turned_away, turned_away_pass};
+use super::redo::turned_away_pass;
 use super::{AskAnswer, Engine, MAX_REFS_PER_ANSWER, Outcome, Pass, PassStatus};
 
 pub(super) const QUOTA_MESSAGE: &str = "Model usage limit reached. Increase the provider limit or top up your balance, then rerun the review.";
@@ -166,6 +167,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             rules.all_rule_ids(),
             &outcome,
         );
+        let provenance = self.proposer_provenance(0, Role::Reviewer, &outcome);
         let (assessments, discovery) = match outcome.value {
             Ok(output) => {
                 let (assessments, discovery) = output.split();
@@ -207,18 +209,87 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         let ids = rules.obligation_ids();
         let prefs = rules.preference_ids();
         let key = format!("{}:{batch:?}", prompts::REVIEW);
-        let found = discovery.map(|d| Discovered {
-            batch: batch.to_vec(),
-            ..drop_fixture_claims(
-                validate_discovery(d, &key, &context, &ids, &prefs, self.snap),
-                self.fixture_paths,
-            )
+        let found = discovery.map(|d| {
+            let mut found = Discovered {
+                batch: batch.to_vec(),
+                slot: Some(0),
+                profile: Some(provenance.profile.clone()),
+                model: provenance.model.clone(),
+                ..drop_fixture_claims(
+                    validate_discovery(d, &key, &context, &ids, &prefs, self.snap),
+                    self.fixture_paths,
+                )
+            };
+            for candidate in &mut found.candidates {
+                candidate.provenance = Some(provenance.clone());
+            }
+            found
         });
         if let Some(found) = &found {
             note(found, out);
         }
 
         (context, found)
+    }
+
+    fn proposer_provenance<T>(
+        &self,
+        slot: u32,
+        role: Role,
+        outcome: &RoutedOutcome<T>,
+    ) -> CandidateProvenance {
+        if let Some(attempt) = outcome.attempts.last() {
+            return CandidateProvenance {
+                slot,
+                profile: attempt.profile.clone(),
+                model: attempt
+                    .resolved_model
+                    .clone()
+                    .or_else(|| Some(attempt.requested_model.clone())),
+                attempt_id: Some(attempt.attempt_id),
+            };
+        }
+
+        if let Some(hop) = outcome
+            .hops
+            .iter()
+            .rev()
+            .find(|h| matches!(h.outcome, HopOutcome::Reused { .. }))
+        {
+            let model = self
+                .router
+                .hops
+                .get(&hop.profile)
+                .and_then(|r| r.as_ref().ok())
+                .map(|h| h.route.model.clone());
+            return CandidateProvenance {
+                slot,
+                profile: hop.profile.clone(),
+                model,
+                attempt_id: None,
+            };
+        }
+
+        let profile = self
+            .router
+            .plan
+            .chains
+            .get(&role)
+            .and_then(|c| c.first())
+            .cloned()
+            .unwrap_or_else(|| "unknown".into());
+        let model = self
+            .router
+            .hops
+            .get(&profile)
+            .and_then(|r| r.as_ref().ok())
+            .map(|h| h.route.model.clone());
+        CandidateProvenance {
+            slot,
+            profile,
+            model,
+            attempt_id: None,
+        }
     }
 
     /// A search over `batch` that leaves `kept` attempts to later passes.
@@ -233,6 +304,24 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         kept: u32,
         out: &mut Outcome,
     ) -> Option<Discovered> {
+        self.discover_slot(batch, obligation, prompt, context, rules, kept, None, out)
+            .await
+    }
+
+    /// A search over `batch` for either the default role chain (`slot: None`) or an explicit
+    /// reviewer panel slot (`slot: Some((slot_index, chain))`).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn discover_slot(
+        &self,
+        batch: &[usize],
+        obligation: Option<ObligationId>,
+        prompt: &Prompt,
+        context: &Context,
+        rules: &BatchRules<'_>,
+        kept: u32,
+        slot: Option<(u32, &[String])>,
+        out: &mut Outcome,
+    ) -> Option<Discovered> {
         // The obligation-bound search is the high-risk audit; it may escalate to premium.
         let role = if obligation.is_some() {
             Role::RiskAuditor
@@ -241,14 +330,41 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         };
         let router = &self.router;
         // A cut multi-unit search is split by the engine instead of asked again.
-        let outcome = if batch.len() > 1 {
-            router
-                .splittable::<DiscoveryOutput>(role, prompt, "discovery", kept)
-                .await
-        } else {
-            router
-                .leaving::<DiscoveryOutput>(role, prompt, "discovery", kept)
-                .await
+        let outcome = match (slot, batch.len() > 1) {
+            (Some((idx, chain)), true) => {
+                router
+                    .splittable_chain::<DiscoveryOutput>(
+                        role,
+                        chain,
+                        Some(idx),
+                        prompt,
+                        "discovery",
+                        kept,
+                    )
+                    .await
+            }
+            (Some((idx, chain)), false) => {
+                router
+                    .leaving_chain::<DiscoveryOutput>(
+                        role,
+                        chain,
+                        Some(idx),
+                        prompt,
+                        "discovery",
+                        kept,
+                    )
+                    .await
+            }
+            (None, true) => {
+                router
+                    .splittable::<DiscoveryOutput>(role, prompt, "discovery", kept)
+                    .await
+            }
+            (None, false) => {
+                router
+                    .leaving::<DiscoveryOutput>(role, prompt, "discovery", kept)
+                    .await
+            }
         };
         record(
             out,
@@ -258,17 +374,28 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             rules.all_rule_ids(),
             &outcome,
         );
-        let key = format!("{}:{batch:?}", prompt.template);
+        let slot_index = slot.map_or(0, |(idx, _)| idx);
+        let key = match slot {
+            Some((idx, _)) => format!("{}:{batch:?}:slot{idx}", prompt.template),
+            None => format!("{}:{batch:?}", prompt.template),
+        };
         let ids = rules.obligation_ids();
         let prefs = rules.preference_ids();
-        let found = Discovered {
+        let provenance = self.proposer_provenance(slot_index, role, &outcome);
+        let mut found = Discovered {
             batch: batch.to_vec(),
             audit: obligation,
+            slot: Some(slot_index),
+            profile: Some(provenance.profile.clone()),
+            model: provenance.model.clone(),
             ..drop_fixture_claims(
                 validate_discovery(outcome.value.ok()?, &key, context, &ids, &prefs, self.snap),
                 self.fixture_paths,
             )
         };
+        for candidate in &mut found.candidates {
+            candidate.provenance = Some(provenance.clone());
+        }
         note(&found, out);
         Some(found)
     }
@@ -299,182 +426,5 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                 limitations: answered.limitations,
             });
         }
-    }
-
-    /// Verdicts for `found`, shown the names their removed BASE lines lose and where an effect
-    /// gone from their files happens now; the verifier's
-    /// context asks are answered once and the candidates it left UNRESOLVED are verified again
-    /// with the answers.
-    pub(super) async fn verify(
-        &self,
-        batch: &[usize],
-        rules: &BatchRules<'_>,
-        mut context: Context,
-        found: Option<Discovered>,
-        out: &mut Outcome,
-    ) {
-        let Some(found) = found.filter(|f| !f.candidates.is_empty()) else {
-            return;
-        };
-        if !self.verify {
-            out.candidates.extend(found.candidates);
-            return;
-        }
-
-        let audit = found.audit;
-        let anchors: Vec<&CodeRef> = found.candidates.iter().flat_map(|c| &c.anchors).collect();
-        // The moves block came with the discovery context this one extends.
-        context.add_lost_names(&anchors, &self.snap.manifest, self.snap);
-        // Searches, not model calls: where an effect gone from these files happens now.
-        let moved = effect_asks(&self.facts.ledger.entries, &found.candidates);
-        self.answer(batch[0], &moved, &mut context, out);
-        let mut first = self.part();
-        let round = match self
-            .verify_round(
-                batch,
-                rules,
-                audit,
-                &context,
-                found.candidates.clone(),
-                &mut first,
-            )
-            .await
-        {
-            // Turned away by the provider, it is asked once more after the cooldown.
-            Err(failure) if turned_away(&failure) && self.rested().await => {
-                out.absorb_cut(first);
-                self.verify_round(batch, rules, audit, &context, found.candidates.clone(), out)
-                    .await
-            }
-            round => {
-                out.absorb(first);
-                round
-            }
-        };
-        let (asks, mut verified) = match round {
-            Ok(round) => round,
-            Err(failure) => {
-                for mut candidate in found.candidates {
-                    candidate.verification_status = VerificationStatus::Unresolved;
-                    candidate
-                        .limitations
-                        .push(format!("verification failed: {failure:?}"));
-                    out.candidates.push(candidate);
-                }
-                return;
-            }
-        };
-        // As the first round left them, so the second appends to their verdict history.
-        let open: Vec<Candidate> = verified
-            .candidates
-            .iter()
-            .filter(|c| c.verification_status == VerificationStatus::Unresolved)
-            .cloned()
-            .collect();
-        // Left open without a question, a claim is still searched for what refutes it.
-        let asks = if asks.is_empty() {
-            refuting_asks(&open)
-        } else {
-            asks
-        };
-        if !asks.is_empty() && !open.is_empty() {
-            self.answer(batch[0], &asks, &mut context, out);
-            // A failed second round keeps the first verdicts.
-            if let Ok((_, again)) = self
-                .verify_round(batch, rules, audit, &context, open, out)
-                .await
-            {
-                verified
-                    .candidates
-                    .retain(|c| !again.candidates.iter().any(|a| a.id == c.id));
-                verified.candidates.extend(again.candidates);
-                verified.findings.extend(again.findings);
-            }
-        }
-
-        out.candidates.extend(verified.candidates);
-        out.findings.extend(verified.findings);
-    }
-
-    /// One verifier call over `candidates`: the answered asks and the validated verdicts.
-    async fn verify_round(
-        &self,
-        batch: &[usize],
-        rules: &BatchRules<'_>,
-        audit: Option<ObligationId>,
-        context: &Context,
-        candidates: Vec<Candidate>,
-        out: &mut Outcome,
-    ) -> Result<(Vec<ContextAsk>, Verified), TaskFailure> {
-        let prompt = self.with_prior(
-            prompts::verify(context, &candidates, &rules.obligations, &rules.preferences),
-            batch,
-            rules,
-            HistoryRole::Verifier,
-        );
-        let outcome = self
-            .router
-            .structured::<VerifyOutput>(Role::Verifier, &prompt, "candidate_verdicts")
-            .await;
-        let mut rule_ids: Vec<String> = candidates
-            .iter()
-            .flat_map(|c| {
-                let ob_rules = c.obligation_ids.iter().filter_map(|id| {
-                    self.plan
-                        .obligations
-                        .iter()
-                        .find(|o| o.obligation.id == *id)
-                        .map(|o| o.obligation.rule_id.clone())
-                });
-                ob_rules.chain(c.preference_ids.iter().cloned())
-            })
-            .collect();
-        if let Some(audit_id) = audit
-            && let Some(ob) = self
-                .plan
-                .obligations
-                .iter()
-                .find(|o| o.obligation.id == audit_id)
-        {
-            rule_ids.push(ob.obligation.rule_id.clone());
-        }
-
-        rule_ids.sort();
-        rule_ids.dedup();
-        record(out, prompts::VERIFY, batch, audit, rule_ids, &outcome);
-        let scope = batch
-            .iter()
-            .flat_map(|&i| &self.packets[i].request.review_unit_ids)
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join(",");
-        // The last attempt is the accepted one; a checkpoint answer has none.
-        let attempt = outcome.attempts.last().map(|a| a.attempt_id);
-        let output = outcome.value?;
-        let known: Vec<usize> = candidates.iter().map(|c| c.verdicts.len()).collect();
-        let obligation_rules: Vec<_> = self
-            .plan
-            .obligations
-            .iter()
-            .map(|o| (o.obligation.id, o.obligation.rule_id.as_str()))
-            .collect();
-        let mut verified = validate_verdicts(
-            &output,
-            candidates,
-            context,
-            self.snap,
-            &self.known,
-            &obligation_rules,
-            &scope,
-        );
-        for (candidate, before) in verified.candidates.iter_mut().zip(known) {
-            if candidate.verdicts.len() > before
-                && let Some(record) = candidate.verdicts.last_mut()
-            {
-                record.attempt_id = attempt;
-            }
-        }
-        let (asks, _) = context_asks(output.context_requests);
-        Ok((asks, verified))
     }
 }

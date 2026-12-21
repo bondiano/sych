@@ -21,6 +21,30 @@ pub enum VerificationStatus {
     Unresolved,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct CandidateProvenance {
+    /// Zero-based reviewer slot index within the panel (`0` for a single reviewer).
+    pub slot: u32,
+    /// Configured model profile that produced the candidate.
+    pub profile: String,
+    /// Resolved model identifier, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Accepted generation attempt id; none when a stored checkpoint answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt_id: Option<AttemptId>,
+}
+
+/// Pre-filter outcome of a candidate before verification.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "disposition", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PreFilterDisposition {
+    /// Kept and forwarded to the verifier.
+    Kept,
+    /// Filtered out before verification because its cluster fell short of `min_votes`.
+    BelowVoteThreshold { votes: u32, threshold: u32 },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Candidate {
     pub id: CandidateId,
@@ -47,6 +71,18 @@ pub struct Candidate {
     /// The verifier's answers about it, one per round, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub verdicts: Vec<VerdictRecord>,
+    /// Pre-filter proposer provenance (reviewer slot, profile, resolved model, attempt).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provenance: Option<CandidateProvenance>,
+    /// Deterministic cluster identifier assigned when a panel aggregates multiple slots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster_id: Option<String>,
+    /// Distinct reviewer slots whose candidates clustered with this one before filtering.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supporters: Vec<CandidateProvenance>,
+    /// Pre-filter disposition before verification, when panel filtering ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_filter: Option<PreFilterDisposition>,
 }
 
 impl Candidate {
@@ -162,6 +198,9 @@ pub struct Finding {
     /// comment per location, no claim lost.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub also: Vec<AlsoFinding>,
+    /// Reviewer slots that proposed this confirmed finding (and any duplicates merged into it).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proposed_by: Vec<CandidateProvenance>,
 }
 
 /// A confirmed finding merged into an overlapping, at least as severe one.

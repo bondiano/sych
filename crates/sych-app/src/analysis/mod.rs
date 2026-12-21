@@ -14,7 +14,7 @@ use sych_core::analysis::{
     self, AssessmentRecord, Discovered, PriorRevisionContext, merge_overlapping, prompts,
 };
 use sych_core::broker::{EvidencePacket, OpStatus};
-use sych_core::config::{BillingKind, Enforcement, ReasoningEffort, Role};
+use sych_core::config::{AggregationMode, BillingKind, Enforcement, ReasoningEffort, Role};
 use sych_core::model::{
     AttemptRecord, HopRecord, Ledger, ModelProvider, RoutePlan, Router, TaskFailure,
 };
@@ -29,6 +29,7 @@ mod parts;
 mod passes;
 mod redo;
 mod replay;
+mod verify;
 
 use parts::{Assessing, BatchRules, Combined, Task};
 use redo::{cut_short, refused};
@@ -172,6 +173,12 @@ pub struct Engine<'a, P, L> {
     pub review_scope: ReviewScope,
     /// Further discovery rounds a batch may earn with answered asks (`context.expansion_rounds`).
     pub expansion_rounds: u32,
+    /// Multi-reviewer aggregation mode (`Evidence` default, or `VoteThenEvidence`).
+    pub aggregation_mode: AggregationMode,
+    /// Distinct reviewer votes required when `aggregation_mode` is `VoteThenEvidence`.
+    pub min_votes: Option<u32>,
+    /// Override of `discovery_expansion` rounds when a reviewer panel has >1 slot (`0` default).
+    pub panel_expansion_rounds: u32,
     /// The author's description of the change, for the discovery, review and expansion prompts
     /// ([`analysis::intent::with_intent`]); no verifier and no risk audit sees it.
     pub intent: Option<&'a str>,
@@ -194,12 +201,26 @@ fn needs_assessment(planned: &PlannedObligation) -> bool {
 }
 
 impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
+    pub(super) fn panel_slots(&self) -> usize {
+        self.router.plan.reviewer_panel.len().max(1)
+    }
+
+    pub(super) fn panel_active(&self) -> bool {
+        self.router.plan.reviewer_panel.len() > 1
+    }
+
     /// Resolved profiles of the plan in chain order, the reviewer's primary first.
     fn routes(&self) -> Vec<PlannedRoute> {
         let r = &self.router;
         let period = (r.now)().strftime("%Y-%m").to_string();
         let mut names: Vec<&String> = Vec::new();
-        for name in r.plan.chains.values().flatten() {
+        for name in r
+            .plan
+            .chains
+            .values()
+            .flatten()
+            .chain(r.plan.reviewer_panel.iter().flatten())
+        {
             if !names.contains(&name) {
                 names.push(name);
             }
@@ -255,7 +276,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         let share = self
             .router
             .limits
-            .discovery_share(batches.len() - reviews.len());
+            .discovery_share((batches.len() - reviews.len()) * self.panel_slots());
         let (assessing_keeps, audit_keeps) = (share + u32::from(share > 0), share + 1);
         // Combined and standalone calls share one queue in the obligations' order, so a tight
         // budget is spent on the required and riskier ones first.
@@ -409,11 +430,17 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
     }
 
     /// The batches that show some of `planned` whole and assess them in their one call.
+    /// Disabled when a multi-reviewer panel is active so obligation assessments stay single-pass
+    /// while defect discovery fans out across every panel slot.
     fn reviews<'s>(
         &'s self,
         batches: &'s [Vec<usize>],
         planned: &[&PlannedObligation],
     ) -> Vec<Combined<'s>> {
+        if self.panel_active() {
+            return Vec::new();
+        }
+
         batches
             .iter()
             .filter_map(|batch| {

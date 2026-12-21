@@ -50,27 +50,30 @@ pub(super) fn turned_away_pass(part: &Outcome, templates: &[&str]) -> bool {
     })
 }
 
-/// A review or discovery the provider turned away this time.
+/// A review or discovery the provider turned away this time (and no sibling slot succeeded).
 pub(super) fn refused(part: &Outcome) -> bool {
-    turned_away_pass(part, &[prompts::REVIEW, prompts::DISCOVERY])
+    part.record.discovered.is_empty()
+        && turned_away_pass(part, &[prompts::REVIEW, prompts::DISCOVERY])
 }
 
-/// A multi-unit review or discovery whose reply was cut or timed out: smaller batches may fit.
+/// A multi-unit review or discovery whose reply was cut or timed out (and no sibling slot
+/// succeeded): smaller batches may fit.
 pub(super) fn cut_short(part: &Outcome) -> bool {
-    part.record.passes.iter().any(|p| {
-        (p.template == prompts::REVIEW || p.template == prompts::DISCOVERY)
-            && p.packets.len() > 1
-            && matches!(
-                &p.status,
-                PassStatus::Failed {
-                    failure: TaskFailure::Truncated
-                        | TaskFailure::Provider {
-                            kind: ErrorKind::Timeout,
-                            ..
-                        }
-                }
-            )
-    })
+    part.record.discovered.is_empty()
+        && part.record.passes.iter().any(|p| {
+            (p.template == prompts::REVIEW || p.template == prompts::DISCOVERY)
+                && p.packets.len() > 1
+                && matches!(
+                    &p.status,
+                    PassStatus::Failed {
+                        failure: TaskFailure::Truncated
+                            | TaskFailure::Provider {
+                                kind: ErrorKind::Timeout,
+                                ..
+                            }
+                    }
+                )
+        })
 }
 
 pub(super) fn halves(batch: &[usize]) -> [Vec<usize>; 2] {

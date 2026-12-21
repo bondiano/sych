@@ -15,13 +15,13 @@ use sych_adapters::pi::{self, PiCli};
 use sych_adapters::siwc::{self, Siwc};
 
 use sych_core::config::{
-    Adapter, EnvName, FallbackTrigger, FixedFee, Profile, Provider, ReasoningEffort, Role, RunMode,
-    ServerConfig,
+    Adapter, AggregationMode, EnvName, FallbackTrigger, FixedFee, Profile, Provider,
+    ReasoningEffort, Role, RunMode, ServerConfig,
 };
 use sych_core::model::{
     Capabilities, Checkpoint, ErrorKind, Hop, Limits, ModelProvider, ModelReply, ModelRequest,
     PriceCard, PriceCatalog, ProviderError, Purpose, REVIEW_ROLES, Recheck, Route, RoutePlan,
-    Router, plan,
+    Router, plan_with_panel,
 };
 use sych_core::{Redactor, RunId, Sha256Digest, Timestamp, canonical_sha256};
 use sych_storage::TENANT_LOCAL;
@@ -305,6 +305,13 @@ fn price(
     Ok((catalog.prices.get(model).copied(), Some(catalog.revision)))
 }
 
+/// Whether routing resolves a change-review panel or a `--project` panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PanelScope {
+    Change,
+    Project,
+}
+
 /// The route plan of one run and every profile it names: resolved, or why it cannot be used.
 pub struct Routing {
     pub plan: RoutePlan,
@@ -314,6 +321,12 @@ pub struct Routing {
     pub redactor: Redactor,
     /// Digest of `models`; a dependency of every checkpoint of the run.
     pub models_revision: String,
+    /// Configured aggregation mode when `plan.reviewer_panel` has >1 slot.
+    pub aggregation_mode: AggregationMode,
+    /// Vote threshold when `aggregation_mode` is `VoteThenEvidence`.
+    pub min_votes: Option<u32>,
+    /// Override of `discovery_expansion` rounds when a panel has >1 slot (`0` by default).
+    pub panel_expansion_rounds: u32,
     /// Resolves a profile again before each hop: mode, billing, egress and credentials still
     /// hold, and the route is the one planned.
     pub recheck: Box<Recheck>,
@@ -374,7 +387,15 @@ pub fn routing(
     deep: bool,
     mode: RunMode,
 ) -> Result<Routing, ResolveError> {
-    routing_for(config, server, selected, deep, mode, &REVIEW_ROLES)
+    routing_for(
+        config,
+        server,
+        selected,
+        deep,
+        mode,
+        &REVIEW_ROLES,
+        PanelScope::Change,
+    )
 }
 
 /// Plans a run for an explicit set of [`Role`]s (e.g. `PROJECT_REVIEW_ROLES` for `--project`).
@@ -385,14 +406,29 @@ pub fn routing_for(
     deep: bool,
     mode: RunMode,
     roles: &[Role],
+    scope: PanelScope,
 ) -> Result<Routing, ResolveError> {
-    let plan = plan(&server.models, selected, deep, roles).map_err(ResolveError::Invalid)?;
+    let agg = server.models.aggregation.as_ref();
+    let panel_slots: Vec<String> = match (selected, agg) {
+        (None, Some(agg)) => match scope {
+            PanelScope::Change => agg.change_slots(),
+            PanelScope::Project => agg.project_slots(),
+        },
+        _ => Vec::new(),
+    };
+    let plan = plan_with_panel(&server.models, selected, deep, roles, &panel_slots)
+        .map_err(ResolveError::Invalid)?;
     let mut profiles = BTreeMap::new();
     if let Some(name) = selected {
         profiles.insert(name.to_owned(), Ok(resolve(config, server, name, mode)?));
     }
 
-    for name in plan.chains.values().flatten() {
+    for name in plan
+        .chains
+        .values()
+        .flatten()
+        .chain(plan.reviewer_panel.iter().flatten())
+    {
         if !profiles.contains_key(name) {
             let resolved = resolve(config, server, name, mode).map_err(|e| match e {
                 ResolveError::Invalid(e) | ResolveError::Credentials(e) => e,
@@ -413,6 +449,24 @@ pub fn routing_for(
         )));
     }
 
+    if !plan.reviewer_panel.is_empty()
+        && plan
+            .reviewer_panel
+            .iter()
+            .all(|slot| slot.iter().all(|n| profiles[n].is_err()))
+    {
+        let reasons: Vec<String> = plan
+            .reviewer_panel
+            .iter()
+            .flatten()
+            .filter_map(|n| profiles[n].as_ref().err().map(|e| format!("{n}: {e}")))
+            .collect();
+        return Err(ResolveError::Invalid(format!(
+            "no profile of the reviewer panel can be used: {}",
+            reasons.join("; ")
+        )));
+    }
+
     let planned: BTreeMap<String, Route> = profiles
         .iter()
         .filter_map(|(n, r)| Some((n.clone(), r.as_ref().ok()?.route.clone())))
@@ -429,6 +483,18 @@ pub fn routing_for(
         }
     };
     let fallback = server.models.fallback.as_ref();
+    let panel_active = plan.reviewer_panel.len() > 1;
+    let aggregation_mode = if panel_active {
+        agg.map_or(AggregationMode::Evidence, |a| a.mode)
+    } else {
+        AggregationMode::Evidence
+    };
+    let min_votes = if panel_active {
+        agg.and_then(|a| a.min_votes)
+    } else {
+        None
+    };
+    let panel_expansion_rounds = agg.and_then(|a| a.expansion_rounds).unwrap_or(0);
     Ok(Routing {
         plan,
         profiles,
@@ -438,61 +504,12 @@ pub fn routing_for(
         models_revision: canonical_sha256(&server.models)
             .map_err(|e| ResolveError::Invalid(e.to_string()))?
             .to_string(),
+        aggregation_mode,
+        min_votes,
+        panel_expansion_rounds,
         recheck: Box::new(recheck),
     })
 }
 
 #[cfg(test)]
-mod tests {
-    use std::net::TcpListener;
-    use std::time::Instant;
-
-    use sych_core::model::{Message, Speaker};
-    use sych_core::{AttemptId, TaskId};
-
-    use crate::storage::block_on;
-
-    use super::*;
-
-    #[test]
-    fn the_run_deadline_bounds_the_wait_and_leaves_the_charge_unknown() {
-        // Accepts the connection into the backlog and never answers.
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let endpoint = format!("http://{}/api/v1", listener.local_addr().expect("addr"));
-        let p = OpenRouter::new(
-            &endpoint,
-            "sk-test-not-real".into(),
-            "deepseek/deepseek-v4.1-flash",
-            vec!["deepseek".into()],
-            None,
-        )
-        .map_err(|e| e.message)
-        .expect("adapter");
-        let request = ModelRequest {
-            attempt_id: AttemptId::new_v7(),
-            task_id: TaskId::new_v7(),
-            model: "deepseek/deepseek-v4.1-flash".into(),
-            messages: vec![Message {
-                speaker: Speaker::User,
-                content: "task".into(),
-            }],
-            schema_name: "probe".into(),
-            schema: serde_json::json!({ "type": "object" }),
-            max_output_tokens: Some(100),
-            deadline: Timestamp::now()
-                .checked_add(Duration::from_millis(300))
-                .ok(),
-            reasoning_off: false,
-        };
-        let started = Instant::now();
-        let reply = block_on(Backend::OpenRouter(p).complete(&request)).expect("runtime");
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "not the 300 s transport timeout"
-        );
-        let error = reply.expect_err("no reply");
-        assert_eq!(error.kind, ErrorKind::Timeout);
-        assert!(error.dispatched, "the charge stays unknown");
-        drop(listener);
-    }
-}
+mod tests;

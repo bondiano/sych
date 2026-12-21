@@ -608,3 +608,5 @@ fn corporate_config_denies_every_external_route() {
         "models.providers.gpt_subscription.allowed_modes"
     );
 }
+
+mod aggregation;

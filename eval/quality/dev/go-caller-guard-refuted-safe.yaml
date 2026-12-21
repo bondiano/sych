@@ -1,0 +1,68 @@
+schema_version: 1
+id: go-caller-guard-refuted-safe
+split: development
+language: go
+pair: go-caller-guard-refuted
+variant: safe
+profiles: [correctness]
+rationale: "The diff touches only package-private readArtifact in store.go without an inline path check, but its sole caller ServeArtifact in unchanged handler.go validates filepath.IsLocal(rel) before calling readArtifact."
+base:
+  go.mod: |
+    module example.com/artifacts
+
+    go 1.24
+  handler.go: |
+    package artifacts
+
+    import (
+    	"net/http"
+    	"path/filepath"
+    )
+
+    const artifactRoot = "/srv/artifacts"
+
+    func ServeArtifact(w http.ResponseWriter, r *http.Request) {
+    	rel := r.URL.Query().Get("file")
+    	if rel == "" || !filepath.IsLocal(rel) {
+    		http.Error(w, "invalid file", http.StatusBadRequest)
+    		return
+    	}
+    	data, err := readArtifact(artifactRoot, rel)
+    	if err != nil {
+    		http.Error(w, "not found", http.StatusNotFound)
+    		return
+    	}
+    	_, _ = w.Write(data)
+    }
+  store.go: |
+    package artifacts
+
+    import (
+    	"os"
+    	"path/filepath"
+    )
+
+    func readArtifact(root, rel string) ([]byte, error) {
+    	target := filepath.Join(root, rel)
+    	return os.ReadFile(target)
+    }
+head:
+  store.go: |
+    package artifacts
+
+    import (
+    	"fmt"
+    	"os"
+    	"path/filepath"
+    )
+
+    func readArtifact(root, rel string) ([]byte, error) {
+    	data, err := os.ReadFile(filepath.Join(root, rel))
+    	if err != nil {
+    		return nil, fmt.Errorf("read artifact %s: %w", rel, err)
+    	}
+    	return data, nil
+    }
+expected:
+  forbidden_claims:
+    - "readArtifact allows path traversal."

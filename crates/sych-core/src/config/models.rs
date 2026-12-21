@@ -198,6 +198,83 @@ pub struct Fallback {
     pub wait_for_usage_reset: bool,
 }
 
+/// Hard upper bound on expanded reviewer slots in a single panel.
+pub const MAX_PANEL_SLOTS: usize = 8;
+
+/// How a multi-reviewer panel aggregates raw candidates before verification.
+///
+/// Pure unverified voting stays benchmark-only in `sych eval`; production confirmation always
+/// passes through the `Verifier`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AggregationMode {
+    /// Forward every raw candidate from the panel to the blind verifier.
+    #[default]
+    Evidence,
+    /// Pre-filter candidate clusters requiring at least `min_votes` distinct reviewer slots
+    /// before invoking the verifier on surviving raw candidates.
+    VoteThenEvidence,
+}
+
+/// One profile entry in `models.aggregation.reviewers` (or `project_reviewers`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewerSpec {
+    pub profile: String,
+    #[serde(default = "default_repeat")]
+    pub repeat: u32,
+}
+
+const fn default_repeat() -> u32 {
+    1
+}
+
+/// Optional multi-reviewer panel and aggregation configuration under `models.aggregation`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Aggregation {
+    pub mode: AggregationMode,
+    /// Distinct reviewer votes required before verification when `mode: vote_then_evidence`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_votes: Option<u32>,
+    /// Reviewer slots for change-review defect discovery; empty uses single `models.roles.reviewer`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviewers: Vec<ReviewerSpec>,
+    /// Optional override of reviewer slots for `sych review --project`.
+    /// `None` inherits `reviewers`; `Some([])` pins single-reviewer project discovery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_reviewers: Option<Vec<ReviewerSpec>>,
+    /// Override of `discovery_expansion` rounds when a panel has >1 slot (`0` by default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expansion_rounds: Option<u32>,
+}
+
+impl Aggregation {
+    /// Expands `specs` into an ordered list of profile names (one per reviewer slot).
+    pub fn expand_slots(specs: &[ReviewerSpec]) -> Vec<String> {
+        let mut slots = Vec::new();
+        for spec in specs {
+            for _ in 0..spec.repeat {
+                slots.push(spec.profile.clone());
+            }
+        }
+        slots
+    }
+
+    /// Expanded reviewer slots for change-review defect discovery.
+    pub fn change_slots(&self) -> Vec<String> {
+        Self::expand_slots(&self.reviewers)
+    }
+
+    /// Expanded reviewer slots for `sych review --project`.
+    pub fn project_slots(&self) -> Vec<String> {
+        match &self.project_reviewers {
+            Some(specs) => Self::expand_slots(specs),
+            None => self.change_slots(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Models {
@@ -207,6 +284,10 @@ pub struct Models {
     /// Role assignments of a `deep` manual run; a role without one keeps `roles`.
     pub deep_roles: BTreeMap<Role, String>,
     pub fallback: Option<Fallback>,
+    /// Optional multi-reviewer panel and aggregation settings; omitted when unset so config
+    /// hashes stay unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aggregation: Option<Aggregation>,
     /// Host path, relative to the config file; prices are keyed by model slug.
     pub price_catalog_file: Option<String>,
 }

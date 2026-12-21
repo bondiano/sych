@@ -6,19 +6,22 @@
 //! criteria are the owner's.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Instant;
+use std::{fs, str};
 
 use serde::Serialize;
 use sych_core::analysis::Discovered;
 use sych_core::broker::EvidencePacket;
-use sych_core::{Candidate, ReviewResult, sha256};
+use sych_core::config::{ServerConfig, parse_yaml};
+use sych_core::{Candidate, ReviewResult, canonical_sha256, sha256};
 use tempfile::TempDir;
 
 use super::replay::frozen;
 use super::score::{RunReport, Totals, candidate_remarks, remarks, score};
 use super::stages::{Shown, Spread};
+use super::voting::{ThresholdMetrics, VotingSweep};
 use super::{QualityCase, materialize, not_given, read_cases, repo_paths};
 use crate::args::{ModelSelection, Switch};
 use crate::errors::Failure;
@@ -53,14 +56,23 @@ struct Report {
     variant: &'static str,
     semantic: bool,
     runs_per_case: u32,
+    panel_size: usize,
     /// The report whose discoveries were verified again: only candidate and finding numbers
     /// mean anything then, since nothing was assessed.
     #[serde(skip_serializing_if = "Option::is_none")]
     replay_of: Option<String>,
-    /// SHA-256 of the `--config` file: reports compare only under the same budgets.
+    /// SHA-256 of the `--config` file: reports compare under the same config.
     config_sha256: String,
+    /// Canonical SHA-256 of `budgets` in `--config`: lets matched-budget reports across
+    /// different model panels compare side by side.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    budget_sha256: Option<String>,
     skipped: Vec<String>,
     totals: Totals,
+    /// Offline voting-threshold sweep (`k = 1..=panel_size`) over the frozen pre-filter
+    /// discovery candidate pools, including true findings lost at each threshold.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    voting_thresholds: Vec<ThresholdMetrics>,
     /// The rates of each run index over the suite: how much a rerun moves them.
     spread: Spread,
     by_language: BTreeMap<String, Totals>,
@@ -93,14 +105,19 @@ fn review_case(
         risk_audit: args.risk_audit,
         ..review::Request::new(comparison, Some(args.models.clone()))
     };
+    let started = Instant::now();
     // The configured store: its ledger keeps the money caps across the whole suite.
     review::run_with_candidates(&review, None)
-        .map(|(report, candidates, searched)| {
+        .map(|outcome| {
+            let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
             Some(Reviewed {
-                result: report.review_result,
-                candidates,
-                packets: report.context_packets,
-                searched,
+                result: outcome.report.review_result,
+                candidates: outcome.candidates,
+                packets: outcome.report.context_packets,
+                searched: outcome.searched,
+                discovered: outcome.discovered,
+                panel_size: outcome.panel_size,
+                duration_ms,
             })
         })
         .map_err(|e| format!("{e:#}"))
@@ -113,6 +130,10 @@ struct Reviewed {
     packets: Vec<EvidencePacket>,
     /// Indexes into `packets` a finished general discovery (not a risk audit) searched.
     searched: Vec<usize>,
+    /// Pre-filter discovery output per slot/batch for offline voting-threshold sweeps.
+    discovered: Vec<Discovered>,
+    panel_size: usize,
+    duration_ms: u64,
 }
 
 /// A review to run: each new one, or each run of the earlier report with what it discovered.
@@ -123,6 +144,7 @@ fn jobs<'c>(
     args: &MeasureArguments<'_>,
     cases: &'c [QualityCase],
     config_sha256: &str,
+    budget_sha256: Option<&str>,
 ) -> anyhow::Result<(Vec<Job<'c>>, Vec<String>)> {
     let Some(report) = args.replay else {
         let fresh = cases
@@ -131,7 +153,7 @@ fn jobs<'c>(
         return Ok((fresh.collect(), Vec::new()));
     };
     let mut jobs = Vec::new();
-    let (stored, mut unselected) = frozen(report, args.config, config_sha256)?;
+    let (stored, mut unselected) = frozen(report, args.config, config_sha256, budget_sha256)?;
     for f in stored {
         match cases.iter().find(|c| c.id == f.id) {
             Some(case) => jobs.push((case, f.run, Some(f.discovered))),
@@ -142,6 +164,46 @@ fn jobs<'c>(
         }
     }
     Ok((jobs, unselected))
+}
+
+fn config_digests(path: &Path) -> Result<(String, Option<String>), Failure> {
+    let config_bytes =
+        fs::read(path).map_err(|e| Failure::invalid(format!("{}: {e}", path.display())))?;
+    let config_sha256 = sha256(&config_bytes).to_string();
+    let budget_sha256 = str::from_utf8(&config_bytes)
+        .ok()
+        .and_then(|text| parse_yaml::<ServerConfig>(&path.display().to_string(), text).ok())
+        .and_then(|server| canonical_sha256(&server.budgets).ok())
+        .map(|digest| digest.to_string());
+    Ok((config_sha256, budget_sha256))
+}
+
+fn new_report(
+    args: &MeasureArguments<'_>,
+    config_sha256: String,
+    budget_sha256: Option<String>,
+) -> Report {
+    Report {
+        suite: args.suite.display().to_string(),
+        models: match args.models {
+            ModelSelection::Profile(name) => name.clone(),
+            ModelSelection::Roles => "roles".into(),
+            ModelSelection::Fake => "fake".into(),
+        },
+        variant: args.variant,
+        semantic: args.semantic == Switch::On,
+        runs_per_case: args.runs,
+        panel_size: 1,
+        replay_of: args.replay.map(|p| p.display().to_string()),
+        config_sha256,
+        budget_sha256,
+        skipped: Vec::new(),
+        totals: Totals::default(),
+        voting_thresholds: Vec::new(),
+        spread: Spread::default(),
+        by_language: BTreeMap::new(),
+        runs: Vec::new(),
+    }
 }
 
 pub fn measure(args: &MeasureArguments<'_>) -> anyhow::Result<ExitCode> {
@@ -164,33 +226,20 @@ pub fn measure(args: &MeasureArguments<'_>) -> anyhow::Result<ExitCode> {
             cases.push(case);
         }
     }
-    let mut report = Report {
-        suite: args.suite.display().to_string(),
-        models: match args.models {
-            ModelSelection::Profile(name) => name.clone(),
-            ModelSelection::Roles => "roles".into(),
-            ModelSelection::Fake => "fake".into(),
-        },
-        variant: args.variant,
-        semantic: args.semantic == Switch::On,
-        runs_per_case: args.runs,
-        replay_of: args.replay.map(|p| p.display().to_string()),
-        config_sha256: sha256(
-            &fs::read(args.config)
-                .map_err(|e| Failure::invalid(format!("{}: {e}", args.config.display())))?,
-        )
-        .to_string(),
-        skipped: Vec::new(),
-        totals: Totals::default(),
-        spread: Spread::default(),
-        by_language: BTreeMap::new(),
-        runs: Vec::new(),
-    };
-    let (jobs, unselected) = jobs(args, &cases, &report.config_sha256)?;
+    let (config_sha256, budget_sha256) = config_digests(args.config)?;
+    let mut report = new_report(args, config_sha256, budget_sha256);
+    let (jobs, unselected) = jobs(
+        args,
+        &cases,
+        &report.config_sha256,
+        report.budget_sha256.as_deref(),
+    )?;
     report.skipped.extend(unselected);
     let runs = jobs.iter().map(|j| j.1).max().unwrap_or(args.runs);
     report.runs_per_case = runs;
     let mut per_run: Vec<Totals> = (0..runs).map(|_| Totals::default()).collect();
+    let mut sweep = VotingSweep::new();
+    let mut has_measured_run = false;
     let mut skipped: Vec<&str> = Vec::new();
     for (case, run, replay) in jobs {
         if skipped.contains(&case.id.as_str()) {
@@ -205,7 +254,11 @@ pub fn measure(args: &MeasureArguments<'_>) -> anyhow::Result<ExitCode> {
                     (candidate_remarks(&r.candidates), Vec::new())
                 };
                 let shown = Shown::of(&r.packets, &r.searched);
-                let measured = score(case, &r.result, &remarks, &candidates, &shown);
+                let mut measured = score(case, &r.result, &remarks, &candidates, &shown);
+                measured.duration_ms = r.duration_ms;
+                report.panel_size = report.panel_size.max(r.panel_size);
+                sweep.add_run(case, &r.discovered, &r.result, r.panel_size);
+                has_measured_run = true;
                 (None, Some(measured))
             }
             Ok(None) => {
@@ -239,6 +292,10 @@ pub fn measure(args: &MeasureArguments<'_>) -> anyhow::Result<ExitCode> {
     per_run.iter_mut().for_each(Totals::finish);
     report.spread = Spread::of(&per_run);
     report.by_language.values_mut().for_each(Totals::finish);
+    if has_measured_run {
+        report.voting_thresholds = sweep.finish();
+    }
+
     emit_json(&report, args.output)?;
     Ok(ExitCode::SUCCESS)
 }

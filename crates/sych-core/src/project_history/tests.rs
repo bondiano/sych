@@ -51,6 +51,7 @@ fn secret_finding(path: &str, line: u32, title: &str) -> Finding {
         limitations: Vec::new(),
         suggested_change: None,
         also: Vec::new(),
+        proposed_by: Vec::new(),
     }
 }
 
@@ -78,6 +79,7 @@ fn model_finding(path: &str, line: u32, key: &str) -> Finding {
         limitations: Vec::new(),
         suggested_change: None,
         also: Vec::new(),
+        proposed_by: Vec::new(),
     }
 }
 

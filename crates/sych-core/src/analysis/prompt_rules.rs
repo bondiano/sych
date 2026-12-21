@@ -180,7 +180,7 @@ const ANCHORS: &str = "Anchors name a handed-out span and lines inside it: \
     least one anchor; one without anchors is discarded. Evidence ids are the `ev-N` listed in \
     the task. Use no other ids, paths or hashes.";
 
-pub(super) const VERIFY_RULES: [&str; 11] = [
+pub(super) const VERIFY_RULES: [&str; 13] = [
     "CONFIRMED only when the shown spans establish the claim; UNRESOLVED when context is missing; \
      REJECTED when a mechanism preserves the behaviour.",
     "HIGH or CRITICAL needs a STATIC_TRACE: one anchor per step from the change to the \
@@ -194,6 +194,11 @@ pub(super) const VERIFY_RULES: [&str; 11] = [
      protocol behaviour not shown in the repository spans (such as tag semantics, default naming, \
      reflection rules, FK ownership or third-party API contracts), list each unverified assumption \
      in unverified_external_assumptions and answer UNRESOLVED, never CONFIRMED.",
+    "A claim that a function lacks a guard, precondition, input validation, null/bounds check or \
+     authorization check cannot be CONFIRMED while callers of that function are not shown in the \
+     spans: ask find_callers (or search_source on HEAD for its name) and answer UNRESOLVED first \
+     so an unchanged caller's guard can refute it; answer REJECTED when shown callers enforce the \
+     precondition on every reachable path.",
     "A claim that a changed default, constant or literal changes behaviour is CONFIRMED only when \
      a shown span reads that value on the path to the consequence. With no reader shown, ask \
      search_source on BASE for its name and answer UNRESOLVED; when a complete answer shows no \
@@ -209,6 +214,10 @@ pub(super) const VERIFY_RULES: [&str; 11] = [
      while an intentional documented contract change (updated docs and consistent callers) DOES \
      refute a regression claim; name the specific error-path test needed in validation_expectation \
      (when CONFIRMED) or limitations (when UNRESOLVED).",
+    "When multiple candidates in this batch describe the exact same underlying defect (even with \
+     different wording or slightly shifted anchors), set same_defect_as on the later CONFIRMED \
+     verdict to the earliest matching cand-M in this batch; leave same_defect_as null for \
+     distinct defects even on overlapping lines.",
     "For a CONFIRMED verdict, state the user-visible defect and where it occurs in explanation \
      (without duplicating consequence) and the concrete edit to make in suggested_action; for \
      UNRESOLVED, name what to check in suggested_action.",

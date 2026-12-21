@@ -23,6 +23,10 @@ pub struct CheckpointDeps {
     pub schema_sha256: Sha256Digest,
     /// Digest of the trusted model config: profiles, models and their settings.
     pub models_revision: String,
+    /// Reviewer slot index inside a multi-reviewer panel; omitted for single-reviewer tasks so
+    /// existing checkpoint hashes stay unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot_index: Option<u32>,
 }
 
 /// One accepted answer under the digest of its dependencies.

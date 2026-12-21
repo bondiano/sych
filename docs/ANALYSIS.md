@@ -85,13 +85,18 @@ rounds, error-contract extraction, semantic indexing, and execution profiles whi
    **Contract evidence** (`ev-N`, `EvidenceKind::Contract` from `DIFF_BASE`/`HEAD` functions, docs, and callers) in
    three separate DATA blocks so passing CI or clean lint never substitutes for contract proof. Intentional documented
    contract changes with aligned callers/tests settle as `SUPPORTED` with zero verifier calls; regressions emit
-   candidates verified by `verify@10`; missing evidence stays `UNKNOWN` and names the specific error-path test needed
+   candidates verified by `verify@11`; missing evidence stays `UNKNOWN` and names the specific error-path test needed
    (preserved even when `CONTEXT_LIMIT` or `SEMANTIC_GAP` overrides the status).
 
-5. **Verify** (`verify@10`) — a verdict for each candidate of a pass, on the same packets plus the answers to context
-   requests. Its rules keep severity separate from support and trigger rarity, and ask confirmed verdicts to state the
+5. **Verify** (`verify@11`) — a verdict for each candidate of a pass, on the same packets plus the answers to context
+   requests. Its rules keep severity separate from support and trigger rarity, require checking callers (`find_callers`
+   or `search_source` on HEAD) before confirming any missing-guard or precondition claim when callers are not shown,
+   deduplicate multi-reviewer confirmations of the same defect via `same_defect_as` (merging proposer provenance and
+   evidence into one `Finding` without duplicating prose into `also`), and ask confirmed verdicts to state the
    user-visible failure and location in `explanation` and the concrete edit in `suggested_action` (or what to check when
-   `UNRESOLVED`). Before the first round the engine also searches HEAD for each effect the ledger saw removed or left
+   `UNRESOLVED`). Verifier prompts stay blind to vote counts and proposer model identities; a multi-candidate verifier
+   reply cut short (`TRUNCATED` or `Timeout`) splits recursively in halves so large panel pools do not fail wholesale.
+   Before the first round the engine also searches HEAD for each effect the ledger saw removed or left
    unresolved in a file the candidates point at (by the target's last name of 3 to 64 bytes, four per call, registered effects first), and the
    first round sees those answers too: the ledger reads only the changed files, and a wrapper, worker or middleware
    outside them may now run the effect. When the verifier
@@ -189,7 +194,10 @@ exactly these spans if no required span was excluded, otherwise `PARTIAL`. The p
     unchanged lines around it, HEAD before BASE, at most 160 lines each. A generated file is refused, and an
     unchanged path is answered as such.
   - The other operations are translated into a typed broker operation, answered by `Ops` against the pinned
-  snapshot (fixed-string search up to 5 s, secret paths are not read, up to 3 spans per answer). The answer is added to the
+  snapshot (fixed-string search up to 5 s, secret paths are not read, up to 3 spans per answer). `find_callers` returns
+  whole calling constructs when LSP `SemanticFacts` provide them, falls back to bounded literal `<leaf>(` call-site
+  search (with an explicit `PARTIAL` limitation) when LSP facts are unavailable, and expands narrow call-site or
+  reference hits by ±8 neighbouring lines (up to 4096 bytes) just like `search_source`. The answer is added to the
   verify pass packet as a new `ref-N` with the reason `answer to: …`. Search matches include up to
   8 neighbouring lines on each side from the same pinned blob, so a helper's guard or return can be
   read alongside its declaration or call. Expanded spans are hash-checked, at most 17 lines and
@@ -306,8 +314,10 @@ change-review caps.
   model tokens) so typical source files stay in one contiguous packet (and files that still exceed the budget split in
   monotonic line order without backfilling earlier chunks), with depth-1 callers, implementations and tests. Each unit
   runs in its own discovery call (`project_discovery@1`, no `DIFF_BASE` framing, defects first with improvements and
-  nits allowed on existing code). Discovery's `context_requests` are answered directly before `verify@10` without extra
-  re-discovery expansion rounds; `verify@10` runs unchanged.
+  nits allowed on existing code). Discovery's `context_requests` are answered directly before `verify@11` without extra
+  re-discovery expansion rounds; `verify@11` runs unchanged. When `models.aggregation` configures a reviewer panel
+  (or `project_reviewers`), project discovery fans out across its slots and carries pre-filter provenance into
+  verification.
 - **Advisory synthesis** (`project_synthesis@1`, role `explainer`, 1 attempt and 90 s reserved inside `budgets.project`)
   reads only verified findings and static-fact counts (never source code) and groups them into prioritized themes citing
   real finding IDs. Unknown citations and ungrounded themes are dropped and counted in `dropped_citations`; synthesis
@@ -356,6 +366,58 @@ themes (0 dropped), used 20 attempts / `$0.123` reference cost in 865 s, and lis
 its 8 newly selected files (retrying the 3 timed-out units plus 5 next-ranked files across all 6 buckets), added 10 new
 verified findings without re-paying for Run 1's units, and synthesized 5 themes (dropping 1 invalid citation) in 21
 attempts / `$0.174` / 1,187 s.
+
+### Multi-reviewer aggregation measurements (2026-12-21)
+
+Measured via `sych eval measure` and `sych eval compare` on 20 frozen real holdout PRs (10 balanced `safe`/`unsafe`
+pairs across Rust, Go, and TypeScript in `batschool`, `flick-lang`, `janet-zed`, and `vkusori`; 11 expected defects)
+plus 4 targeted regression cases (`go-caller-guard-refuted-{safe,unsafe}` and `rust-singleton-timeout-{safe,unsafe}`).
+All arms shared identical `budgets.*` (`budget_sha256: sha256:edbdf61aa80a…`, `max_attempts: 72`,
+`max_output_tokens_per_request: 8000`, `max_units_per_call: 4`, `max_shown_tokens_per_call: 16000`), provider default
+sampling, `--variant c --semantic off`, and one fixed neutral `Verifier` (`openai/gpt-6.1-terra`, `$1.00/$5.00`):
+
+- **`single-cheap`:** 1× `anthropic/claude-haiku-5.5` (`$0.10/$0.50`, `expansion_rounds: 2`)
+- **`single-strong`:** 1× `anthropic/claude-sonnet-5.5` (`$2.00/$10.00`, `expansion_rounds: 2`)
+- **`same3`:** 3× `anthropic/claude-haiku-5.5` (`repeat: 3`, `mode: evidence`, `expansion_rounds: 0`)
+- **`mixed3`:** `claude-haiku-5.5` + `openai/gpt-6-luna` (`$0.10/$0.50`) + `google/gemini-3.5-flash-lite`
+  (`$0.30/$2.50`, `mode: evidence`, `expansion_rounds: 0`)
+- **`same3-vote2` / `mixed3-vote2`:** `--replay` over the frozen `same3` / `mixed3` candidate pools with
+  `mode: vote_then_evidence, min_votes: 2` (replay cost/latency reflect verifier calls only)
+
+**20 frozen holdout PRs (verified output):**
+
+| Arm | Panel | Recall (matched / exp) | Precision (lab / corr) | Clean FP | Verifier dropped | Cost | Attempts | p50 | p95 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `single-cheap` | 1 | 0.0% (0/11) | n/a (0/0) | 0.0% | 6 | $1.15 | 190 | 28.1 s | 128.5 s |
+| `single-strong` | 1 | 0.0% (0/11) | 0.0% (0/3) | 0.0% | 4 | $2.84 | 137 | 22.1 s | 60.9 s |
+| `same3` (`evidence`) | 3 | **18.2% (2/11)** | **40.0% (2/5)** | **0.0%** | 3 | $1.70 | 277 | 36.5 s | 145.6 s |
+| `same3-vote2` (replay) | 3 | 9.1% (1/11) | 33.3% (1/3) | 0.0% | 4 | $0.51 | 44 | 11.4 s | 154.8 s |
+| `mixed3` (`evidence`) | 3 | 0.0% (0/11) | 0.0% (0/3) | 0.0% | 5 | $1.20 | 253 | 21.4 s | 124.7 s |
+| `mixed3-vote2` (replay) | 3 | 0.0% (0/11) | 0.0% (0/2) | 0.0% | 5 | $0.15 | 16 | 1.6 s | 82.2 s |
+
+**Offline pure-voting sweep on the frozen holdout candidate pools (no `Verifier`):**
+
+| Pool | Threshold | Recall (matched / exp) | Precision (lab / corr) | Clean FP | True lost vs pool | True lost vs verifier |
+|---|---|---:|---:|---:|---:|---:|
+| `same3` | `k = 1/3` | 36.4% (4/11) | 11.1% (5/45) | 60.0% | 0 | 1 |
+| `same3` | `k = 2/3` | 18.2% (2/11) | 9.5% (2/21) | 30.0% | 2 | 2 |
+| `same3` | `k = 3/3` | 18.2% (2/11) | 22.2% (2/9) | 10.0% | 2 | 2 |
+| `mixed3` | `k = 1/3` | 45.5% (5/11) | 16.1% (5/31) | 50.0% | 0 | 0 |
+| `mixed3` | `k = 2/3` | 18.2% (2/11) | 33.3% (2/6) | 10.0% | 3 | 0 |
+| `mixed3` | `k = 3/3` | 0.0% (0/11) | n/a (0/0) | 0.0% | 5 | 0 |
+
+**Targeted regression cases (4 dev cases: caller-guard refutation + valid singleton):**
+
+- `single-cheap`, `same3`, and `mixed3` (`mode: evidence`) all scored **100% recall (2/2)**, **100% precision (2/2)**,
+  and **0.0% clean FP** (`$0.022–$0.031`), versus `single-strong` at 50% recall (1/2, `$0.110`).
+- On `mixed3`, `rust-singleton-timeout-unsafe` was discovered by only 1 of 3 slots (`claude_haiku`); `mode: evidence`
+  confirmed it, while both pure voting (`k >= 2/3`, `lost_vs_verifier = 1`) and `mixed3-vote2` replay dropped it
+  (halving recall to 50%), and `k = 1/3` without verification produced 100% clean FP (2/2 clean cases).
+- On the holdout PRs, `same3`'s verified defect in `batschool-ci-report-premium-unsafe` was likewise a 1/3 singleton
+  whose cross-file caller anchor (`src/server/ci-report.ts`) was added by `Verifier`; `same3-vote2` discarded it,
+  halving verified recall (`18.2% → 9.1%`) and lowering precision (`40.0% → 33.3%`) with no `clean_fp` gain.
+  Accordingly, `mode: evidence` is the default and recommended production setting
+  ([ADR 0002](adr/0002-evidence-over-voting-aggregation.md)).
 
 ## Limitations
 
@@ -430,5 +492,5 @@ instead of source text.
 (`model_attempts.scope`) while the tenant day and month pools stay shared. The prompt holds the stop's spans, the
 review's findings and obligations of the stop and the overview; context requests are answered once through the broker's
 typed operations (`ContextAsk::answer`, shared with analysis). Hypotheses pass the discovery checks and then the regular
-verifier (`verify@10`, role verifier) under the same session budget; they stay in the exchange (`tour_exchanges`, one
+verifier (`verify@11`, role verifier) under the same session budget; they stay in the exchange (`tour_exchanges`, one
 actor's rows) and never reach the `ReviewResult`, the `TourArtifact` or a publication.

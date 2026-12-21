@@ -2,30 +2,24 @@
 
 use std::fmt::Display;
 
-use serde::Serialize;
-
 use sych_adapters::git::LocalSnapshot;
 use sych_core::analysis::{Discovered, PriorRevisionContext};
 use sych_core::broker::{ContextPackets, EvidencePacket, Limits, RelatedContext};
 use sych_core::config::{Budgets, Rule, RuleException};
 use sych_core::db_schema::DbSchemaConfig;
 use sych_core::rule_checks::RuleChecksOutput;
-use sych_core::suggest::RuleVersions;
 use sych_core::{
     Candidate, Evidence, EvidenceManifest, ExternalInputManifest, Finding, PolicySnapshot,
-    ProjectReviewMeta, ProjectScope, ReviewPlan, ReviewResult, ReviewRouting, ReviewTarget,
-    RunFacts, RunId, SchemaVersion, Sha256Digest, SourceSnapshot, Timestamp,
+    ProjectReviewMeta, ReviewPlan, ReviewResult, ReviewRouting, ReviewTarget, RunFacts, RunId,
+    SchemaVersion, SourceSnapshot, Timestamp,
 };
 use sych_storage::{
-    ArtifactKind, LocalHeadPin, Partition, RunHandle, Storage, StorageError, StoreConfig,
-    TENANT_LOCAL,
+    ArtifactKind, LocalHeadPin, Partition, RunHandle, Storage, StoreConfig, TENANT_LOCAL,
 };
 use tokio::{signal, time};
 
-use super::outcome::ModelAnalysis;
-use super::project;
+use super::persist::put;
 use super::project_history::{self, ComparedProjectRun};
-use super::usage::usage;
 use super::{Parent, Target};
 use crate::analysis::DiscoveryScope;
 use crate::backend::Routing;
@@ -43,6 +37,10 @@ pub(super) struct Saved {
     /// Packets a finished general discovery searched, by index into `packets`; an
     /// obligation's risk audit looks for that rule only, so it does not count.
     pub(super) searched: Vec<usize>,
+    /// Pre-filter discoveries recorded per slot/batch (or replayed discoveries).
+    pub(super) discovered: Vec<Discovered>,
+    /// Configured reviewer panel size (`1` for a single reviewer).
+    pub(super) panel_size: usize,
 }
 
 pub(super) enum Stopped {
@@ -389,14 +387,27 @@ impl Session<'_> {
             .await?;
         // Only general searches count: a risk audit looks for its rule alone. A replay searches
         // nothing, so the packets its frozen discoveries searched stand in.
-        let discovered = analysis.iter().flat_map(|a| &a.outcome.record.discovered);
+        let discovered: Vec<Discovered> = analysis
+            .iter()
+            .flat_map(|a| a.outcome.record.discovered.iter().cloned())
+            .chain(self.replay.unwrap_or_default().iter().cloned())
+            .collect();
         let mut searched: Vec<usize> = discovered
-            .chain(self.replay.unwrap_or_default())
+            .iter()
             .filter(|d| d.audit.is_none())
             .flat_map(|d| d.batch.iter().copied())
             .collect();
         searched.sort_unstable();
         searched.dedup();
+        let configured_slots = self.model.map_or(1, |m| m.plan.reviewer_panel.len().max(1));
+        let discovered_slots = discovered
+            .iter()
+            .filter(|d| d.audit.is_none())
+            .filter_map(|d| d.slot)
+            .map(|s| usize::try_from(s).unwrap_or(0) + 1)
+            .max()
+            .unwrap_or(1);
+        let panel_size = configured_slots.max(discovered_slots);
         Ok(Saved {
             external,
             evidence_manifest,
@@ -405,124 +416,8 @@ impl Session<'_> {
             result,
             candidates: analysis.map(|a| a.outcome.candidates).unwrap_or_default(),
             searched,
+            discovered,
+            panel_size,
         })
     }
-
-    /// Runs bounded advisory synthesis (when models and findings exist) and attaches project
-    /// review history before storing `result`.
-    async fn finish_project_result(
-        &self,
-        storage: &Storage,
-        run: &RunHandle,
-        scope: &ProjectScope,
-        result: &mut ReviewResult,
-        analysis: Option<&mut ModelAnalysis>,
-        compared: Option<&ComparedProjectRun>,
-    ) {
-        if let (Some(model), Some(meta)) = (self.model, result.project_review.as_ref())
-            && !result.findings.is_empty()
-        {
-            let syn = project::synthesize(
-                storage,
-                run,
-                model,
-                self.budgets,
-                self.parent.run(),
-                result,
-                self.facts,
-                meta,
-                analysis.as_ref().and_then(|a| a.deadline),
-            )
-            .await;
-            if let Some(meta) = result.project_review.as_mut() {
-                meta.synthesis = syn.synthesis;
-            }
-
-            if let Some(analysis) = analysis {
-                let record = &mut analysis.outcome.record;
-                record.passes.push(syn.pass);
-                record.attempts.extend(syn.attempts);
-                record.hops.extend(syn.hops);
-                result.usage_summary = usage(record);
-            }
-        }
-
-        result.project_history = Some(project_history::build_history(
-            scope,
-            result,
-            self.fixture_paths,
-            self.facts,
-            compared,
-        ));
-    }
-
-    /// Snapshot, diff, policy and external inputs, the same for model and fake runs.
-    async fn store_inputs(
-        &self,
-        storage: &Storage,
-        run: &RunHandle,
-        external: &ExternalInputManifest,
-    ) -> anyhow::Result<()> {
-        let now = self.now;
-        let snap = self.snap;
-        put(
-            storage,
-            run,
-            "source_snapshot",
-            ArtifactKind::SourceSnapshot,
-            &snap.snapshot,
-            now,
-        )
-        .await?;
-        put(
-            storage,
-            run,
-            "diff_manifest",
-            ArtifactKind::DiffManifest,
-            &snap.manifest,
-            now,
-        )
-        .await?;
-        put(
-            storage,
-            run,
-            "policy_snapshot",
-            ArtifactKind::PolicySnapshot,
-            self.policy,
-            now,
-        )
-        .await?;
-        let review = self.policy_review;
-        put(
-            storage,
-            run,
-            "policy_review",
-            ArtifactKind::PolicySnapshot,
-            review,
-            now,
-        )
-        .await?;
-        let versions = RuleVersions {
-            schema_version: SchemaVersion,
-            rules: (self.rules.iter())
-                .map(|r| (r.id.clone(), r.version))
-                .collect(),
-        };
-        let kind = ArtifactKind::PolicySnapshot;
-        put(storage, run, "rule_versions", kind, &versions, now).await?;
-        let kind = ArtifactKind::ExternalInputManifest;
-        put(storage, run, "external_input_manifest", kind, external, now).await?;
-        Ok(())
-    }
-}
-
-async fn put<T: Serialize>(
-    storage: &Storage,
-    run: &RunHandle,
-    role: &str,
-    kind: ArtifactKind,
-    value: &T,
-    now: Timestamp,
-) -> Result<Sha256Digest, StorageError> {
-    storage.put_artifact(run, role, kind, value, now).await
 }

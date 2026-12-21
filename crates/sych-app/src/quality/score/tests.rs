@@ -302,3 +302,32 @@ fn a_nit_merged_into_another_finding_still_counts_for_nit_recall() {
     let m = score_of(&nit, &result);
     assert_eq!((m.expected_nits, m.matched_nits, m.nits), (1, 1, 0));
 }
+
+#[test]
+fn latency_totals_compute_nearest_rank_p50_and_p95() {
+    let c = case("safe", 1, 2);
+    let r = result();
+    let mut totals = Totals::default();
+    for (idx, ms) in [
+        100u64, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1600,
+        1700, 1800, 1900, 5000,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut m = score_of(&c, &r);
+        m.duration_ms = ms;
+        totals.add(&RunReport {
+            id: format!("c-{idx}"),
+            language: "rust".into(),
+            variant: CaseDisposition::Safe,
+            run: 1,
+            error: None,
+            measured: Some(m),
+        });
+    }
+    totals.finish();
+    assert_eq!(totals.latency_ms_p50, Some(1000));
+    assert_eq!(totals.latency_ms_p95, Some(1900));
+    assert_eq!(totals.latency_ms_mean, Some(24000 / 20));
+}

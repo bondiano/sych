@@ -1,0 +1,42 @@
+schema_version: 1
+id: rust-singleton-timeout-safe
+split: development
+language: rust
+pair: rust-singleton-timeout
+variant: safe
+profiles: [correctness]
+rationale: "Refactoring retry deadline handling preserves the exact budget bound via checked_sub, returning false when budget_ms is 0 or elapsed_ms has reached budget_ms."
+base:
+  Cargo.toml: |
+    [package]
+    name = "retry_policy"
+    version = "0.1.0"
+    edition = "2024"
+  src/lib.rs: |
+    pub struct RetryPolicy {
+        pub max_attempts: u32,
+        pub budget_ms: u64,
+    }
+
+    pub fn can_retry(policy: &RetryPolicy, attempt: u32, elapsed_ms: u64) -> bool {
+        if attempt >= policy.max_attempts {
+            return false;
+        }
+        elapsed_ms < policy.budget_ms
+    }
+head:
+  src/lib.rs: |
+    pub struct RetryPolicy {
+        pub max_attempts: u32,
+        pub budget_ms: u64,
+    }
+
+    pub fn can_retry(policy: &RetryPolicy, attempt: u32, elapsed_ms: u64) -> bool {
+        if attempt >= policy.max_attempts {
+            return false;
+        }
+        policy.budget_ms.checked_sub(elapsed_ms).is_some_and(|left| left > 0)
+    }
+expected:
+  forbidden_claims:
+    - "can_retry retries when budget_ms is 0."

@@ -440,18 +440,17 @@ mod tests {
         let schema = serde_json::to_value(output_schema::<VerifyOutput>()).expect("json");
         let verdict = &schema["properties"]["verdicts"]["items"];
         let required = verdict["required"].as_array().expect("required");
-        assert!(
-            required.iter().any(|r| r == "suggested_change"),
-            "{verdict}"
-        );
+        let properties = verdict["properties"].as_object().expect("properties");
+        for key in properties.keys() {
+            assert!(
+                required.iter().any(|r| r == key),
+                "missing required property {key} in {verdict}"
+            );
+        }
         let change = verdict["properties"]["suggested_change"].to_string();
         assert!(change.contains("\"null\""), "{change}");
-        assert!(
-            required
-                .iter()
-                .any(|r| r == "unverified_external_assumptions"),
-            "{verdict}"
-        );
+        let same_defect = verdict["properties"]["same_defect_as"].to_string();
+        assert!(same_defect.contains("\"null\""), "{same_defect}");
     }
 
     #[test]

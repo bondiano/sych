@@ -229,9 +229,9 @@ fn run_case(case: &Case, suite_dir: &Path) -> Result<Actual, String> {
         semantic: Switch::Off,
         ..review::Request::new(comparison, Some(ModelSelection::Fake))
     };
-    let (report, ..) = review::run_with_candidates(&args, Some(store()))
+    let outcome = review::run_with_candidates(&args, Some(store()))
         .map_err(|e| format!("review saved no result: {e:#}"))?;
-    let r = report.review_result;
+    let r = outcome.report.review_result;
     Ok(Actual {
         recommendation: r.recommendation,
         coverage: r.coverage,

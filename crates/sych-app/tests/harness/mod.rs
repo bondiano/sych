@@ -17,7 +17,8 @@ use sych_core::broker::{
     BrokerInput, EvidencePacket, Limits as BrokerLimits, SeedMode, build_packets,
 };
 use sych_core::config::{
-    BillingKind, Budgets, Enforcement, RepositoryPolicy, ReviewProfile, ServerConfig,
+    AggregationMode, BillingKind, Budgets, Enforcement, RepositoryPolicy, ReviewProfile,
+    ServerConfig,
 };
 use sych_core::effects::EffectLedger;
 use sych_core::model::{
@@ -385,6 +386,9 @@ pub async fn run_reusing(
         discovery_scope,
         review_scope: ReviewScope::Change,
         expansion_rounds: policy.config.context.expansion_rounds,
+        aggregation_mode: AggregationMode::Evidence,
+        min_votes: None,
+        panel_expansion_rounds: 0,
         intent: Some("fix: keep the guard for missing items"),
         parallel: budgets
             .analysis
@@ -461,6 +465,7 @@ pub fn plan_routes(profile: &str) -> RoutePlan {
             .iter()
             .map(|&r| (r, vec![profile.to_owned()]))
             .collect(),
+        reviewer_panel: Vec::new(),
         revision: "fixture".into(),
     }
 }

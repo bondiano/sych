@@ -377,6 +377,41 @@ so sign-in itself is not covered by an automated test.
   `personal_local`: a personal login does not go into a hosted bot or corporate. A corporate config cannot have
   OpenRouter or a subscription either as a route or as a fallback; see the example `examples/corporate/sych.yaml`.
 
+### Reviewer panel and aggregation (`models.aggregation`)
+
+An optional `models.aggregation` block in `sych.yaml` configures a multi-reviewer panel for defect discovery (both
+change reviews and `sych review --project`) when `--models roles` is selected; an explicit `--models PROFILE` stays a
+single-profile run, and omitting `models.aggregation` leaves config hashes and behavior unchanged.
+
+```yaml
+models:
+  aggregation:
+    mode: evidence              # default; or `vote_then_evidence` with `min_votes`
+    reviewers:                  # expanded panel (1..=8 slots total)
+      - { profile: cheap_api, repeat: 3 }
+    # project_reviewers: []     # optional override for `--project` (inherits `reviewers` when omitted)
+    # expansion_rounds: 0       # override discovery expansion rounds for panels > 1 slot (0 by default)
+```
+
+- **Slots and checkpoints.** Each slot runs its profile's fallback chain independently (concurrently up to
+  `budgets.analysis.max_parallel_calls`) and records `slot_index` in `CheckpointDeps` so repeated slots of one profile
+  never reuse another slot's cached reply. When a panel has more than one slot, fused `review@13` splits into
+  single-pass obligation assessment (`assessment@6`) plus fanned-out defect discovery (`discovery@13`); `risk_audit@11`
+  and `error_contract@1` remain single-pass.
+- **Evidence-based confirmation.** In `evidence` mode (default and recommended), every raw candidate is retained with
+  pre-filter provenance (slot, profile, resolved model, attempt ID) and sent to the blind `Verifier` (`Role::Verifier`),
+  which never sees vote counts or proposer model identities. In `vote_then_evidence` mode, deterministic
+  `CandidateCluster` grouping (overlapping anchors within ±3 lines on the same file/side and matching coarse category)
+  pre-filters clusters below `min_votes` before calling the verifier; filtered candidates remain in
+  `rejected_candidates` with their pre-filter provenance. Treat `vote_then_evidence` strictly as a verifier-cost opt-in
+  for large noisy panels: on 3-slot benchmarks it halved verified recall on singleton findings without improving
+  `clean_false_finding_rate`. Pure unverified voting is strictly benchmark-only in `sych eval` (see
+  [ADR 0002](adr/0002-evidence-over-voting-aggregation.md) and
+  [ANALYSIS.md](ANALYSIS.md#multi-reviewer-aggregation-measurements-2026-12-21)).
+- **Partial failures and estimates.** If some slots fail while at least one completes, surviving candidates are still
+  verified and coverage becomes `PARTIAL` with an explicit gap naming the failed slot. `sych review --estimate` scales
+  discovery call ceilings by the panel slot count and includes all panel routes in price bounds.
+
 Fixtures: `crates/sych-core/tests/router.rs` (cheap → subscription → premium in one ledger, auth stop, cooldown
 and return to primary, exhausted cap, unknown charge, unconfigured trigger, no eligible route, a route without a fee
 hands over to the next one, chain priority), `tests/config.rs` (duplicates, self-fallback, reset wait, corporate

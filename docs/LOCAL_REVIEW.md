@@ -57,7 +57,7 @@ or `--staged` that is `HEAD` under the synthetic commit.
   per file so typical source files stay in one contiguous packet, one unit per discovery call) with
   depth-1 callers, implementations and tests (no `DIFF_BASE` framing). Discovery prioritizes
   defects while allowing improvements and nits on existing code; its context requests are answered
-  directly before verification (`verify@10`) without extra re-discovery rounds.
+  directly before verification (`verify@11`) without extra re-discovery rounds.
 - **Advisory synthesis** (`project_synthesis@1`, role `explainer`) runs once over verified
   findings and static-fact counts (never source code) to group prioritized themes citing real
   finding IDs. Citations not matching a verified finding are dropped and counted; synthesis is
@@ -442,13 +442,14 @@ pipeline, `b` — without the additional high-risk search (baseline B), `a` — 
 without semantic facts, high-risk search and verifier; its unverified hypotheses are scored as findings. `--runs` repeats a case for a nondeterministic model.
 
 Report per run: recommendation, coverage, expected and found defects, findings with anchors and a
-`labelled` flag, reconciliation of obligation statuses, for `unknown` — whether the case remained unresolved, attempts and money. Totals
+`labelled` flag, reconciliation of obligation statuses, for `unknown` — whether the case remained unresolved, attempts,
+money and wall-clock `duration_ms`. Totals
 (overall and per language): `recall` (labelled defects found, also by a finding kept in another's `also`), `precision` (correctness findings at labelled
 locations), `clean_false_positive_rate` (safe cases with any correctness finding), `clean_false_finding_rate` (the same without
 `tolerated_findings` — correctness findings at `expected.tolerated` locations: a correct but non-target remark for the case — and
 without `overrated_nits` — correctness findings at the location of a labelled nitpick), `unknown_kept_rate`, `nit_recall` (labelled
-nitpicks hit by a nit or improvement), nits, attempts and
-cost, and the gaps of the pipeline itself: `verifier_dropped` (labelled defects that only a candidate the verifier
+nitpicks hit by a nit or improvement), nits, attempts, cost, latency (`total_duration_ms`, `latency_ms_mean`,
+`latency_ms_p50`, `latency_ms_p95`), and the gaps of the pipeline itself: `verifier_dropped` (labelled defects that only a candidate the verifier
 rejected or left unresolved reached), `partial_coverage_runs` (reviews short of `COMPLETE_FOR_SCOPE`),
 `unreviewed_paths` and `context_limited` (obligations left `UNKNOWN` with `CONTEXT_LIMIT`). Every labelled defect a
 review missed is also counted once, at the furthest stage a correctness candidate reached it: `discovery_failed`
@@ -461,14 +462,18 @@ verdict anchored it elsewhere); the six add up to the missed labels. `spread` ho
 `recall`, `clean_false_finding_rate` and `unknown_kept_rate` over the suite's 1st, 2nd, … run of every case: with
 `--runs 3`, a difference between two reports smaller than that range is noise. A match is an intersection of an anchor with a labelled evidence location: this approximates meaning (see
 [Scoring by meaning](#scoring-by-meaning)). The numbers are a measurement; acceptance criteria are yours. The report
-records `config_sha256`, the hash of `--config`, so that measurements under other budgets are not compared.
+records `config_sha256` (the hash of `--config`) and `budget_sha256` (the canonical hash of `budgets`), so measurements
+under matched budgets across different model panels can be compared side by side, plus `voting_thresholds` — an offline
+voting-threshold sweep (`k = 1..=panel_size`) over the frozen pre-filter discovery candidate pools reporting precision,
+recall, `clean_false_finding_rate`, `true_findings_lost_from_pool`, and `true_findings_lost_vs_verifier`.
 
-To judge a verifier change apart from discovery, which a model answers differently every time, replay an earlier
-report: `--replay a.json` (same suite; the same `--config`, which the report's `config_sha256` must match) takes each run of `a.json`, reads the discoveries its review
-stored in the `analysis` artifact, and verifies those very candidates again on the context their pass built, with no new
-search. Only the verifier runs and nothing is assessed, so in a replay report only the candidate and finding numbers —
+To judge a verifier or aggregation change apart from discovery, which a model answers differently every time, replay an
+earlier report: `--replay a.json` (same suite; matching `config_sha256` or `budget_sha256` on the same store) takes each
+run of `a.json`, reads the discoveries its review stored in the `analysis` artifact (retaining pre-filter candidate
+provenance), and verifies those very candidates again on the context their pass built, with no new search. Only the
+verifier runs and nothing is assessed, so in a replay report only the candidate and finding numbers —
 recall, precision, the false-finding rates and the stages of a missed defect — mean anything; obligations, coverage
-and `unknown_kept` do not. Two replays of one report, one per verifier, compare with `eval compare`. A run that failed
+and `unknown_kept` do not. Two replays of one report, one per verifier or aggregation mode, compare with `eval compare`. A run that failed
 in the report, one whose case the suite does not select, and one stored before discoveries named their packets are
 skipped; `--runs` does not combine with `--replay`.
 
@@ -477,11 +482,11 @@ sych eval measure --suite eval/quality/dev --config sych.yaml --models cheap_api
 sych eval compare a.json b.json c.json [--output comparison.json]
 ```
 
-`compare` puts saved `measure` reports side by side without calling a model: the totals of each, and under `differing`
-every case whose outcome (labelled defects found, correctness findings, labelled findings, `UNKNOWN` kept, or a failed run)
-differs between reports or between repeated runs of one report, with the outcome of each run. Reports of another suite,
-another case set or another config hash are refused (exit 2); a report without `config_sha256` gives
-`config_sha256: null`, so equal budgets are not proven.
+`compare` puts saved `measure` reports side by side without calling a model: the totals and `voting_thresholds` of each,
+and under `differing` every case whose outcome (labelled defects found, correctness findings, labelled findings,
+`UNKNOWN` kept, or a failed run) differs between reports or between repeated runs of one report, with the outcome of
+each run. Reports of another suite, another case set or mismatched budgets (`budget_sha256` / `config_sha256`) are
+refused (exit 2); reports that share `budget_sha256` compare even when `models.aggregation` or model profiles differ.
 
 ### Large pull requests
 

@@ -56,6 +56,12 @@ pub(super) struct Totals {
     model_attempts: u32,
     cost_known_micro_usd: u64,
     unknown_cost_attempts: u32,
+    total_duration_ms: u64,
+    #[serde(skip)]
+    latencies_ms: Vec<u64>,
+    latency_ms_mean: Option<u64>,
+    latency_ms_p50: Option<u64>,
+    latency_ms_p95: Option<u64>,
     /// Labelled defects only a rejected or unresolved candidate reached: verifier misses.
     verifier_dropped: u32,
     #[serde(flatten)]
@@ -80,6 +86,16 @@ fn ratio(part: u32, whole: u32) -> Option<f64> {
     (whole > 0).then(|| f64::from(part) / f64::from(whole))
 }
 
+fn nearest_rank(sorted: &[u64], percentile: usize) -> Option<u64> {
+    if sorted.is_empty() {
+        return None;
+    }
+
+    let rank = (sorted.len() * percentile).div_ceil(100);
+    let idx = rank.saturating_sub(1).min(sorted.len() - 1);
+    Some(sorted[idx])
+}
+
 impl Totals {
     pub(super) fn finish(&mut self) {
         self.precision = ratio(self.labelled_findings, self.correctness_findings);
@@ -89,6 +105,14 @@ impl Totals {
             ratio(self.clean_runs_with_correctness_finding, self.clean_runs);
         self.clean_false_finding_rate = ratio(self.clean_runs_with_false_finding, self.clean_runs);
         self.unknown_kept_rate = ratio(self.unknown_kept, self.unknown_runs);
+        if !self.latencies_ms.is_empty() {
+            let mut sorted = self.latencies_ms.clone();
+            sorted.sort_unstable();
+            let count = u64::try_from(sorted.len()).unwrap_or(u64::MAX).max(1);
+            self.latency_ms_mean = Some(self.total_duration_ms / count);
+            self.latency_ms_p50 = nearest_rank(&sorted, 50);
+            self.latency_ms_p95 = nearest_rank(&sorted, 95);
+        }
     }
 
     pub(super) fn add(&mut self, r: &RunReport) {
@@ -126,6 +150,8 @@ impl Totals {
         self.model_attempts += m.model_attempts;
         self.cost_known_micro_usd += m.cost_known_micro_usd;
         self.unknown_cost_attempts += m.unknown_cost_attempts;
+        self.total_duration_ms = self.total_duration_ms.saturating_add(m.duration_ms);
+        self.latencies_ms.push(m.duration_ms);
         self.verifier_dropped += m.verifier_dropped;
         self.losses.add(&m.losses);
         self.context_limited += m.context_limited;
@@ -163,6 +189,8 @@ pub(super) struct Measured {
     model_attempts: u32,
     cost_known_micro_usd: u64,
     unknown_cost_attempts: u32,
+    /// Wall-clock duration of this review run in milliseconds.
+    pub(super) duration_ms: u64,
     /// Labelled defects a rejected or unresolved candidate hit and no correctness finding did.
     verifier_dropped: u32,
     #[serde(flatten)]
@@ -432,6 +460,7 @@ pub(super) fn score(
         model_attempts: usage.model_attempts,
         cost_known_micro_usd: usage.cost.known.0,
         unknown_cost_attempts: usage.cost.unknown_cost_attempts,
+        duration_ms: 0,
         verifier_dropped: count(verifier_dropped(&missed, candidates)),
         losses: losses(&missed, candidates, shown),
         context_limited: count(context_limited(result)),

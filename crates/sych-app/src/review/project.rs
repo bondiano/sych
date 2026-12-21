@@ -299,7 +299,7 @@ fn is_model_finding(finding: &Finding) -> bool {
     }
 
     // Lint and unruled architecture findings have `rule_id == None` and `Support::StaticTrace`
-    // while model findings from `verify@10` carry `limitations` stating the verification policy.
+    // while model findings from `verify@11` carry `limitations` stating the verification policy.
     !(finding.rule_id.is_none()
         && finding.support == Support::StaticTrace
         && !finding

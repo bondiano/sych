@@ -288,6 +288,7 @@ mod tests {
             limitations: Vec::new(),
             suggested_change: None,
             also: Vec::new(),
+            proposed_by: Vec::new(),
         }
     }
 

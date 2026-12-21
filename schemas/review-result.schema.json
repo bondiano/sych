@@ -260,6 +260,13 @@
         "claim": {
           "type": "string"
         },
+        "cluster_id": {
+          "description": "Deterministic cluster identifier assigned when a panel aggregates multiple slots.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "conditions": {
           "type": "array",
           "items": {
@@ -303,6 +310,17 @@
         "origin": {
           "$ref": "#/$defs/CandidateOrigin"
         },
+        "pre_filter": {
+          "description": "Pre-filter disposition before verification, when panel filtering ran.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PreFilterDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "preference_ids": {
           "type": "array",
           "items": {
@@ -313,8 +331,26 @@
           "description": "The proposer's guess; the verifier sets the finding's severity.",
           "$ref": "#/$defs/Severity"
         },
+        "provenance": {
+          "description": "Pre-filter proposer provenance (reviewer slot, profile, resolved model, attempt).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CandidateProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "refutation": {
           "type": "string"
+        },
+        "supporters": {
+          "description": "Distinct reviewer slots whose candidates clustered with this one before filtering.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CandidateProvenance"
+          }
         },
         "verdicts": {
           "description": "The verifier's answers about it, one per round, oldest first.",
@@ -346,6 +382,43 @@
       "enum": [
         "MODEL",
         "STATIC"
+      ]
+    },
+    "CandidateProvenance": {
+      "type": "object",
+      "properties": {
+        "attempt_id": {
+          "description": "Accepted generation attempt id; none when a stored checkpoint answered.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AttemptId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model": {
+          "description": "Resolved model identifier, when known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profile": {
+          "description": "Configured model profile that produced the candidate.",
+          "type": "string"
+        },
+        "slot": {
+          "description": "Zero-based reviewer slot index within the panel (`0` for a single reviewer).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "slot",
+        "profile"
       ]
     },
     "CarriedFile": {
@@ -597,6 +670,13 @@
             "null"
           ],
           "format": "uuid"
+        },
+        "proposed_by": {
+          "description": "Reviewer slots that proposed this confirmed finding (and any duplicates merged into it).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CandidateProvenance"
+          }
         },
         "rule_id": {
           "type": [
@@ -956,6 +1036,49 @@
     "PolicySnapshotId": {
       "description": "Content-derived identity of a [`crate::PolicySnapshot`].",
       "$ref": "#/$defs/Sha256Digest"
+    },
+    "PreFilterDisposition": {
+      "description": "Pre-filter outcome of a candidate before verification.",
+      "oneOf": [
+        {
+          "description": "Kept and forwarded to the verifier.",
+          "type": "object",
+          "properties": {
+            "disposition": {
+              "type": "string",
+              "const": "KEPT"
+            }
+          },
+          "required": [
+            "disposition"
+          ]
+        },
+        {
+          "description": "Filtered out before verification because its cluster fell short of `min_votes`.",
+          "type": "object",
+          "properties": {
+            "disposition": {
+              "type": "string",
+              "const": "BELOW_VOTE_THRESHOLD"
+            },
+            "threshold": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "votes": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "disposition",
+            "votes",
+            "threshold"
+          ]
+        }
+      ]
     },
     "ProjectHistory": {
       "description": "Comparison of a project review against an earlier project review in the store.",
