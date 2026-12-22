@@ -453,6 +453,39 @@ otherwise `FAILED` with a reason) and
 `read_evidence`. Answered semantic queries are `PARTIAL`; a symbol outside the changed constructs is `UNSUPPORTED`
 (live server queries are not connected yet). Secret paths are not read and do not appear in search results.
 
+## Deployment and observability context
+
+For change reviews in repositories with deployment, permission or observability files (or explicit
+`deploy_context.services` mappings in `.sych/config.yaml`, or removed/renamed metrics in the diff), Sych collects
+bounded `DeployContextFacts` strictly from pinned Git objects (`HEAD`, `DIFF_BASE`, `TARGET_TIP`) and already-imported
+CI infrastructure reports (`kubernetes_rendered`, `terraform_plan`) without cluster credentials:
+
+- **3-tier package-to-service mapping** ([ADR 0003](adr/0003-deployment-and-observability-context.md)): explicit
+  target-tip `deploy_context.services` globs first, then package manifests (`Cargo.toml`, `package.json`, `go.mod`,
+  `pyproject.toml`, Backstage `catalog-info.yaml`) with bounded workspace-dependency and `HEAD` SCIP propagation for
+  shared libraries, then service directory conventions (`services/<x>`, `apps/<x>`, `cmd/<x>`) with a generic-name
+  guard and `max_services` cap (`SERVICE_FANOUT_TRUNCATED` when exceeded).
+- **Per-document and per-rule slicing:** multi-document Kubernetes manifests, Terraform blocks, Grafana panels, and
+  shared alert files (`PrometheusRule`, Alertmanager YAML, OpenSLO) are sliced to the matching document or rule only,
+  keeping unrelated services out of packets and prompts.
+- **Renamed metrics -> unchanged alerts:** removed or renamed metrics extracted from `DIFF_BASE`/`HEAD` hunks are
+  matched on identifier boundaries across classified observability files on `HEAD`; unchanged alert rules enter
+  `ContextBroker` at `Priority::Refuting`, while matched service manifests, RBAC (`ServiceAccount` ->
+  `RoleBinding`/`ClusterRoleBinding` -> `Role`/`ClusterRole`, `NetworkPolicy`), IAM, and monitors enter at
+  `Priority::Supporting`.
+- **Secret hygiene:** `is_secret_path`, `*.tfvars`, `*.sops.*`, `*.enc.*`, `*secret*.y(a)ml`, Kubernetes
+  `Secret`/`SealedSecret`/`SopsSecret` documents, `ConfigMap` values, and literal `env[].value` blocks are excluded from
+  spans and summaries (only metadata/names and explicit omission notices are kept); `Redactor` also redacts multi-line
+  YAML `name: <secret_key>\nvalue: <secret>` pairs at prompt egress.
+- **Revision identity, #246 analyzer reuse, and explicit gaps:** `DeployContextFacts` records `head_oid`, `diff_base_oid`,
+  `target_tip_oid`, and per-artifact `blob_oid`s and produces `EvidenceKind::Infrastructure` (`sych-deploy-context`).
+  Changed deployment/workflow files reuse existing `LintFacts` from `#246` (`kubeconform`, `hadolint`, `shellcheck`,
+  `arbitre`, `zizmor`) without rerunning them; unchanged attached service manifests, Dockerfiles, and scripts run
+  pinned offline `kubeconform`, `hadolint`, and `shellcheck` when `--semantic on` and `deploy_context.run_analyzers` is
+  enabled. Missing manifests, permissions, observability rules, unrendered templates (`UNRENDERED_MANIFEST_TEMPLATES`),
+  unmapped packages (`DEPLOY_CONTEXT_UNMAPPED`), and the snapshot-only boundary (`REPOSITORY_SNAPSHOT_ONLY`) are
+  recorded explicitly.
+
 ## Limitations
 
 - An answered query is always `PARTIAL`: an empty response does not prove the absence of callers.

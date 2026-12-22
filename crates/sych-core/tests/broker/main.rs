@@ -21,6 +21,7 @@ use sych_core::{
 mod architecture;
 mod chunks;
 mod compiled;
+mod deploy_context;
 mod generated;
 mod ledger;
 mod lint;
@@ -282,6 +283,7 @@ fn run_built(
         architecture: &[],
         db_schema: &[],
         error_contracts: None,
+        deploy_context: None,
         limits,
         seed_mode: SeedMode::DiffHunks,
     };

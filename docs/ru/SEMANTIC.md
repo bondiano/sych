@@ -487,6 +487,38 @@ ktlint, Credo, RuboCop и SpotBugs пишут SARIF; тестовые ранне
 вне измененных конструкций получает `UNSUPPORTED` (живые запросы к языковому серверу пока не подключены). Секретные пути не
 читаются и не попадают в выдачу поиска.
 
+## Контекст развёртывания и наблюдаемости
+
+Для ревью изменений в репозиториях с файлами развёртывания, прав доступа или наблюдаемости (либо с явным маппингом
+`deploy_context.services` в `.sych/config.yaml`, либо с удалёнными/переименованными метриками в диффе) Sych собирает
+ограниченный `DeployContextFacts` строго из закреплённых Git-объектов (`HEAD`, `DIFF_BASE`, `TARGET_TIP`) и
+импортированных CI-артефактов (`kubernetes_rendered`, `terraform_plan`) без учётных данных кластера:
+
+- **Трёхуровневый маппинг пакетов на сервисы** ([ADR 0003](../adr/0003-deployment-and-observability-context.md)): сначала
+  явные глобы `deploy_context.services` с целевой ветки, затем манифесты пакетов (`Cargo.toml`, `package.json`, `go.mod`,
+  `pyproject.toml`, `catalog-info.yaml`) с ограниченной пропагацией общих библиотек через зависимости workspace и индекс
+  SCIP на `HEAD`, затем конвенции директорий (`services/<x>`, `apps/<x>`, `cmd/<x>`) с защитой от общих имён и лимитом
+  `max_services` (`SERVICE_FANOUT_TRUNCATED` при обрезке).
+- **Нарезка по документам и правилам:** многодокументные YAML-манифесты Kubernetes, блоки Terraform, панели Grafana и
+  общие файлы алертов (`PrometheusRule`, Alertmanager YAML, OpenSLO) нарезаются строго до совпавшего документа или
+  правила, не пропуская несвязанные сервисы в пакеты и промпты.
+- **Переименованные метрики → неизменённые алерты:** удалённые и переименованные метрики из ханков `DIFF_BASE`/`HEAD`
+  ищутся по границам идентификатора в классифицированных observability-файлах на `HEAD`; неизменённые правила алертов
+  попадают в `ContextBroker` с приоритетом `REFUTING`, а манифесты, RBAC (`ServiceAccount` → `RoleBinding`/`ClusterRoleBinding`
+  → `Role`/`ClusterRole`, `NetworkPolicy`), IAM и мониторы сервиса — с приоритетом `SUPPORTING`.
+- **Гигиена секретов:** пути `is_secret_path`, `*.tfvars`, `*.sops.*`, `*.enc.*`, `*secret*.y(a)ml`, документы
+  Kubernetes `Secret`/`SealedSecret`/`SopsSecret`, значения `ConfigMap` и литеральные блоки `env[].value` исключаются из
+  фрагментов и сводок (сохраняются только имена и явные пометки пропуска); `Redactor` дополнительно редактирует
+  многострочные YAML-пары `name: <secret_key>\nvalue: <secret>` при рендеринге промпта.
+- **Ревизия, переиспользование анализаторов `#246` и явные пробелы:** `DeployContextFacts` фиксирует `head_oid`,
+  `diff_base_oid`, `target_tip_oid` и `blob_oid` каждого артефакта и порождает свидетельство `EvidenceKind::Infrastructure`
+  (`sych-deploy-context`). Изменённые файлы переиспользуют уже собранные `LintFacts` из `#246` (`kubeconform`, `hadolint`,
+  `shellcheck`, `arbitre`, `zizmor`) без повторного запуска; для прикреплённых неизменённых манифестов, Dockerfiles и
+  скриптов при `--semantic on` и `deploy_context.run_analyzers: true` запускаются офлайн-анализаторы `kubeconform`,
+  `hadolint` и `shellcheck`. Отсутствующие манифесты, права, контракты алертов, нерендеренные шаблоны
+  (`UNRENDERED_MANIFEST_TEMPLATES`), неразмеченные пакеты (`DEPLOY_CONTEXT_UNMAPPED`) и граница снимка
+  (`REPOSITORY_SNAPSHOT_ONLY`) фиксируются явно.
+
 ## Ограничения
 
 - Любой выполненный семантический запрос имеет полноту `PARTIAL`: пустой ответ не доказывает отсутствия вызовов.

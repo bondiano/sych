@@ -217,6 +217,40 @@ strictly from the target tip, so a PR cannot disable or weaken the check on its 
 default, `error_contracts` is omitted from the serialized policy snapshot so existing configs keep their `PolicySnapshotId`.
 Details: [SEMANTIC.md](SEMANTIC.md#error-handling-contract-facts) and [ANALYSIS.md](ANALYSIS.md#passes).
 
+## Deployment and observability context
+
+`deploy_context` in `.sych/config.yaml` bounds automatic and configured retrieval of deployment manifests, permission
+declarations (Kubernetes RBAC, `NetworkPolicy`, Terraform/JSON IAM), and metric or alert contracts from the pinned Git
+snapshot (`HEAD`, `DIFF_BASE`, `TARGET_TIP`) and imported CI infrastructure artifacts:
+
+- `enabled` (default `true`): enables or disables `DeployContextFacts` collection on change reviews (skipped on `--project`
+  reviews and when the repository has no infrastructure/observability surface and no metric changes).
+- `run_analyzers` (default `true`): reuses pinned `#246` analyzers (`kubeconform`, `hadolint`, `shellcheck`, plus existing
+  `arbitre`/`zizmor` facts) on attached deployment and permission files when `--semantic on`.
+- `max_services` (default `4`), `max_files_per_service` (default `8`), `max_spans_per_category` (default `6`),
+  `max_span_lines` (default `80`), `max_metric_queries` (default `16`): every bound must be at least `1`.
+- `services` (default `[]`): optional explicit package-to-service mappings read strictly from the target tip (highest
+  precedence over workspace-graph and convention discovery):
+
+```yaml
+deploy_context:
+  enabled: true
+  run_analyzers: true
+  max_services: 4
+  services:
+    - name: orders
+      packages: ["services/orders/**", "crates/orders-core/**"]
+      manifests: ["deploy/orders/**", "services/orders/Dockerfile"]
+      permissions: ["deploy/orders/rbac.yaml", "infra/iam/orders.tf"]
+      observability: ["monitoring/alerts.yaml", "monitoring/orders-*.yaml"]
+```
+
+When omitted or left at defaults, `deploy_context` is excluded from the serialized `PolicySnapshot` so existing policy
+hashes remain unchanged. Secret paths, `Secret`/`SealedSecret` YAML bodies, `ConfigMap` values, `*.tfvars`, and literal
+Kubernetes `env[].value` blocks are never sent to models. Details:
+[SEMANTIC.md](SEMANTIC.md#deployment-and-observability-context), [DEPLOYMENT.md](DEPLOYMENT.md), and
+[ADR 0003](adr/0003-deployment-and-observability-context.md).
+
 ## Review depth routing
 
 `review_depth` in `.sych/config.yaml` routes each change to `fast_static`, `standard`, or `deep_verification` by target

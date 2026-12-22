@@ -94,3 +94,11 @@ constraints, the obligation is `NOT_APPLICABLE` with those sources as the basis.
 without makes it `UNKNOWN` with `DEPLOYMENT_INPUT_MISSING` and the named gap; other missing inputs are listed as
 limitations. A reverse migration or an old image is not treated as proof of recovery: the recovery criterion asks
 whether the chosen path handles the data written after the change.
+
+## Deployment and observability context in PR review
+
+While `.sych/deploy.yaml` captures the environment owner's rollout claims for migration obligations (`MIG-*`), Sych also
+attaches bounded service-scoped deployment manifests, RBAC/IAM permission declarations, and metric/alert contracts from
+the pinned repository snapshot and imported CI infrastructure artifacts (`deploy_context` in `.sych/config.yaml`). See
+[CONFIG.md](CONFIG.md#deployment-and-observability-context) and
+[SEMANTIC.md](SEMANTIC.md#deployment-and-observability-context).

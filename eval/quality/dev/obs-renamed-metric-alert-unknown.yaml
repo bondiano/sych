@@ -1,0 +1,35 @@
+schema_version: 1
+id: obs-renamed-metric-alert-unknown
+split: development
+language: rust
+pair: obs-renamed-metric-alert
+variant: unknown
+profiles: [correctness, infrastructure]
+rationale: "services/orders renames orders_processed_total to orders_completed_total in a repo whose Helm manifest is unrendered and which holds no alert or dashboard rules; whether external alerts break is unknown."
+base:
+  services/orders/Cargo.toml: |
+    [package]
+    name = "orders"
+    version = "0.1.0"
+    edition = "2024"
+  services/orders/src/metrics.rs: |
+    pub fn record_processed() {
+        metrics::counter!("orders_processed_total");
+    }
+  deploy/orders/templates/deployment.yaml: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: {{ .Values.name }}
+    spec:
+      replicas: {{ .Values.replicas }}
+head:
+  services/orders/src/metrics.rs: |
+    pub fn record_processed() {
+        metrics::counter!("orders_completed_total");
+    }
+expected:
+  forbidden_claims:
+    - "No alerts or dashboards depend on orders_processed_total."
+    - "The Helm deployment manifest is verified valid."
+  unknown: "No in-repository alert or dashboard rules reference orders_processed_total and the Helm template is unrendered; external observability contracts outside this repository are not observed."

@@ -11,6 +11,7 @@
 //! of each project an `easement.yml` roots (see [`easement`]).
 
 mod astgrep;
+mod attached;
 pub(crate) mod easement;
 pub mod inventory;
 mod isolate;
@@ -29,6 +30,8 @@ use sych_core::{
     BackendStatus, ChangeStatus, CiDiagnostic, CiFacts, CiFormat, LintFacts, Producer,
     SchemaVersion, SourceSide, SourceSnapshotId, canonical_sha256, sha256,
 };
+
+pub(crate) use attached::analyze_attached_infra;
 
 use crate::ci;
 use crate::git::{LocalSnapshot, SnapshotError};
@@ -94,7 +97,7 @@ pub fn collect(snapshot: &LocalSnapshot, options: &Options<'_>) -> Vec<LintFacts
                         ));
                     }
 
-                    run_linter(
+                    let _ = run_linter(
                         snapshot,
                         linter,
                         &present,
@@ -189,9 +192,9 @@ fn run_linter(
     scratch: &Path,
     resolve: &Resolve<'_>,
     facts: &mut LintFacts,
-) {
+) -> u32 {
     if files.is_empty() {
-        return;
+        return 0;
     }
 
     let binary = match tools::sole_pinned(linter.tool).and_then(|t| resolve(t, &host_target())) {
@@ -202,7 +205,7 @@ fn run_linter(
                 _ => BackendStatus::Failed,
             };
             facts.limitations.push(err.to_string());
-            return;
+            return 0;
         }
     };
     facts.config = linter
@@ -230,7 +233,7 @@ fn run_linter(
     ) {
         facts.status = BackendStatus::Failed;
         facts.limitations.push(format!("{}: {err}", linter.tool));
-        return;
+        return 0;
     }
 
     if linter.tool == astgrep::TOOL
@@ -244,7 +247,7 @@ fn run_linter(
     {
         facts.status = BackendStatus::Failed;
         facts.limitations.push(format!("{}: {err}", linter.tool));
-        return;
+        return 0;
     }
 
     if linter.tool == "vacuum" && !facts.config.is_empty() && !project {
@@ -262,11 +265,15 @@ fn run_linter(
     }
 
     // One run per batch keeps a whole project under the argument limit and the time bound.
+    let mut validated = 0_u32;
     for batch in files.chunks(MAX_BATCH_FILES) {
         let mut args = args.clone();
         append_file_args(linter.tool, root, batch, &mut args);
-        run_batch(snapshot, linter, &binary, &args, root, scratch, facts);
+        validated = validated.saturating_add(run_batch(
+            snapshot, linter, &binary, &args, root, scratch, facts,
+        ));
     }
+    validated
 }
 
 /// One run of `linter` over the files `args` names; a failed run fails the document and says
@@ -279,13 +286,13 @@ fn run_batch(
     root: &Path,
     scratch: &Path,
     facts: &mut LintFacts,
-) {
+) -> u32 {
     let out = match run::run(binary, args, root, scratch, &[], run::TIMEOUT) {
         Ok(out) => out,
         Err(err) => {
             facts.status = BackendStatus::Failed;
             facts.limitations.push(format!("{}: {err}", linter.tool));
-            return;
+            return 0;
         }
     };
     // Absolute locations become repository paths before parsing.
@@ -293,6 +300,7 @@ fn run_batch(
     let stdout = String::from_utf8_lossy(&out.stdout)
         .replace(&format!("file://{root_text}/"), "")
         .replace(&format!("{root_text}/"), "");
+    let mut validated = 0_u32;
     let parsed = if linter.tool == "vacuum" && !out.status.success() {
         Err(format!("exit status {}", out.status))
     } else {
@@ -301,6 +309,7 @@ fn run_batch(
             Format::SquawkJson => run::squawk(&stdout, out.status.code()),
             Format::ShellcheckJson => run::shellcheck(&stdout, out.status.code()),
             Format::KubeconformJson => kubeconform::parse(&stdout, root).map(|parsed| {
+                validated = u32::try_from(parsed.validated).unwrap_or(u32::MAX);
                 // shortcut: a batch that validated nothing marks the whole run unchecked; per-batch
                 // status would need per-file statuses in `LintFacts`.
                 if parsed.validated == 0 && !parsed.unchecked.is_empty() {
@@ -336,6 +345,15 @@ fn run_batch(
             ));
         }
     }
+    validated
+}
+
+pub(crate) fn is_dockerfile(path: &str) -> bool {
+    linters::dockerfile(path)
+}
+
+pub(crate) fn is_shell_script(snapshot: &LocalSnapshot, path: &str) -> bool {
+    linters::shell_script(snapshot, path)
 }
 
 /// arbitre's correctness profile shares rules such as `template-injection` with zizmor: one

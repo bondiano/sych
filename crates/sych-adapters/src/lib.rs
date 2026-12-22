@@ -2,6 +2,7 @@ pub mod architecture;
 pub mod chat;
 pub mod ci;
 pub mod db_schema;
+pub mod deploy_context;
 pub mod error_contract;
 pub mod execution;
 pub mod git;

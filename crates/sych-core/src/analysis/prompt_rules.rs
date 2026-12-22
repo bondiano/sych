@@ -52,7 +52,7 @@ pub(super) const NIT_RULES: [&str; 4] = [
 ];
 
 /// Defect-hunting rules for discovery, combined review, risk audit and expansion rounds.
-pub(super) const DEFECT_RULES: [&str; 8] = [
+pub(super) const DEFECT_RULES: [&str; 9] = [
     "Before any nit, scan every changed hunk and its enclosing function (including unchanged lines \
      the change relies on, breaks or re-exposes) for what input, state, timing or platform breaks \
      it: first/last/empty/boundary inputs, inverted conditions, off-by-one, null/None \
@@ -83,6 +83,11 @@ pub(super) const DEFECT_RULES: [&str; 8] = [
     "Code that contradicts its comment, message, name or docs is a DEFECT, not a nit, unless the \
      spans show the code is intended. Never downgrade a reachable defect's severity (or demote it \
      to a NIT) merely because its trigger is rare.",
+    "When deployment, permission or observability context is shown, check whether a renamed or \
+     removed metric or label breaks an unchanged alert/dashboard rule, whether new resource \
+     access or API calls exceed the service's shown RBAC/IAM permissions, and whether port, \
+     probe, env-name or serviceAccount changes conflict with the service's deployment manifest; \
+     never claim missing or out-of-repo alerts or live cluster state are unaffected.",
     "The limit of 4 candidates counts DEFECT and RULE_VIOLATION only; nits come on top, as the \
      nit rules allow. Report a repeated identical mistake once (anchor the primary site, name the \
      others), but keep distinct defects separate even on the same lines or with one fix.",
@@ -180,7 +185,7 @@ const ANCHORS: &str = "Anchors name a handed-out span and lines inside it: \
     least one anchor; one without anchors is discarded. Evidence ids are the `ev-N` listed in \
     the task. Use no other ids, paths or hashes.";
 
-pub(super) const VERIFY_RULES: [&str; 13] = [
+pub(super) const VERIFY_RULES: [&str; 14] = [
     "CONFIRMED only when the shown spans establish the claim; UNRESOLVED when context is missing; \
      REJECTED when a mechanism preserves the behaviour.",
     "HIGH or CRITICAL needs a STATIC_TRACE: one anchor per step from the change to the \
@@ -221,6 +226,12 @@ pub(super) const VERIFY_RULES: [&str; 13] = [
     "For a CONFIRMED verdict, state the user-visible defect and where it occurs in explanation \
      (without duplicating consequence) and the concrete edit to make in suggested_action; for \
      UNRESOLVED, name what to check in suggested_action.",
+    "For deployment, permission or observability candidates: an unchanged alert/dashboard rule \
+     still naming a removed or renamed metric, or a shown RBAC/IAM declaration omitting a newly \
+     required action/resource, confirms a STATIC_TRACE when both the code change and the \
+     contract span are shown; when deployment manifests are unrendered templates or observability \
+     contracts are missing from the repository, never claim production alerts or cluster state \
+     are safe — answer UNRESOLVED with the missing context.",
     "suggested_change only for a CONFIRMED finding whose fix is local to lines of a shown HEAD \
      span: the anchor names those lines and replacement is their complete new text with the \
      original indentation. Otherwise null; never write code the spans do not show or a name the \

@@ -441,6 +441,31 @@ sych review --repo . --base origin/main --config sych.yaml --models cheap_api --
   `mode: evidence` остаётся режимом по умолчанию и основной рекомендацией
   ([ADR 0002](../adr/0002-evidence-over-voting-aggregation.md)).
 
+### Замеры контекста деплоя и наблюдаемости (2026-12-21)
+
+Детерминированный A/B-замер выполнен на пяти целевых регрессионных фикстурах в `eval/quality/dev/`
+(`obs-renamed-metric-alert-{unsafe,safe,unknown}` и `k8s-rbac-permission-{unsafe,safe}`): сравнивались базовый режим
+(`deploy_context.enabled: false`) и включённый сборщик (`deploy_context.enabled: true`) на полном пути от
+`deploy_context::collect` и брокера контекста до исходящих `ModelRequest.messages` (скриптовый провайдер без сетевых
+вызовов). Воспроизведение:
+`cargo test --locked -p sych-app --test deploy_context measure_eval_regression_cases -- --nocapture`.
+
+| Кейс | Ожидаемый сигнал в промпте | Видно в базе | Видно с контекстом | Байты промпта (база → контекст) | Прирост байт | Время сбора | Утечки чужих сервисов / секретов |
+|---|---|---:|---:|---|---:|---:|---:|
+| `obs-renamed-metric-alert-unsafe` | `OrdersProcessingStalled` (неизменённый алерт) | нет | **да** | 9 021 → 12 502 | +3 481 | 16.2 мс | 0 |
+| `obs-renamed-metric-alert-safe` | `OrdersProcessingStalled` (обновлён в диффе) | да | **да** | 9 991 → 13 266 | +3 275 | 13.7 мс | 0 |
+| `obs-renamed-metric-alert-unknown` | `MISSING_OBSERVABILITY_CONTRACTS` | нет | **да** | 9 021 → 11 737 | +2 716 | 7.3 мс | 0 |
+| `k8s-rbac-permission-unsafe` | `orders-reader` (`Role` для `orders-sa`) | нет | **да** | 9 411 → 13 416 | +4 005 | 14.7 мс | 0 |
+| `k8s-rbac-permission-safe` | `orders-reader` (цепочка `Deployment` → `Role`) | нет | **да** | 10 360 → 16 609 | +6 249 | 12.6 мс | 0 |
+| **Итого / сводка** | **5 кейсов** | **1/5** | **5/5** | **47 804 → 67 530** | **+19 726** (ср. +3 945) | **7.3–16.2 мс** | **0/5** |
+
+Замер проверяет доступность контрактных свидетельств в исходящем промпте, изоляцию чужих сервисов и секретов, прирост
+размера промпта (в среднем ~986 входных токенов на кейс без дополнительных LLM-проходов) и время детерминированного
+сбора, но не точность/полноту живой модели и её денежную стоимость (для них нужен живой прогон `sych eval measure` с
+активными ключами провайдера). В репозиториях без инфраструктуры/наблюдаемости и без изменений метрик
+`deploy_context::collect` возвращает `None` и добавляет 0 байт в промпты
+([ADR 0003](../adr/0003-deployment-and-observability-context.md)).
+
 ## Ограничения
 
 - Независимые проходы выполняются параллельно, но не более `budgets.analysis.max_parallel_calls` (по умолчанию 2) вызовов

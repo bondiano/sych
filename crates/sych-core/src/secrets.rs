@@ -229,10 +229,109 @@ fn redact_tokens(text: &str, extra: &[String]) -> String {
 
 fn redact_assignments(text: &str, extra: &[String]) -> String {
     let mut out = String::with_capacity(text.len());
+    let mut pending_secret_name = false;
     for line in text.split_inclusive('\n') {
+        let stripped = strip_line_number_prefix(line);
+        if pending_secret_name && let Some(redacted) = redact_yaml_value_line(line, stripped) {
+            out.push_str(&redacted);
+            pending_secret_name = false;
+            continue;
+        }
+
+        if !stripped.trim().is_empty() {
+            pending_secret_name = is_yaml_secret_name_line(stripped, extra);
+        }
+
         out.push_str(&redact_assignment(line, extra));
     }
     out
+}
+
+/// Strips a numbered prompt-span prefix (`   12 | `) if present so YAML key matching sees the
+/// actual manifest line.
+fn strip_line_number_prefix(line: &str) -> &str {
+    let trimmed = line.trim_start();
+    if let Some((digits, rest)) = trimmed.split_once(" | ")
+        && !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+    {
+        return rest;
+    }
+
+    line
+}
+
+fn is_secret_key_name(key: &str, extra: &[String]) -> bool {
+    SECRET_KEYS
+        .iter()
+        .copied()
+        .chain(extra.iter().map(String::as_str))
+        .any(|k| key.contains(k))
+        && !key.ends_with("_env")
+}
+
+/// Matches a Kubernetes/Helm YAML env entry header like `- name: DB_PASSWORD` or `key: API_TOKEN`.
+fn is_yaml_secret_name_line(line: &str, extra: &[String]) -> bool {
+    let trimmed = line.trim_start();
+    let body = trimmed.strip_prefix("- ").unwrap_or(trimmed).trim_start();
+    let Some((lhs, rhs)) = body.split_once(':') else {
+        return false;
+    };
+    let field = lhs.trim().trim_matches(['"', '\'']).to_ascii_lowercase();
+    if !matches!(field.as_str(), "name" | "key") {
+        return false;
+    }
+
+    let env_name = rhs
+        .split('#')
+        .next()
+        .unwrap_or(rhs)
+        .trim()
+        .trim_matches(['"', '\'', ',', '}'])
+        .to_ascii_lowercase();
+    !env_name.is_empty() && is_secret_key_name(&env_name, extra)
+}
+
+/// Redacts a literal `value: <secret>` line immediately following a secret `- name:` line;
+/// skips `valueFrom:` and short/empty/reference values.
+fn redact_yaml_value_line(full_line: &str, stripped: &str) -> Option<String> {
+    let offset = full_line.len().checked_sub(stripped.len())?;
+    let trimmed = stripped.trim_start();
+    let leading = stripped.len() - trimmed.len();
+    let body = trimmed.strip_prefix("- ").unwrap_or(trimmed);
+    let dash_len = trimmed.len() - body.len();
+    let sep = body.find(':')?;
+    let field = body[..sep]
+        .trim()
+        .trim_matches(['"', '\''])
+        .to_ascii_lowercase();
+    if field != "value" {
+        return None;
+    }
+
+    let abs_sep = offset + leading + dash_len + sep;
+    let after = &full_line[abs_sep + 1..];
+    let ws = after.len() - after.trim_start().len();
+    let value_start = abs_sep + 1 + ws;
+    let raw = &full_line[value_start..];
+    if raw.starts_with(MARK) || raw.starts_with('{') || raw.starts_with('$') {
+        return None;
+    }
+
+    let quoted = raw.starts_with(['"', '\'']);
+    let value_len = raw[usize::from(quoted)..]
+        .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | '}' | '#'))
+        .unwrap_or(raw.len() - usize::from(quoted));
+    if value_len < MIN_ASSIGNED_SECRET {
+        return None;
+    }
+
+    let from = value_start + usize::from(quoted);
+    Some(format!(
+        "{}{MARK}{}",
+        &full_line[..from],
+        &full_line[from + value_len..]
+    ))
 }
 
 /// `key: value`, `key = "value"`, `"key": "value"` where the key names a secret.
@@ -244,12 +343,7 @@ fn redact_assignment<'l>(line: &'l str, extra: &[String]) -> Cow<'l, str> {
         .trim()
         .trim_matches(['"', '\''])
         .to_ascii_lowercase();
-    let key_is_secret = SECRET_KEYS
-        .iter()
-        .copied()
-        .chain(extra.iter().map(String::as_str))
-        .any(|k| key.contains(k))
-        && !key.ends_with("_env");
+    let key_is_secret = is_secret_key_name(&key, extra);
     let value_start = sep + 1 + (line.len() - sep - 1 - line[sep + 1..].trim_start().len());
     let raw = &line[value_start..];
     let quoted = raw.starts_with(['"', '\'']);
@@ -332,6 +426,26 @@ mod tests {
     fn clean_text_is_borrowed() {
         let text = "token budget: 6000\nsk-short\nask-me-anything-please-now";
         assert!(matches!(redact(text), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn redacts_multiline_k8s_yaml_env_secret_values_without_touching_safe_entries() {
+        let yaml = "\
+   10 |         env:\n\
+   11 |           - name: DB_PASSWORD\n\
+   12 |             value: \"super-secret-prod-pass\"\n\
+   13 |           - name: LOG_LEVEL\n\
+   14 |             value: \"debug_verbose\"\n\
+   15 |           - name: API_TOKEN\n\
+   16 |             valueFrom:\n\
+   17 |               secretKeyRef:\n\
+   18 |                 name: orders-creds\n\
+   19 |                 key: api_token\n";
+        let red = redact(yaml);
+        assert!(!red.contains("super-secret-prod-pass"), "{red}");
+        assert!(red.contains("value: \"[REDACTED]\""), "{red}");
+        assert!(red.contains("value: \"debug_verbose\""), "{red}");
+        assert!(red.contains("name: orders-creds"), "{red}");
     }
 
     #[test]

@@ -246,6 +246,7 @@ pub fn panel_run(
             architecture: &facts.architecture,
             db_schema: &facts.db_schema,
             error_contracts: None,
+            deploy_context: None,
             limits: BrokerLimits::from_settings(&policy.config.context),
             seed_mode: SeedMode::DiffHunks,
         },

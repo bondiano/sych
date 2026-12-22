@@ -248,6 +248,20 @@ fn derived_facts(
         BTreeMap::new()
     };
     let effects = &effective.repository.effects;
+    let deploy_context = if args.project.is_none() {
+        semantic::collect_deploy_context(
+            snap,
+            &effective.repository.config.deploy_context,
+            &scip_projects,
+            &lint,
+            &ci,
+            &effective.repository.config.review.fixture_paths,
+            &effective.server.tooling,
+            args.semantic,
+        )
+    } else {
+        None
+    };
     let rule_check_facts =
         adapter_checks::collect(snap, &effective.repository.rules, scip_projects);
     let ledger = effects::ledger(
@@ -271,33 +285,6 @@ fn derived_facts(
     } else {
         None
     };
-    let derived = facts
-        .iter()
-        .map(|f| f.to_evidence(&snap.snapshot, now))
-        .chain(syntax.iter().map(|f| f.to_evidence(&snap.snapshot, now)))
-        .chain(ledger.to_evidence(&snap.snapshot, now).transpose())
-        .chain(lint.iter().map(|f| f.to_evidence(&snap.snapshot, now)))
-        .chain(architecture.iter().map(|f| f.to_evidence(&snap.snapshot, now)))
-        .chain(db_derived.into_iter().map(Ok))
-        .chain(
-            error_contracts
-                .as_ref()
-                .map(|ec| ec.to_evidence(&snap.snapshot, now)),
-        )
-        // The MIG obligations cite it; they exist only when a migration path changed.
-        .chain(snap.manifest.files.iter().any(migration_changed).then(|| {
-            deploy::matrix(effective.repository.deployment.as_ref())
-                .to_evidence(&snap.snapshot, now)
-        }))
-        .collect::<Result<Vec<_>, _>>();
-    let external = ci
-        .iter()
-        .map(|f| f.to_evidence(&snap.snapshot, now))
-        .chain(db_external.into_iter().map(Ok))
-        .collect::<Result<Vec<_>, _>>();
-    let hashed = derived.and_then(|d| external.map(|e| (d, e)));
-    let (derived, external) =
-        hashed.map_err(|err| Failure::no_result(format!("cannot hash facts: {err}")))?;
     let facts = RunFacts {
         schema_version: SchemaVersion,
         semantic: facts,
@@ -308,8 +295,11 @@ fn derived_facts(
         architecture,
         db_schema,
         error_contracts,
+        deploy_context,
         schema_refs: schema::schema_refs(snap),
     };
+    let (derived, external) =
+        build_run_evidence(snap, effective, &facts, db_derived, db_external, now)?;
     Ok((
         facts,
         rule_check_facts,
@@ -318,6 +308,66 @@ fn derived_facts(
         external,
         ci_gaps,
     ))
+}
+
+fn build_run_evidence(
+    snap: &LocalSnapshot,
+    effective: &EffectiveConfig,
+    facts: &RunFacts,
+    db_derived: Vec<Evidence>,
+    db_external: Vec<Evidence>,
+    now: Timestamp,
+) -> anyhow::Result<(Vec<Evidence>, Vec<Evidence>)> {
+    let derived = facts
+        .semantic
+        .iter()
+        .map(|f| f.to_evidence(&snap.snapshot, now))
+        .chain(
+            facts
+                .syntax
+                .iter()
+                .map(|f| f.to_evidence(&snap.snapshot, now)),
+        )
+        .chain(facts.ledger.to_evidence(&snap.snapshot, now).transpose())
+        .chain(
+            facts
+                .lint
+                .iter()
+                .map(|f| f.to_evidence(&snap.snapshot, now)),
+        )
+        .chain(
+            facts
+                .architecture
+                .iter()
+                .map(|f| f.to_evidence(&snap.snapshot, now)),
+        )
+        .chain(db_derived.into_iter().map(Ok))
+        .chain(
+            facts
+                .error_contracts
+                .as_ref()
+                .map(|ec| ec.to_evidence(&snap.snapshot, now)),
+        )
+        .chain(
+            facts
+                .deploy_context
+                .as_ref()
+                .map(|dc| dc.to_evidence(&snap.snapshot, now)),
+        )
+        // The MIG obligations cite it; they exist only when a migration path changed.
+        .chain(snap.manifest.files.iter().any(migration_changed).then(|| {
+            deploy::matrix(effective.repository.deployment.as_ref())
+                .to_evidence(&snap.snapshot, now)
+        }))
+        .collect::<Result<Vec<_>, _>>();
+    let external = facts
+        .ci
+        .iter()
+        .map(|f| f.to_evidence(&snap.snapshot, now))
+        .chain(db_external.into_iter().map(Ok))
+        .collect::<Result<Vec<_>, _>>();
+    let hashed = derived.and_then(|d| external.map(|e| (d, e)));
+    hashed.map_err(|err| Failure::no_result(format!("cannot hash facts: {err}")).into())
 }
 
 /// The routing of `--models`, resolved with its credentials; `None` for `fake`.
@@ -938,6 +988,7 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         architecture_facts: facts.architecture,
         db_schema_facts: facts.db_schema,
         error_contract_facts: facts.error_contracts,
+        deploy_context_facts: facts.deploy_context,
         context_packets: saved.packets,
         review_result: saved.result,
     };

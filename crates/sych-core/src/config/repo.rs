@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::{Problems, ServerConfig};
 use crate::architecture::Limits;
 use crate::db_schema::SchemaLintSettings;
+use crate::deploy_context::DeployContextSettings;
 use crate::depth::ReviewDepthSettings;
 use crate::error_contract::ErrorContractSettings;
 use crate::{RepoPath, ReviewLanguage, SchemaVersion};
@@ -283,6 +284,10 @@ pub struct RepoConfig {
     /// Left out of the policy snapshot while at its default, so existing configs keep their policy id.
     #[serde(default, skip_serializing_if = "ReviewDepthSettings::is_default")]
     pub review_depth: ReviewDepthSettings,
+    /// Bounded deployment, permission and observability context retrieval.
+    /// Left out of the policy snapshot while at its default, so existing configs keep their policy id.
+    #[serde(default, skip_serializing_if = "DeployContextSettings::is_default")]
+    pub deploy_context: DeployContextSettings,
 }
 
 impl Default for RepoConfig {
@@ -299,6 +304,7 @@ impl Default for RepoConfig {
             schema_lint: SchemaLintSettings::default(),
             error_contracts: ErrorContractSettings::default(),
             review_depth: ReviewDepthSettings::default(),
+            deploy_context: DeployContextSettings::default(),
         }
     }
 }
@@ -390,5 +396,6 @@ impl RepoConfig {
         }
 
         self.review_depth.validate(server, p);
+        self.deploy_context.validate(p);
     }
 }

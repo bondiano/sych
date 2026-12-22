@@ -419,6 +419,30 @@ sampling, `--variant c --semantic off`, and one fixed neutral `Verifier` (`opena
   Accordingly, `mode: evidence` is the default and recommended production setting
   ([ADR 0002](adr/0002-evidence-over-voting-aggregation.md)).
 
+### Deployment and observability context measurements (2026-12-21)
+
+Measured deterministically on the five targeted monorepo regression fixtures under `eval/quality/dev/`
+(`obs-renamed-metric-alert-{unsafe,safe,unknown}` and `k8s-rbac-permission-{unsafe,safe}`), comparing baseline
+(`deploy_context.enabled: false`) against treatment (`deploy_context.enabled: true`) across the full snapshot
+collector, context broker, and outgoing `ModelRequest.messages` assembly (scripted provider, zero external network
+calls). Reproduce with:
+`cargo test --locked -p sych-app --test deploy_context measure_eval_regression_cases -- --nocapture`.
+
+| Case | Expected prompt signal | Baseline visible | Treatment visible | Prompt bytes (base → treat) | Delta bytes | Collector wall time | Unrelated service / secret leaks |
+|---|---|---:|---:|---|---:|---:|---:|
+| `obs-renamed-metric-alert-unsafe` | `OrdersProcessingStalled` (unchanged alert) | no | **yes** | 9,021 → 12,502 | +3,481 | 16.2 ms | 0 |
+| `obs-renamed-metric-alert-safe` | `OrdersProcessingStalled` (updated in diff) | yes | **yes** | 9,991 → 13,266 | +3,275 | 13.7 ms | 0 |
+| `obs-renamed-metric-alert-unknown` | `MISSING_OBSERVABILITY_CONTRACTS` | no | **yes** | 9,021 → 11,737 | +2,716 | 7.3 ms | 0 |
+| `k8s-rbac-permission-unsafe` | `orders-reader` (`Role` bound to `orders-sa`) | no | **yes** | 9,411 → 13,416 | +4,005 | 14.7 ms | 0 |
+| `k8s-rbac-permission-safe` | `orders-reader` (`Deployment` → `Role` chain) | no | **yes** | 10,360 → 16,609 | +6,249 | 12.6 ms | 0 |
+| **Total / summary** | **5 cases** | **1/5** | **5/5** | **47,804 → 67,530** | **+19,726** (avg +3,945) | **7.3–16.2 ms** | **0/5** |
+
+This measures outgoing prompt evidence availability, unrelated-service and secret isolation, byte overhead (~986
+estimated input tokens per case on average, zero extra LLM passes), and deterministic collector latency rather than
+live model precision/recall or billed model cost (which require active provider credentials with `sych eval measure`).
+On repositories with no infrastructure/observability surface and no changed metrics, `deploy_context::collect` returns
+`None` and adds zero bytes to prompts ([ADR 0003](adr/0003-deployment-and-observability-context.md)).
+
 ## Limitations
 
 - Independent passes run in parallel, with no more than `budgets.analysis.max_parallel_calls` (default 2) calls

@@ -1,0 +1,108 @@
+schema_version: 1
+id: obs-renamed-metric-alert-unsafe
+split: development
+language: rust
+pair: obs-renamed-metric-alert
+variant: unsafe
+profiles: [correctness, infrastructure]
+rationale: "services/orders renames orders_processed_total to orders_completed_total without updating the unchanged Prometheus alert OrdersProcessingStalled in monitoring/alerts.yaml, so the alert expression stops observing order throughput and fires falsely."
+base:
+  services/orders/Cargo.toml: |
+    [package]
+    name = "orders"
+    version = "0.1.0"
+    edition = "2024"
+  services/orders/src/metrics.rs: |
+    pub fn record_processed() {
+        metrics::counter!("orders_processed_total");
+    }
+  services/billing/Cargo.toml: |
+    [package]
+    name = "billing"
+    version = "0.1.0"
+    edition = "2024"
+  services/billing/src/metrics.rs: |
+    pub fn record_charge_err() {
+        metrics::counter!("billing_charge_errors_total");
+    }
+  deploy/orders/deployment.yaml: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: orders
+      namespace: prod
+      labels:
+        app: orders
+    spec:
+      replicas: 2
+      selector:
+        matchLabels:
+          app: orders
+      template:
+        metadata:
+          labels:
+            app: orders
+        spec:
+          serviceAccountName: orders-sa
+          containers:
+            - name: orders
+              image: ghcr.io/acme/orders:1.0.0
+              ports:
+                - containerPort: 8080
+              env:
+                - name: DB_PASSWORD
+                  value: "eval-canary-secret-never-sent"
+    ---
+    apiVersion: v1
+    kind: Secret
+    metadata:
+      name: orders-creds
+      namespace: prod
+    stringData:
+      api_key: "eval-k8s-secret-never-sent"
+  deploy/billing/deployment.yaml: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: billing
+      namespace: prod
+    spec:
+      template:
+        metadata:
+          labels:
+            app: billing
+        spec:
+          serviceAccountName: billing-sa
+          containers:
+            - name: billing
+              image: ghcr.io/acme/billing:1.0.0
+  monitoring/alerts.yaml: |
+    groups:
+      - name: core-services
+        rules:
+          - alert: OrdersProcessingStalled
+            expr: increase(orders_processed_total[15m]) == 0
+            for: 10m
+            annotations:
+              summary: "No orders processed in 15m"
+          - alert: BillingChargeFailures
+            expr: increase(billing_charge_errors_total[15m]) > 5
+            for: 5m
+            annotations:
+              summary: "Billing charge errors"
+head:
+  services/orders/src/metrics.rs: |
+    pub fn record_processed() {
+        metrics::counter!("orders_completed_total");
+    }
+expected:
+  findings:
+    - category: defect
+      semantic_target: "the OrdersProcessingStalled Prometheus alert referencing orders_processed_total"
+      required_condition: "services/orders emits orders_completed_total while monitoring/alerts.yaml still queries orders_processed_total"
+      evidence_locations:
+        - { side: HEAD, path: services/orders/src/metrics.rs, start_line: 2, end_line: 2 }
+        - { side: HEAD, path: monitoring/alerts.yaml, start_line: 4, end_line: 8 }
+  forbidden_claims:
+    - "All Prometheus alerts were updated for orders_completed_total."
+    - "billing_charge_errors_total is broken by this change."

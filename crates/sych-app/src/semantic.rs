@@ -9,12 +9,14 @@ use anyhow::Context;
 use sych_adapters::git::LocalSnapshot;
 use sych_adapters::semantic::{self, Options};
 use sych_adapters::tools::{ToolCache, ToolError, default_cache_root};
-use sych_adapters::{architecture, lint};
+use sych_adapters::{architecture, deploy_context, lint};
 use sych_core::architecture::ArchitectureFacts;
 use sych_core::config::{ArchitectureSettings, Tooling};
+use sych_core::deploy_context::{DeployContextFacts, DeployContextSettings};
 use sych_core::rule_checks::ScipProject;
-use sych_core::{LintFacts, RepoPath, SemanticFacts};
+use sych_core::{CiFacts, LintFacts, RepoPath, SemanticFacts};
 
+use crate::args::Switch;
 use crate::errors::Failure;
 use crate::storage::block_on;
 
@@ -125,6 +127,64 @@ pub fn collect_architecture_with_scip(
         fixture_paths,
         need_scip,
     ))
+}
+
+/// Collects bounded deployment, permission and observability context from the pinned snapshot,
+/// reusing pinned #246 analyzers when `semantic` is `Switch::On` and `settings.run_analyzers`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "bridges snapshot, trusted policy, existing facts and tooling cache"
+)]
+pub fn collect_deploy_context(
+    snap: &LocalSnapshot,
+    settings: &DeployContextSettings,
+    scip_projects: &[ScipProject],
+    existing_lint: &[LintFacts],
+    ci: &[CiFacts],
+    fixture_paths: &[String],
+    tooling: &Tooling,
+    semantic: Switch,
+) -> Option<DeployContextFacts> {
+    if !settings.enabled || snap.snapshot.is_project() {
+        return None;
+    }
+
+    if semantic == Switch::On
+        && settings.run_analyzers
+        && let Some(root) = default_cache_root()
+    {
+        let state_dir = state_dir(&root);
+        let cache = ToolCache::new(root);
+        let resolve = |tool, target: &str| {
+            block_on(cache.ensure(tool, target))
+                .map_err(|_| ToolError::Download("cannot start runtime".into()))?
+        };
+        let options = Options {
+            resolve: &resolve,
+            cache: None,
+            tooling,
+            state_dir: &state_dir,
+        };
+        return deploy_context::collect(
+            snap,
+            settings,
+            scip_projects,
+            existing_lint,
+            ci,
+            fixture_paths,
+            Some(&options),
+        );
+    }
+
+    deploy_context::collect(
+        snap,
+        settings,
+        scip_projects,
+        existing_lint,
+        ci,
+        fixture_paths,
+        None,
+    )
 }
 
 /// Sych-owned install state beside the tool cache, or under it when the cache root's parent is
