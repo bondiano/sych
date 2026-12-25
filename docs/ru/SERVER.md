@@ -208,9 +208,11 @@ PKCS#8) и действует 9 минут.
 
 ## Свидетельства CI
 
-Политика репозитория (`.sych/config.yaml` на вершине целевой ветки) перечисляет ожидаемые отчеты (`ci.expected_reports`:
-`id`, `applies_to`, формат). Откуда именно забирать каждый отчет, определяет только доверенный серверный конфиг
-подключения, а не имя джобы в репозитории:
+Политика репозитория (`.sych/config.yaml` на вершине целевой ветки) перечисляет ожидаемые артефакт-отчеты
+(`ci.expected_reports`: `id`, `applies_to`, формат) и опциональные ожидаемые проверки или джобы GitLab
+(`ci.expected_checks`: `name`, `applies_to`, опционально `workflow`, `stage`, `toolchain`, `target`, `environment`,
+`command`, `features`, `config_files`, `require_artifact`). Откуда именно забирать каждый отчет или доверенную проверку,
+определяет только доверенный серверный конфиг подключения, а не имя джобы в репозитории:
 
 ```yaml
 scm:
@@ -225,13 +227,28 @@ scm:
           artifact: reports                   # точное имя артефакта
           path: junit.xml                     # файл внутри zip-архива
           checkout_manifest: sych-ci.json     # CiManifest с tested_oid; без него ревизия кода не доказана
+          expected_toolchain: rustc 1.94.1    # опциональная проверка окружения
+          expected_target: x86_64-unknown-linux-gnu
+          expected_environment: ubuntu-24.04
+          command: cargo test --locked        # опциональная проверка команды/конфигурации
+          expected_features: [default]
+          config_files: [Cargo.lock]          # хешируется вместе с workflow на HEAD
+      ci_checks:
+        - check_name: unit-tests              # нормализуется через GET /commits/{sha}/check-runs
+          app_slug: github-actions            # опциональный доверенный slug приложения GitHub App
+          config_files: [.github/workflows/ci.yml]
       artifact_hosts: ["*.blob.core.windows.net", "*.actions.githubusercontent.com"]  # по умолчанию
 ```
 
-Воркер ищет запуск workflow по точному `head_sha` (`GET /actions/runs?head_sha=`), файлу workflow и типу события, джобу
-выбирает среди джоб найденного `run_attempt`, а артефакт среди артефактов этого запуска (никогда не берется «последний
-зеленый прогон ветки»). При скачивании `GET /actions/artifacts/{id}/zip` возвращает редирект в подписанное хранилище: туда
-запрос уходит **без** токена авторизации, строго по `https` на хост из `artifact_hosts`, с лимитом размера 64 MiB.
+Воркер ищет запуск workflow по точному `head_sha` (`GET /actions/runs?head_sha=`), файлу workflow и типу события,
+выбирая последний запуск и попытку (`(run.id, run.run_attempt)`). Джоба выбирается среди джоб именно этой попытки, а
+артефакт сопоставляется по имени и времени создания (`artifact.created_at >= job.started_at`, наибольший ID артефакта),
+чтобы артефакт ранней упавшей попытки не подменил результат ретрая. При скачивании `GET /actions/artifacts/{id}/zip`
+возвращает редирект в подписанное хранилище: туда запрос уходит **без** токена авторизации, строго по `https` на хост из
+`artifact_hosts`, с лимитом размера 64 MiB. При наличии `ci.expected_checks` или `ci_checks` воркер также читает
+`GET /repos/{owner}/{repo}/commits/{sha}/check-runs`, сворачивает ретраи по `(name, app_slug)` в последний запуск
+(`retried_count`) и нормализует каждую проверку в провайдер-независимую запись `CiCheckRun` наравне с джобами GitLab
+([ADR 0004](../adr/0004-ci-evidence-normalization-and-reuse.md)).
 
 Архив zip разбирается в памяти без записи на диск: любое имя записи с `..`, абсолютным путем, `\`, `:` или симлинком
 отклоняет весь архив целиком; допускается не более 1000 записей; распаковка одной записи обрывается на 32 MiB (защита от
@@ -240,24 +257,32 @@ JUnit, SARIF 2.1, GitLab Code Quality, LCOV, Cobertura и проектный JSO
 (`{"schema_version": 1, "commands": [{"name", "exit_code"}], "tests": [...]}`); лимит составляет 2000 записей, глубина XML
 ограничена 64 уровнями, внешние сущности не раскрываются (`quick-xml` не читает DTD), пути вне репозитория отбрасываются.
 
-**Привязка к коммиту.** Поле `tested_oid` из манифеста checkout сравнивается с ревизией PR: совпадение с `head` дает
-`SOURCE_HEAD`; merge-коммит, вторым родителем которого выступает `head` (коммит скачивается в зеркало для проверки
-родителей), дает `MERGE_RESULT` с фиксацией целевого коммита; любое другое значение или отсутствие манифеста дает
-`UNVERIFIED` (свидетельство помечается `STALE`, добавляется пробел `CI_BINDING_UNVERIFIED`). Структура `CiOrigin` хранит
-инстанс провайдера и репозиторий, workflow, идентификаторы запуска, попытки и джобы, событие, статус и итог джобы,
-`allow_failure` (GitHub это поле не отдает, поэтому пишется `null`, а не `false`), SHA выполнения, `source-head`, целевой
-ветки и проверенного дерева, дайджесты манифеста checkout и zip-архива, идентификатор и имя артефакта, путь к отчету и
-время. Свидетельство получает класс доверия `AUTHENTICATED_CI`: он подтверждает происхождение отчета, но не независимость
-тестового оракула (что прямо указано в ограничениях свидетельства); покрытие строк подтверждает только исполнение кода, а
-не полноту проверок; тест, измененный в проверяемом диффе, помечается флагом `TEST_CHANGED`. Итог джобы и результаты тестов
-учитываются раздельно: упавшая джоба не скрывает и не заменяет отчет JUnit.
+**Привязка к коммиту, сопоставление и переиспользование.** Поле `tested_oid` из манифеста checkout (или SHA
+merged-results пайплайна GitLab) проверяется по графу коммитов в зеркале: совпадение с `head` дает `SOURCE_HEAD`;
+двухродительский синтетический merge-коммит, первый родитель которого равен `target_tip`, а второй равен `head`, дает
+`MERGE_RESULT`; merge-коммит с устаревшим первым родителем дает `CI_STALE_MERGE_RESULT` (`Validity::Stale`, не считается
+валидным свидетельством); octopus-мерджи, отсутствие манифеста или неизвестный коммит дают `UNVERIFIED`
+(`Validity::Stale`, пробел `CI_BINDING_UNVERIFIED`). `CiOrigin` и `CiCheckRun` сохраняют проверенные `http(s)`-ссылки
+(`job_url`) на оригинальную джобу или check run в свидетельствах, пробелах, промптах и Markdown-отчетах. Опциональные
+ожидания окружения (`toolchain`, `target`, `environment`) и команды/конфигурации (`command`, `features`, SHA-256 workflow
+и `config_files`) проверяются до принятия и при переиспользовании: несовпадение дает `CI_ENV_MISMATCH` /
+`CI_CONFIG_MISMATCH` (`Validity::Stale`). В преемниках и при локальном повторном ревью (`#219`) прошлые свидетельства CI
+переиспользуются (`reused_from` / `CI_REUSED_FROM`) **только** при полном совпадении ревизии (`head` и для `MERGE_RESULT`
+`target_tip`), окружения и команды/конфигурации; любой дрейф или удаление конфига становятся явным пробелом `UNKNOWN`
+(`CI_*`). Свидетельство получает класс доверия `AUTHENTICATED_CI`: он подтверждает происхождение отчета, но не
+независимость тестового оракула; покрытие строк подтверждает только исполнение кода, а не полноту проверок; тест,
+измененный в проверяемом диффе, помечается `TEST_CHANGED`. Итог джобы и результаты тестов учитываются раздельно: упавшая
+джоба не скрывает и не заменяет отчет JUnit.
 
 **Пробелы** (каждый становится пробелом задачи, переводя покрытие в `PARTIAL` с записью в `unresolved_questions`):
-`CI_NOT_MAPPED`, `CI_JOB_MISSING`, `CI_JOB_INCOMPLETE`, `CI_JOB_SKIPPED`, `CI_JOB_CANCELLED`, `CI_ARTIFACT_MISSING`,
-`CI_ARTIFACT_EXPIRED`, `CI_ARCHIVE_REJECTED`, `CI_REPORT_MISSING`, `CI_REPORT_MALFORMED`, `CI_BINDING_UNVERIFIED`,
-`CI_UNAVAILABLE`. До истечения дедлайна ожидания статусы `CI_JOB_MISSING` и `CI_JOB_INCOMPLETE` продолжают ждать; после
-дедлайна входы замораживаются с пробелами, а опоздавший отчет запускает преемника. Заморозка сохраняет перечень ожидаемых
-отчетов, импортированные данные (запуск, попытка, джоба, артефакт, привязка) и итоговые пробелы.
+`CI_NOT_MAPPED`, `CI_JOB_MISSING`, `CI_JOB_INCOMPLETE`, `CI_JOB_SKIPPED`, `CI_JOB_CANCELLED`, `CI_INFRA_FAILURE`
+(инфраструктурные исходы GitHub `timed_out`/`startup_failure`/`stale`/`action_required` и системные `failure_reason`
+GitLab), `CI_ALLOW_FAILURE_UNVERIFIED`, `CI_STALE_RESULT`, `CI_STALE_MERGE_RESULT`, `CI_ENV_MISMATCH`,
+`CI_CONFIG_MISMATCH`, `CI_ARTIFACT_MISSING`, `CI_ARTIFACT_EXPIRED`, `CI_ARCHIVE_REJECTED`, `CI_REPORT_MISSING`,
+`CI_REPORT_MALFORMED`, `CI_BINDING_UNVERIFIED`, `CI_UNAVAILABLE`. До истечения дедлайна ожидания статусы `CI_JOB_MISSING`
+и `CI_JOB_INCOMPLETE` продолжают ждать; после дедлайна входы замораживаются с пробелами, а опоздавший отчет запускает
+преемника. Заморозка сохраняет перечень ожидаемых отчетов и проверок, импортированные данные (запуск, попытка, джоба,
+артефакт, привязка) и итоговые пробелы.
 
 Ограничения: сравнение с базовыми диагностиками (исчезновение предупреждения при смене инструмента или его версии) не
 проводится, поэтому такие выводы не делаются. Отчеты Go (`go_test_json`, `go_cover`, `go_vet_json`), `terraform_plan`,

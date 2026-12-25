@@ -98,6 +98,11 @@ pub fn green_ci_and_lint(snap: &LocalSnapshot, file: &str) -> (Vec<LintFacts>, V
         toolchain: "python 3.13".into(),
         target: "linux-x86_64".into(),
         features: Vec::new(),
+        command: None,
+        config_sha256: None,
+        environment: None,
+        job_url: None,
+        target_tip_oid: None,
     });
     ci.tests = vec![CiTest {
         name: "test_happy_path".into(),
@@ -304,6 +309,7 @@ fn prepare_inputs(
         semantic: Vec::new(),
         syntax: syn,
         ci,
+        ci_checks: Vec::new(),
         ledger: EffectLedger::default(),
         lint,
         architecture: Vec::new(),
@@ -387,6 +393,7 @@ fn finish_report(parts: ReportParts<'_>, outcome: &Outcome) -> (ReviewResult, Re
         semantic_facts: parts.facts.semantic,
         syntax_facts: parts.facts.syntax,
         ci_facts: parts.facts.ci,
+        ci_checks: parts.facts.ci_checks,
         effect_ledger: parts.facts.ledger,
         lint_facts: parts.facts.lint,
         architecture_facts: parts.facts.architecture,

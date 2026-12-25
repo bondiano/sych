@@ -38,6 +38,8 @@ pub struct RemoteChange {
     pub pull_number: Option<u64>,
     pub pull_status: Option<PullRequestStatus>,
     pub intent: Option<String>,
+    /// Numeric provider project ID when available (GitLab REST v4).
+    pub project_id: Option<u64>,
 }
 
 pub(crate) fn is_valid_oid(sha: &str) -> bool {

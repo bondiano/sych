@@ -33,6 +33,9 @@ pub struct MockState {
     pub expected_token: Option<String>,
     pub pulls: BTreeMap<u64, Value>,
     pub merge_requests: BTreeMap<u64, Value>,
+    /// GitLab MR pipelines by MR IID, and jobs by pipeline ID.
+    pub gitlab_mr_pipelines: BTreeMap<u64, Vec<Value>>,
+    pub gitlab_pipeline_jobs: BTreeMap<u64, Vec<Value>>,
     /// HTTP Basic user git fetches authenticate as; `x-access-token` when unset.
     pub git_user: Option<String>,
     pub branches: BTreeMap<String, String>,

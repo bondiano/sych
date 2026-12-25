@@ -1,0 +1,69 @@
+{
+  "total_count": 6,
+  "check_runs": [
+    {
+      "id": 1001,
+      "name": "cargo-test",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/acme/shop/actions/runs/50/job/1001",
+      "started_at": "2026-12-20T10:00:00Z",
+      "completed_at": "2026-12-20T10:02:00Z",
+      "app": { "id": 15368, "slug": "github-actions", "name": "GitHub Actions" },
+      "check_suite": { "id": 50 }
+    },
+    {
+      "id": 1002,
+      "name": "cargo-test",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/acme/shop/actions/runs/50/job/1002",
+      "started_at": "2026-12-20T10:05:00Z",
+      "completed_at": "2026-12-20T10:07:00Z",
+      "app": { "id": 15368, "slug": "github-actions", "name": "GitHub Actions" },
+      "check_suite": { "id": 50 }
+    },
+    {
+      "id": 1003,
+      "name": "lint",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "status": "completed",
+      "conclusion": "skipped",
+      "html_url": "https://github.com/acme/shop/actions/runs/50/job/1003",
+      "app": { "id": 15368, "slug": "github-actions", "name": "GitHub Actions" },
+      "check_suite": { "id": 50 }
+    },
+    {
+      "id": 1004,
+      "name": "integration",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "status": "completed",
+      "conclusion": "timed_out",
+      "html_url": "https://github.com/acme/shop/actions/runs/50/job/1004",
+      "app": { "id": 15368, "slug": "github-actions", "name": "GitHub Actions" },
+      "check_suite": { "id": 50 }
+    },
+    {
+      "id": 1005,
+      "name": "stale-check",
+      "head_sha": "dddddddddddddddddddddddddddddddddddddddd",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/acme/shop/actions/runs/49/job/1005",
+      "app": { "id": 15368, "slug": "github-actions", "name": "GitHub Actions" },
+      "check_suite": { "id": 49 }
+    },
+    {
+      "id": 1006,
+      "name": "advisory-neutral",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "status": "completed",
+      "conclusion": "neutral",
+      "html_url": "https://github.com/acme/shop/actions/runs/50/job/1006",
+      "app": { "id": 15368, "slug": "github-actions", "name": "GitHub Actions" },
+      "check_suite": { "id": 50 }
+    }
+  ]
+}

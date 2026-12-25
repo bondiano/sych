@@ -65,6 +65,9 @@ pub struct GithubConnection {
     /// Trusted mapping of repository `expected_reports` ids to exact CI producers.
     #[serde(default)]
     pub ci_reports: Vec<CiReportSelector>,
+    /// Trusted expected GitHub check runs normalized without artifact downloads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ci_checks: Vec<CiCheckSelector>,
     /// Hosts an artifact download may be redirected to; it never carries a credential.
     #[serde(default = "artifact_hosts")]
     pub artifact_hosts: Vec<String>,
@@ -102,6 +105,38 @@ pub struct CiReportSelector {
     /// `CiManifest` JSON inside the artifact naming the tested commit; without it the checkout
     /// stays unverified.
     pub checkout_manifest: Option<String>,
+    /// Expected toolchain in `CiManifest`; mismatch marks evidence `CI_ENV_MISMATCH`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_toolchain: Option<String>,
+    /// Expected target triple in `CiManifest`; mismatch marks evidence `CI_ENV_MISMATCH`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_target: Option<String>,
+    /// Expected CI environment label; mismatch marks evidence `CI_ENV_MISMATCH`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_environment: Option<String>,
+    /// Expected command string in `CiManifest`; mismatch marks evidence `CI_CONFIG_MISMATCH`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// Expected feature flags in `CiManifest`; mismatch marks evidence `CI_CONFIG_MISMATCH`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expected_features: Vec<String>,
+    /// Additional repository-relative config files hashed alongside `workflow` to detect drift.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub config_files: Vec<String>,
+}
+
+/// Trusted selector for a GitHub Check Run normalized directly from commit check runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CiCheckSelector {
+    /// Exact GitHub check run name.
+    pub check_name: String,
+    /// Optional GitHub App slug that must own the check run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_slug: Option<String>,
+    /// Optional workflow or config file paths hashed from the pinned snapshot to detect drift.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub config_files: Vec<String>,
 }
 
 fn pull_request() -> String {
@@ -240,18 +275,7 @@ impl Scm {
                 format!("{path}.reviewer_commit"),
                 "self-review needs the full commit of the trusted reviewer build",
             );
-            for (j, r) in c.ci_reports.iter().enumerate() {
-                p.check(
-                    c.ci_reports.iter().filter(|o| o.report == r.report).count() == 1,
-                    format!("{path}.ci_reports[{j}].report"),
-                    "each report has exactly one producer",
-                );
-                p.check(
-                    r.workflow.starts_with(".github/workflows/") && !r.path.is_empty(),
-                    format!("{path}.ci_reports[{j}]"),
-                    "needs a `.github/workflows/` file and a report path",
-                );
-            }
+            validate_ci_selectors(&path, c, p);
             p.check(
                 c.max_body_bytes > 0,
                 format!("{path}.max_body_bytes"),
@@ -268,6 +292,37 @@ impl Scm {
                 );
             }
         }
+    }
+}
+
+fn validate_ci_selectors(path: &str, c: &GithubConnection, p: &mut Problems<'_>) {
+    for (j, r) in c.ci_reports.iter().enumerate() {
+        p.check(
+            c.ci_reports.iter().filter(|o| o.report == r.report).count() == 1,
+            format!("{path}.ci_reports[{j}].report"),
+            "each report has exactly one producer",
+        );
+        p.check(
+            r.workflow.starts_with(".github/workflows/") && !r.path.is_empty(),
+            format!("{path}.ci_reports[{j}]"),
+            "needs a `.github/workflows/` file and a report path",
+        );
+    }
+    for (j, check) in c.ci_checks.iter().enumerate() {
+        p.check(
+            !check.check_name.trim().is_empty(),
+            format!("{path}.ci_checks[{j}].check_name"),
+            "must be a non-empty check run name",
+        );
+        p.check(
+            c.ci_checks
+                .iter()
+                .filter(|o| o.check_name == check.check_name)
+                .count()
+                == 1,
+            format!("{path}.ci_checks[{j}].check_name"),
+            "each check run has at most one selector",
+        );
     }
 }
 

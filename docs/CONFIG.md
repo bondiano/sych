@@ -251,6 +251,32 @@ Kubernetes `env[].value` blocks are never sent to models. Details:
 [SEMANTIC.md](SEMANTIC.md#deployment-and-observability-context), [DEPLOYMENT.md](DEPLOYMENT.md), and
 [ADR 0003](adr/0003-deployment-and-observability-context.md).
 
+## CI evidence expectations
+
+`ci.expected_checks` in `.sych/config.yaml` (beside `ci.expected_reports`, read strictly from the target tip) declares
+GitHub Check Runs or GitLab pipeline jobs that Sych normalizes and matches by tested revision, environment, and
+command/config identity ([SERVER.md](SERVER.md#ci-evidence), [ADR 0004](adr/0004-ci-evidence-normalization-and-reuse.md)):
+
+```yaml
+ci:
+  wait_seconds: 180
+  expected_checks:
+    - name: unit-tests
+      applies_to: ["crates/**"]
+      workflow: .github/workflows/ci.yml
+      toolchain: "rustc 1.94.1"
+      target: x86_64-unknown-linux-gnu
+      environment: ubuntu-24.04
+      command: "cargo test --locked"
+      features: [default]
+      config_files: [Cargo.lock]
+      require_artifact: false
+```
+
+When omitted or empty, `ci.expected_checks` is left out of the serialized `PolicySnapshot` so existing policy hashes stay
+unchanged. Any check whose revision (`head` or `target_tip` on a synthetic merge commit), environment, or hashed
+configuration does not match is never reused and becomes an explicit `UNKNOWN` (`CI_*`) gap.
+
 ## Review depth routing
 
 `review_depth` in `.sych/config.yaml` routes each change to `fast_static`, `standard`, or `deep_verification` by target

@@ -1,19 +1,35 @@
-//! Expected CI reports of a server run: the trusted selector names the exact
-//! workflow, event, job, artifact and path; reports are read by provider ids for the exact head,
-//! bound by a checkout manifest, and everything missing becomes a concrete gap.
+//! Expected CI reports and normalized check runs of a server run: trusted selectors name the
+//! exact workflow, event, job, artifact and path (or check run name); reports are read by
+//! provider ids for the exact head, bound by a checkout manifest (with strict `target_tip`
+//! verification on synthetic merge commits), retries resolve to the latest attempt and matching
+//! artifact, infrastructure failures become `CI_INFRA_FAILURE`, and anything missing or unmatched
+//! becomes a concrete gap (`UNKNOWN`).
 
+mod checks;
+
+use std::collections::BTreeMap;
+use std::iter;
 use std::path::Path;
 use std::time::Duration;
 
-use sych_adapters::ci::archive::{self, Limits};
 use sych_adapters::ci::import_as;
-use sych_adapters::git::{Git, LocalSnapshot, fetch_commits};
+use sych_adapters::ci::normalize::{
+    CommitBinding, combined_config_hash, snapshot_ci_config_hashes, verify_commit_binding,
+};
+use sych_adapters::git::{LocalSnapshot, fetch_commits};
 use sych_adapters::github::{self, Artifact, Job, Secret, WorkflowRun};
-use sych_core::config::{CiReportSelector, ExpectedReport, ReportFormat};
+use sych_core::config::{CiReportSelector, ExpectedCheck, ExpectedReport, ReportFormat};
 use sych_core::scm::ScmError;
-use sych_core::{CiBindingKind, CiFacts, CiFormat, CiGap, CiManifest, CiOrigin, sha256};
+use sych_core::{
+    CiBindingKind, CiCheckRun, CiFacts, CiFormat, CiGap, CiManifest, CiOrigin, CiProvider,
+    Sha256Digest, safe_http_url, sha256,
+};
 
 use super::engine::Conn;
+use checks::{
+    apply_selector_expectations, binding_gaps, check_job_status, extract_report_and_manifest,
+    select_attempt_artifact, selector_expectation,
+};
 
 /// Artifact zips are read whole into memory; larger ones are a gap, not a partial read.
 const MAX_ARTIFACT_BYTES: u64 = 64 << 20;
@@ -25,6 +41,7 @@ pub const PENDING: &[&str] = &["CI_JOB_MISSING", "CI_JOB_INCOMPLETE"];
 #[derive(Default)]
 pub struct Collected {
     pub facts: Vec<CiFacts>,
+    pub checks: Vec<CiCheckRun>,
     pub gaps: Vec<CiGap>,
 }
 
@@ -62,31 +79,7 @@ const fn format(f: ReportFormat) -> CiFormat {
     }
 }
 
-/// What the tested commit is to the requested head: itself, a merge of a target commit and
-/// it, or unproven.
-fn binding(mirror: &Path, tested: &str, head: &str) -> (CiBindingKind, Option<String>) {
-    if tested == head {
-        return (CiBindingKind::SourceHead, None);
-    }
-
-    let parents = Git::open(mirror)
-        .and_then(|git| git.stdout(["rev-list", "--parents", "-n", "1", tested]))
-        .map(|out| {
-            String::from_utf8_lossy(&out)
-                .split_whitespace()
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    match parents.as_slice() {
-        [commit, target, source] if commit == tested && source == head => {
-            (CiBindingKind::MergeResult, Some(target.clone()))
-        }
-        _ => (CiBindingKind::Unverified, None),
-    }
-}
-
-/// One head of one repository whose expected reports are collected.
+/// One head of one repository whose expected reports and checks are collected.
 pub struct Head<'a> {
     pub conn: &'a Conn,
     pub repo: &'a str,
@@ -101,11 +94,48 @@ struct Located {
     run: WorkflowRun,
     job: Job,
     artifact: Artifact,
+    retried_count: u32,
+}
+
+struct OriginBinding {
+    kind: CiBindingKind,
+    target: Option<String>,
+    tested: Option<String>,
+    job_url: Option<String>,
+    config_sha256: Option<Sha256Digest>,
 }
 
 impl Head<'_> {
-    /// Collects every expected report; never fails the run, it only adds gaps.
-    pub async fn collect(&self, expected: &[ExpectedReport]) -> Collected {
+    /// Collects every expected artifact report plus normalized GitHub check runs when configured.
+    pub async fn collect_with_checks(
+        &self,
+        expected: &[ExpectedReport],
+        expected_checks: &[ExpectedCheck],
+    ) -> Collected {
+        let mut extra_paths: Vec<String> = self
+            .conn
+            .config
+            .ci_reports
+            .iter()
+            .flat_map(|s| iter::once(s.workflow.clone()).chain(s.config_files.iter().cloned()))
+            .chain(
+                self.conn
+                    .config
+                    .ci_checks
+                    .iter()
+                    .flat_map(|c| c.config_files.iter().cloned()),
+            )
+            .chain(expected_checks.iter().flat_map(|c| {
+                c.workflow
+                    .iter()
+                    .cloned()
+                    .chain(c.config_files.iter().cloned())
+            }))
+            .collect();
+        extra_paths.sort();
+        extra_paths.dedup();
+        let config_hashes = snapshot_ci_config_hashes(self.snap, &extra_paths);
+
         let mut out = Collected::default();
         for report in expected {
             let selector = self
@@ -123,7 +153,7 @@ impl Head<'_> {
                 continue;
             };
             let read = match self.locate(&report.id, selector).await {
-                Ok(located) => self.read(report, selector, located).await,
+                Ok(located) => self.read(report, selector, located, &config_hashes).await,
                 Err(g) => Err(g),
             };
             match read {
@@ -134,20 +164,33 @@ impl Head<'_> {
                 Err(g) => out.gaps.push(g),
             }
         }
+
+        if !expected_checks.is_empty() || !self.conn.config.ci_checks.is_empty() {
+            let (checks, gaps) = self
+                .collect_github_checks(expected_checks, &config_hashes)
+                .await;
+            out.checks = checks;
+            out.gaps.extend(gaps);
+        }
+
         out
     }
 
-    /// The selector's run of this head, its job in that attempt and its artifact.
+    /// The selector's latest run/attempt of this head, its job in that attempt and its artifact.
     async fn locate(&self, id: &str, selector: &CiReportSelector) -> Result<Located, CiGap> {
         let (gh, repo) = (&self.conn.gh, self.repo);
         let api = |e: ScmError| gap(id, "CI_UNAVAILABLE", e.to_string());
         let runs = gh.runs_for(repo, self.sha, self.token).await.map_err(api)?;
-        let run = runs
+        let matching: Vec<WorkflowRun> = runs
             .into_iter()
             .filter(|r| {
                 r.path == selector.workflow && r.event == selector.event && r.head_sha == self.sha
             })
-            .max_by_key(|r| r.id)
+            .collect();
+        let run_retries = u32::try_from(matching.len().saturating_sub(1)).unwrap_or(u32::MAX);
+        let run = matching
+            .into_iter()
+            .max_by_key(|r| (r.id, r.run_attempt))
             .ok_or_else(|| {
                 gap(
                     id,
@@ -155,13 +198,16 @@ impl Head<'_> {
                     format!("no {} run of {}", selector.event, selector.workflow),
                 )
             })?;
+        let retried_count = run_retries
+            .saturating_add(u32::try_from(run.run_attempt.saturating_sub(1)).unwrap_or(u32::MAX));
         let jobs = gh
             .jobs(repo, run.id, run.run_attempt, self.token)
             .await
             .map_err(api)?;
         let job = jobs
             .into_iter()
-            .find(|j| j.name == selector.job)
+            .filter(|j| j.name == selector.job)
+            .max_by_key(|j| j.id)
             .ok_or_else(|| {
                 gap(
                     id,
@@ -169,43 +215,38 @@ impl Head<'_> {
                     format!("run {} has no job `{}`", run.id, selector.job),
                 )
             })?;
-        match (job.status.as_str(), job.conclusion.as_deref()) {
-            ("completed", Some("skipped")) => {
-                return Err(gap(id, "CI_JOB_SKIPPED", format!("job {}", job.id)));
-            }
-            ("completed", Some("cancelled")) => {
-                return Err(gap(id, "CI_JOB_CANCELLED", format!("job {}", job.id)));
-            }
-            ("completed", _) => {}
-            (status, _) => {
-                return Err(gap(
-                    id,
-                    "CI_JOB_INCOMPLETE",
-                    format!("job {} is {status}", job.id),
-                ));
-            }
-        }
+        let job_link = job
+            .html_url
+            .as_deref()
+            .and_then(safe_http_url)
+            .map(|u| format!(" ({u})"))
+            .unwrap_or_default();
+        check_job_status(id, &job, &job_link)?;
 
         let artifacts = gh.artifacts(repo, run.id, self.token).await.map_err(api)?;
-        let artifact = artifacts
-            .into_iter()
-            .find(|a| a.name == selector.artifact)
-            .ok_or_else(|| {
-                gap(
-                    id,
-                    "CI_ARTIFACT_MISSING",
-                    format!("run {} has no `{}`", run.id, selector.artifact),
-                )
-            })?;
+        let artifact =
+            select_attempt_artifact(artifacts, &selector.artifact, job.started_at.as_deref())
+                .ok_or_else(|| {
+                    gap(
+                        id,
+                        "CI_ARTIFACT_MISSING",
+                        format!("run {} has no `{}`{job_link}", run.id, selector.artifact),
+                    )
+                })?;
         if artifact.expired {
             return Err(gap(
                 id,
                 "CI_ARTIFACT_EXPIRED",
-                format!("artifact {}", artifact.id),
+                format!("artifact {}{job_link}", artifact.id),
             ));
         }
 
-        Ok(Located { run, job, artifact })
+        Ok(Located {
+            run,
+            job,
+            artifact,
+            retried_count,
+        })
     }
 
     /// Downloads the artifact, reads the report and the checkout manifest and binds them.
@@ -213,7 +254,13 @@ impl Head<'_> {
         &self,
         report: &ExpectedReport,
         selector: &CiReportSelector,
-        Located { run, job, artifact }: Located,
+        Located {
+            run,
+            job,
+            artifact,
+            retried_count,
+        }: Located,
+        config_hashes: &BTreeMap<String, Sha256Digest>,
     ) -> Result<(CiFacts, Vec<CiGap>), CiGap> {
         let id = report.id.as_str();
         let declared = format(report.format);
@@ -230,29 +277,7 @@ impl Head<'_> {
             )
             .await
             .map_err(|e| gap(id, "CI_UNAVAILABLE", e.to_string()))?;
-        let entry = |path: &str| match archive::read_entry(&zip, path, Limits::default()) {
-            Ok(Some(bytes)) => String::from_utf8(bytes)
-                .map_err(|_| gap(id, "CI_REPORT_MALFORMED", format!("{path} is not UTF-8"))),
-            Ok(None) => Err(gap(
-                id,
-                "CI_REPORT_MISSING",
-                format!("`{path}` is not in artifact {}", artifact.id),
-            )),
-            Err(e) => Err(gap(id, "CI_ARCHIVE_REJECTED", e.to_string())),
-        };
-        let text = entry(&selector.path)?;
-        // No manifest leaves the checkout unproven; a broken one is not read as one.
-        let checkout = match selector.checkout_manifest.as_deref().map(entry) {
-            Some(Ok(raw)) => {
-                let manifest: CiManifest = serde_json::from_str(&raw).map_err(|e| {
-                    gap(id, "CI_REPORT_MALFORMED", format!("checkout manifest: {e}"))
-                })?;
-                Some((manifest, sha256(raw.as_bytes()).to_string()))
-            }
-            Some(Err(g)) if g.code == "CI_REPORT_MISSING" => None,
-            Some(Err(g)) => return Err(g),
-            None => None,
-        };
+        let (text, checkout) = extract_report_and_manifest(id, artifact.id, &zip, selector)?;
         let tested = checkout.as_ref().map(|(m, _)| {
             m.tested_oid
                 .rsplit(':')
@@ -260,17 +285,87 @@ impl Head<'_> {
                 .unwrap_or_default()
                 .to_owned()
         });
-        let (kind, target) = self.bind(tested.clone()).await;
-        let mut gaps = Vec::new();
-        if kind == CiBindingKind::Unverified {
-            gaps.push(gap(
-                id,
-                "CI_BINDING_UNVERIFIED",
-                "the tested checkout is not proven to be the head or its merge",
-            ));
-        }
+        let job_url = job
+            .html_url
+            .as_deref()
+            .and_then(safe_http_url)
+            .or_else(|| run.html_url.as_deref().and_then(safe_http_url))
+            .or_else(|| checkout.as_ref().and_then(|(m, _)| m.safe_job_url()));
+        let (kind, target, stale_merge) = self.bind(tested.clone()).await;
+        let mut gaps = binding_gaps(
+            id,
+            kind,
+            stale_merge,
+            target.as_deref(),
+            self.snap.snapshot.target_tip.hex(),
+            job_url.as_deref(),
+        );
 
-        let origin = CiOrigin {
+        let config_sha256 = combined_config_hash(
+            config_hashes,
+            Some(&selector.workflow),
+            &selector.config_files,
+        );
+        let origin = self.build_origin(
+            selector,
+            Located {
+                run,
+                job,
+                artifact,
+                retried_count,
+            },
+            &zip,
+            checkout.as_ref(),
+            OriginBinding {
+                kind,
+                target,
+                tested,
+                job_url: job_url.clone(),
+                config_sha256: config_sha256.clone(),
+            },
+        );
+        let manifest = checkout.map(|(m, _)| m);
+        let mut facts = import_as(
+            self.snap,
+            &selector.path,
+            &text,
+            manifest.as_ref(),
+            Some(declared),
+            Some(origin),
+        )
+        .map_err(|e| gap(id, "CI_REPORT_MALFORMED", e.to_string()))?;
+
+        let expectation = selector_expectation(id, selector, config_sha256);
+        apply_selector_expectations(
+            id,
+            &expectation,
+            &self.snap.snapshot,
+            job_url.as_deref(),
+            &mut facts,
+            &mut gaps,
+        );
+
+        Ok((facts, gaps))
+    }
+
+    fn build_origin(
+        &self,
+        selector: &CiReportSelector,
+        located: Located,
+        zip: &[u8],
+        checkout: Option<&(CiManifest, String)>,
+        binding: OriginBinding,
+    ) -> CiOrigin {
+        let Located {
+            run,
+            job,
+            artifact,
+            retried_count,
+        } = located;
+        let environment_name = checkout
+            .and_then(|(m, _)| m.environment.clone())
+            .or_else(|| job.runner_name.clone());
+        CiOrigin {
             provider_instance: self.conn.config.provider_instance.clone(),
             repository: self.repo.to_owned(),
             workflow: selector.workflow.clone(),
@@ -284,44 +379,42 @@ impl Head<'_> {
             allow_failure: None,
             execution_sha: run.head_sha,
             source_head_sha: self.sha.to_owned(),
-            target_tip_sha: target,
-            tested_sha: tested,
-            binding: kind,
-            checkout_manifest_sha256: checkout.as_ref().map(|(_, d)| d.clone()),
+            target_tip_sha: binding.target,
+            tested_sha: binding.tested,
+            binding: binding.kind,
+            checkout_manifest_sha256: checkout.map(|(_, d)| d.clone()),
             artifact_id: artifact.id,
             artifact_name: artifact.name,
-            artifact_sha256: sha256(&zip).to_string(),
+            artifact_sha256: sha256(zip).to_string(),
             report_path: selector.path.clone(),
             started_at: job.started_at,
             completed_at: job.completed_at,
-        };
-        let manifest = checkout.map(|(m, _)| m);
-        import_as(
-            self.snap,
-            &selector.path,
-            &text,
-            manifest.as_ref(),
-            Some(declared),
-            Some(origin),
-        )
-        .map(|facts| (facts, gaps))
-        .map_err(|e| gap(id, "CI_REPORT_MALFORMED", e.to_string()))
+            provider: Some(CiProvider::Github),
+            job_url: binding.job_url,
+            failure_reason: None,
+            config_sha256: binding.config_sha256,
+            environment_name,
+            retried_count,
+            reused_from: None,
+        }
     }
 
-    /// The binding of the tested commit; a merge commit is fetched to read its parents.
-    async fn bind(&self, tested: Option<String>) -> (CiBindingKind, Option<String>) {
+    /// The binding of the tested commit; a merge commit is fetched to read its parents and
+    /// checked against both `head` and `target_tip`.
+    async fn bind(&self, tested: Option<String>) -> (CiBindingKind, Option<String>, bool) {
         let Some(tested) = tested else {
-            return (CiBindingKind::Unverified, None);
+            return (CiBindingKind::Unverified, None, false);
         };
         let url = format!(
             "{}/{}.git",
             self.conn.config.git_base_url.trim_end_matches('/'),
             self.repo
         );
-        let (mirror, token, head) = (
+        let (mirror, token, head, target_tip) = (
             self.mirror.to_owned(),
             self.token.expose().to_owned(),
             self.sha.to_owned(),
+            self.snap.snapshot.target_tip.hex().to_owned(),
         );
         super::worker::blocking(move || {
             if tested != head {
@@ -334,9 +427,18 @@ impl Head<'_> {
                 );
             }
 
-            binding(&mirror, &tested, &head)
+            match verify_commit_binding(Some(&mirror), Some(&tested), &head, &target_tip, false) {
+                CommitBinding::SourceHead => (CiBindingKind::SourceHead, None, false),
+                CommitBinding::MergeResult { target_parent } => {
+                    (CiBindingKind::MergeResult, Some(target_parent), false)
+                }
+                CommitBinding::StaleMergeResult { target_parent } => {
+                    (CiBindingKind::MergeResult, Some(target_parent), true)
+                }
+                CommitBinding::Unverified { .. } => (CiBindingKind::Unverified, None, false),
+            }
         })
         .await
-        .unwrap_or((CiBindingKind::Unverified, None))
+        .unwrap_or((CiBindingKind::Unverified, None, false))
     }
 }

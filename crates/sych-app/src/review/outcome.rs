@@ -172,7 +172,7 @@ impl Session<'_> {
             plan: self.plan,
             packets,
             packet_evidence: &packet_evidence,
-            facts: self.facts,
+            facts: &self.facts,
             evidence: &evidence,
             known: self
                 .external

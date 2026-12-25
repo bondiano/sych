@@ -126,12 +126,54 @@ async fn gl_commit_refs(
     Json(refs).into_response()
 }
 
+async fn gl_mr_pipelines(
+    State(state): State<SharedState>,
+    AxumPath((_, iid)): AxumPath<(u64, u64)>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    let mut s = state.lock().expect("mock lock");
+    if let Some(denied) = deny_unauthorized(&mut s, &uri, &headers) {
+        return denied;
+    }
+
+    let list = s.gitlab_mr_pipelines.get(&iid).cloned().unwrap_or_default();
+    Json(list).into_response()
+}
+
+async fn gl_pipeline_jobs(
+    State(state): State<SharedState>,
+    AxumPath((_, pid)): AxumPath<(u64, u64)>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    let mut s = state.lock().expect("mock lock");
+    if let Some(denied) = deny_unauthorized(&mut s, &uri, &headers) {
+        return denied;
+    }
+
+    let list = s
+        .gitlab_pipeline_jobs
+        .get(&pid)
+        .cloned()
+        .unwrap_or_default();
+    Json(list).into_response()
+}
+
 pub fn routes() -> Router<SharedState> {
     Router::new()
         .route("/api/v4/projects/{path}", get(gl_project))
         .route(
             "/api/v4/projects/{id}/merge_requests/{iid}",
             get(gl_merge_request),
+        )
+        .route(
+            "/api/v4/projects/{id}/merge_requests/{iid}/pipelines",
+            get(gl_mr_pipelines),
+        )
+        .route(
+            "/api/v4/projects/{id}/pipelines/{pid}/jobs",
+            get(gl_pipeline_jobs),
         )
         .route(
             "/api/v4/projects/{id}/repository/branches/{branch}",

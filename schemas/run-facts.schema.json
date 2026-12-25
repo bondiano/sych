@@ -18,6 +18,13 @@
         "$ref": "#/$defs/CiFacts"
       }
     },
+    "ci_checks": {
+      "description": "Normalized GitHub check runs and GitLab job results bound to exact revisions and configs.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/CiCheckRun"
+      }
+    },
     "db_schema": {
       "description": "Deterministic database and application schema linter facts when `schema_lint` is enabled.",
       "type": "array",
@@ -497,6 +504,83 @@
         "completeness"
       ]
     },
+    "CiArtifactStatus": {
+      "description": "Artifact availability state of a normalized CI job.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "not_expected"
+            }
+          },
+          "required": [
+            "state"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "sha256": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Sha256Digest"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "state": {
+              "type": "string",
+              "const": "present"
+            }
+          },
+          "required": [
+            "state",
+            "name"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "expected": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "state": {
+              "type": "string",
+              "const": "missing"
+            }
+          },
+          "required": [
+            "state"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "const": "expired"
+            }
+          },
+          "required": [
+            "state",
+            "name"
+          ]
+        }
+      ]
+    },
     "CiBindingKind": {
       "description": "How the tested tree relates to the reviewed head.",
       "oneOf": [
@@ -577,6 +661,217 @@
         "summary"
       ]
     },
+    "CiCheckOutcome": {
+      "description": "Normalized terminal or active outcome of a CI check run or job.",
+      "type": "string",
+      "enum": [
+        "PASSED",
+        "FAILED",
+        "SKIPPED",
+        "CANCELLED",
+        "INFRASTRUCTURE_FAILURE",
+        "INCOMPLETE",
+        "UNKNOWN"
+      ]
+    },
+    "CiCheckRun": {
+      "description": "Normalized GitHub check run, GitHub Actions job, or GitLab CI job result.",
+      "type": "object",
+      "properties": {
+        "allow_failure": {
+          "description": "Whether the provider marked the job allowed to fail (`None` when unreported, e.g. GitHub).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "artifact_status": {
+          "$ref": "#/$defs/CiArtifactStatus",
+          "default": {
+            "state": "not_expected"
+          }
+        },
+        "attempt": {
+          "description": "Attempt number (1-indexed).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "command_config": {
+          "$ref": "#/$defs/CiCommandConfigIdentity"
+        },
+        "completed_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "environment": {
+          "$ref": "#/$defs/CiEnvironmentIdentity"
+        },
+        "external_id": {
+          "description": "Provider-assigned check run ID or job ID.",
+          "type": "string"
+        },
+        "failure_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "identity_sha256": {
+          "description": "Canonical SHA-256 of `(revision, environment, command_config)`.",
+          "$ref": "#/$defs/Sha256Digest"
+        },
+        "job_url": {
+          "description": "Validated link to the original job or check run on the CI provider.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "match_status": {
+          "$ref": "#/$defs/CiMatchStatus"
+        },
+        "name": {
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/CiCheckOutcome"
+        },
+        "pipeline_or_run_id": {
+          "description": "Owning workflow run ID, check suite ID, or pipeline ID.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "$ref": "#/$defs/CiProvider"
+        },
+        "provider_instance": {
+          "type": "string"
+        },
+        "raw_conclusion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repository": {
+          "type": "string"
+        },
+        "retried_count": {
+          "description": "Number of superseded earlier attempts or retried job instances for the same name.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "reused_from": {
+          "description": "Earlier run whose matching check evidence was reused without re-fetching.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "revision": {
+          "$ref": "#/$defs/CiRevisionIdentity"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "source_snapshot_id": {
+          "$ref": "#/$defs/SourceSnapshotId"
+        },
+        "started_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "source_snapshot_id",
+        "provider",
+        "provider_instance",
+        "repository",
+        "external_id",
+        "attempt",
+        "name",
+        "status",
+        "outcome",
+        "revision",
+        "environment",
+        "command_config",
+        "identity_sha256",
+        "match_status"
+      ]
+    },
+    "CiCommandConfigIdentity": {
+      "description": "Command and configuration identity of a CI check run or job.",
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "config_sha256": {
+          "description": "Canonical SHA-256 of the CI workflow/job configuration files active on this revision.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sha256Digest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "event": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "job_name": {
+          "type": "string"
+        },
+        "stage": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "workflow": {
+          "description": "Workflow file (`.github/workflows/ci.yml`), pipeline source/config, or check suite app.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "job_name"
+      ]
+    },
     "CiCoverage": {
       "description": "Lines a coverage report saw executed in one file; execution, not correctness.",
       "type": "object",
@@ -653,6 +948,52 @@
         "line",
         "level",
         "message"
+      ]
+    },
+    "CiEnvironmentIdentity": {
+      "description": "Execution environment identity of a CI check run or job.",
+      "type": "object",
+      "properties": {
+        "environment": {
+          "description": "CI deployment or named environment (e.g. GitLab `environment.name`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "$ref": "#/$defs/CiProvider"
+        },
+        "provider_instance": {
+          "type": "string"
+        },
+        "repository": {
+          "type": "string"
+        },
+        "runner": {
+          "description": "Runner label, OS, or image identifier, when reported.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "toolchain": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "provider",
+        "provider_instance",
+        "repository"
       ]
     },
     "CiFacts": {
@@ -846,6 +1187,27 @@
       "description": "Sidecar describing the job that produced the reports.",
       "type": "object",
       "properties": {
+        "command": {
+          "description": "Exact command or script invoked by the job, when declared.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "config_sha256": {
+          "description": "Canonical SHA-256 digest of the job/check configuration (`sha256:<hex>`), when declared.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "environment": {
+          "description": "Runner or deployment environment identifier (e.g. `ubuntu-24.04` or `staging`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "features": {
           "type": "array",
           "default": [],
@@ -857,11 +1219,25 @@
           "description": "Job identity, e.g. `github:owner/repo/actions/runs/1/jobs/2`.",
           "type": "string"
         },
+        "job_url": {
+          "description": "Link to the original CI job or check run (`https://` or loopback `http://`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "schema_version": {
           "$ref": "#/$defs/SchemaVersion"
         },
         "target": {
           "type": "string"
+        },
+        "target_tip_oid": {
+          "description": "Target branch commit when `tested_oid` is a synthetic merge commit.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "tested_oid": {
           "description": "Commit the job tested: plain hex as `git rev-parse HEAD` prints it, or `sha1:<hex>`.",
@@ -878,6 +1254,112 @@
         "tested_oid",
         "toolchain",
         "target"
+      ]
+    },
+    "CiMatchStatus": {
+      "description": "Whether a normalized CI check run matched the reviewed revision, environment, and config.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "MATCHED"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reasons": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/CiMismatchReason"
+              }
+            },
+            "status": {
+              "type": "string",
+              "const": "UNMATCHED"
+            }
+          },
+          "required": [
+            "status",
+            "reasons"
+          ]
+        }
+      ]
+    },
+    "CiMismatchReason": {
+      "description": "Exact reason a CI check run or prior CI report could not be matched or reused as valid evidence.",
+      "oneOf": [
+        {
+          "description": "Tested revision does not equal the reviewed head commit.",
+          "type": "string",
+          "const": "STALE_REVISION"
+        },
+        {
+          "description": "Synthetic merge commit tested an older target branch tip than the reviewed `target_tip`.",
+          "type": "string",
+          "const": "TARGET_TIP_DRIFT"
+        },
+        {
+          "description": "Synthetic merge commit parents could not be verified as `[target_tip, head]`.",
+          "type": "string",
+          "const": "SYNTHETIC_MERGE_UNVERIFIED"
+        },
+        {
+          "description": "Actual checked-out commit is not proven.",
+          "type": "string",
+          "const": "UNPROVEN_CHECKOUT"
+        },
+        {
+          "description": "Toolchain, target, runner, or deployment environment differs or is missing.",
+          "type": "string",
+          "const": "ENVIRONMENT_MISMATCH"
+        },
+        {
+          "description": "Workflow/CI config digest, command, stage, or feature flags differ or are missing.",
+          "type": "string",
+          "const": "COMMAND_CONFIG_MISMATCH"
+        },
+        {
+          "description": "Check or job was skipped or manual/neutral and did not execute.",
+          "type": "string",
+          "const": "JOB_SKIPPED"
+        },
+        {
+          "description": "Check or job was cancelled before completing.",
+          "type": "string",
+          "const": "JOB_CANCELLED"
+        },
+        {
+          "description": "Runner, scheduler, timeout, or startup infrastructure failure prevented a valid run.",
+          "type": "string",
+          "const": "INFRASTRUCTURE_FAILURE"
+        },
+        {
+          "description": "Check or job has not completed yet.",
+          "type": "string",
+          "const": "JOB_INCOMPLETE"
+        },
+        {
+          "description": "Expected CI artifact was not uploaded by the job.",
+          "type": "string",
+          "const": "ARTIFACT_MISSING"
+        },
+        {
+          "description": "Expected CI artifact expired before download.",
+          "type": "string",
+          "const": "ARTIFACT_EXPIRED"
+        },
+        {
+          "description": "Job failed with `allow_failure: true`; never treated as a verified pass.",
+          "type": "string",
+          "const": "ALLOW_FAILURE_UNVERIFIED"
+        }
       ]
     },
     "CiOrigin": {
@@ -917,11 +1399,36 @@
             "null"
           ]
         },
+        "config_sha256": {
+          "description": "SHA-256 of the workflow/CI configuration governing this job.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sha256Digest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "environment_name": {
+          "description": "Runner or CI environment label, when known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "event": {
           "type": "string"
         },
         "execution_sha": {
           "type": "string"
+        },
+        "failure_reason": {
+          "description": "Provider-reported failure cause (e.g. `runner_system_failure`, `timed_out`).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "job_conclusion": {
           "type": [
@@ -940,6 +1447,24 @@
         "job_status": {
           "type": "string"
         },
+        "job_url": {
+          "description": "Validated link to the original provider job or check run.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "description": "Provider kind; `None` in legacy records means GitHub.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CiProvider"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "provider_instance": {
           "type": "string"
         },
@@ -948,6 +1473,20 @@
         },
         "repository": {
           "type": "string"
+        },
+        "retried_count": {
+          "description": "Earlier attempts or retried job instances superseded by this job.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "reused_from": {
+          "description": "Earlier run whose matched CI evidence was reused without re-fetching.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
         },
         "run_attempt": {
           "type": "integer",
@@ -1001,6 +1540,55 @@
         "artifact_name",
         "artifact_sha256",
         "report_path"
+      ]
+    },
+    "CiProvider": {
+      "description": "CI provider that produced a check run or job result.",
+      "type": "string",
+      "enum": [
+        "github",
+        "gitlab",
+        "local"
+      ]
+    },
+    "CiRevisionIdentity": {
+      "description": "Exact Git revision identity tested by a CI check run or job.",
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/CiBindingKind"
+        },
+        "execution_sha": {
+          "description": "Commit SHA attached to the pipeline, workflow run, or check run by the provider.",
+          "type": "string"
+        },
+        "source_head_sha": {
+          "description": "Reviewed PR/MR source head commit SHA.",
+          "type": "string"
+        },
+        "synthetic_merge": {
+          "description": "True when the job ran on a synthetic merge commit (`refs/pull/N/merge`, GitLab merged\nresults pipeline, or any 2-parent merge commit distinct from `source_head_sha`).",
+          "type": "boolean"
+        },
+        "target_tip_sha": {
+          "description": "First parent commit SHA when `binding` is `MERGE_RESULT` (the merged target commit).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tested_sha": {
+          "description": "Exact commit SHA proven to have been checked out and tested.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "execution_sha",
+        "source_head_sha",
+        "binding"
       ]
     },
     "CiTest": {

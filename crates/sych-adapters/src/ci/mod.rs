@@ -11,6 +11,7 @@ pub(crate) use findings::sarif;
 mod golang;
 mod junit;
 mod kubernetes;
+pub mod normalize;
 mod outcomes;
 mod terraform;
 

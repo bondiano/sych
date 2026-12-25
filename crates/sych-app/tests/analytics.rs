@@ -307,6 +307,7 @@ fn markdown_for(result: &sych_core::ReviewResult, repo: &Path) -> String {
         semantic_facts: Vec::new(),
         syntax_facts: Vec::new(),
         ci_facts: Vec::new(),
+        ci_checks: Vec::new(),
         effect_ledger: EffectLedger::default(),
         lint_facts: Vec::new(),
         architecture_facts: Vec::new(),

@@ -264,6 +264,15 @@ sych explain --run RUN_ID --obligation EFFECT-01 --format markdown
   для этого запуска, если явно не передан `--schema-lint off`); `--db-model-manifest PATH` подаёт явный JSON
   `DbModelManifest` вместо встроенного статического извлечения моделей ORM. Отдельные команды
   (`sych schema check|baseline|snapshot|extract|rules|explain`) и все 18 правил описаны в [DB_SCHEMA.md](DB_SCHEMA.md).
+- Флаг `--ci-checks` в режиме чтения получает и нормализует check runs GitHub или джобы пайплайнов GitLab для
+  удалённой цели ревью (также включается автоматически, если в `.sych/config.yaml` на вершине целевой ветки задан
+  `ci.expected_checks`): проверяет синтетические merge-коммиты GitLab merged-results против `target_tip` и `head`,
+  сворачивает ретраи на последнюю попытку, отделяет инфраструктурные сбои (`CI_INFRA_FAILURE`), неудачи с
+  `allow_failure: true` (`CI_ALLOW_FAILURE_UNVERIFIED`), пропущенные/ручные джобы и истёкшие артефакты и сохраняет
+  кликабельные ссылки на оригинальные джобы в секции `## CI evidence`. При локальном повторном ревью (`--parent` или
+  автоматический родитель ветки, кроме `--fresh`) прошлые свидетельства CI переиспользуются (`CI_REUSED_FROM`) только
+  при совпадении тестируемой ревизии, окружения и команды/конфигурации (`command`, `config_sha256`, `environment`,
+  `target_tip_oid` в `--ci-manifest`); несовпадающие результаты не переиспользуются и отмечаются как `UNKNOWN` (`CI_*`).
 - Флаг `--ci-facts FILE` (можно указывать несколько раз) импортирует готовые отчёты CI: вывод
   `cargo check/clippy/build --message-format=json`, JUnit XML (cargo-nextest, vitest, Jest, gotestsum), SARIF, GitLab
   Code Quality, LCOV, Cobertura, `go test -json` (с `-race` каждая гонка становится диагностикой `race` со своим первым

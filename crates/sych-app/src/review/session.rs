@@ -5,7 +5,7 @@ use std::fmt::Display;
 use sych_adapters::git::LocalSnapshot;
 use sych_core::analysis::{Discovered, PriorRevisionContext};
 use sych_core::broker::{ContextPackets, EvidencePacket, Limits, RelatedContext};
-use sych_core::config::{Budgets, Rule, RuleException};
+use sych_core::config::{Budgets, ExpectedCheck, Rule, RuleException};
 use sych_core::db_schema::DbSchemaConfig;
 use sych_core::rule_checks::RuleChecksOutput;
 use sych_core::{
@@ -41,6 +41,8 @@ pub(super) struct Saved {
     pub(super) discovered: Vec<Discovered>,
     /// Configured reviewer panel size (`1` for a single reviewer).
     pub(super) panel_size: usize,
+    /// Final run facts after applying `#219` CI evidence reuse.
+    pub(super) facts: RunFacts,
 }
 
 pub(super) enum Stopped {
@@ -56,7 +58,7 @@ pub(super) struct Session<'a> {
     pub(super) policy_review: &'a PolicyReview,
     pub(super) plan: &'a ReviewPlan,
     pub(super) script: Scripted,
-    pub(super) facts: &'a RunFacts,
+    pub(super) facts: RunFacts,
     /// Evidence derived in this run from `facts`.
     pub(super) derived: Vec<Evidence>,
     /// Imported CI reports, frozen as external inputs.
@@ -81,7 +83,9 @@ pub(super) struct Session<'a> {
     /// `eval measure --replay`: these discoveries are verified again instead of a new search.
     pub(super) replay: Option<&'a [Discovered]>,
     /// Expected CI reports that are not evidence; each is a task gap.
-    pub(super) ci_gaps: &'a [String],
+    pub(super) ci_gaps: Vec<String>,
+    /// Trusted `ci.expected_checks` expectations from target-tip policy for `#219` CI reuse.
+    pub(super) expected_checks: &'a [ExpectedCheck],
     /// Review depth routing decision recorded on the result, when routing is active.
     pub(super) routing: Option<ReviewRouting>,
     /// Gaps introduced by verification fallback or pre-flight budget exhaustion.
@@ -262,6 +266,7 @@ impl Session<'_> {
                 (run, Some(cancel), compared)
             }
         };
+        self.apply_parent_ci_reuse(&storage, &run).await;
         let cancelled = async {
             match &mut cancel {
                 // Cancelled when the flag flips or its sender (the worker) is gone.
@@ -350,7 +355,7 @@ impl Session<'_> {
             let role = format!("evidence/{}", ev.id);
             put(storage, run, &role, ArtifactKind::Evidence, ev, now).await?;
         }
-        put(storage, run, "facts", ArtifactKind::Facts, self.facts, now).await?;
+        put(storage, run, "facts", ArtifactKind::Facts, &self.facts, now).await?;
         if let Some(analysis) = &analysis {
             let record = &analysis.outcome.record;
             put(
@@ -418,6 +423,7 @@ impl Session<'_> {
             searched,
             discovered,
             panel_size,
+            facts: self.facts.clone(),
         })
     }
 }

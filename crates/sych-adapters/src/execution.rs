@@ -112,6 +112,11 @@ fn run_one(
         toolchain: profile.image.clone(),
         target: "docker".into(),
         features: Vec::new(),
+        command: Some(argv.join(" ")),
+        config_sha256: None,
+        environment: Some("isolated-docker".into()),
+        job_url: None,
+        target_tip_oid: None,
     };
     let import = |text: &str| {
         ci::import_as(

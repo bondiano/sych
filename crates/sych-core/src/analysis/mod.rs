@@ -4,6 +4,7 @@
 
 mod aggregation;
 mod assess;
+pub mod ci;
 mod context;
 pub mod deploy_context;
 mod discovery;
@@ -25,6 +26,7 @@ pub use assess::{
     AssessmentOutput, AssessmentRecord, CriterionRecord, CriterionResult, CriterionStatus,
     ProposedStatus, not_assessed, unknown, unseen_violation, validate as validate_assessment,
 };
+pub use ci::add_ci_checks;
 pub use context::{Anchor, Context, Move, Moves, moves, packet_evidence};
 pub use deploy_context::add_deploy_context;
 pub use discovery::{

@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::json;
 use sych_adapters::git::{SnapshotError, fetch_commits};
 use sych_adapters::github::{self, Secret, TokenScope};
-use sych_core::config::{ExpectedReport, RuleException};
+use sych_core::config::{ExpectedCheck, ExpectedReport, RuleException};
 use sych_core::glob_match;
 use sych_core::schedule::{CI_WAIT_SECONDS, Trigger, retry_at};
 use sych_core::scm::ScmErrorKind;
@@ -28,6 +28,7 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(120);
 /// What the PREPARE step found at the target tip's policy.
 struct Prepared {
     expected: Vec<ExpectedReport>,
+    expected_checks: Vec<ExpectedCheck>,
     wait_seconds: u32,
 }
 
@@ -171,11 +172,16 @@ impl Engine {
         .await?;
         let (policy, pinned) = pinned?;
         let prepared = expected_sources(&pinned);
-        let ids: Vec<&str> = prepared.expected.iter().map(|r| r.id.as_str()).collect();
+        let ids: Vec<&str> = prepared
+            .expected
+            .iter()
+            .map(|r| r.id.as_str())
+            .chain(prepared.expected_checks.iter().map(|c| c.name.as_str()))
+            .collect();
         let now = (self.now)().as_second();
         let deadline = match claim.evidence_deadline {
             Some(deadline) => Some(deadline),
-            None if prepared.expected.is_empty() => None,
+            None if prepared.expected.is_empty() && prepared.expected_checks.is_empty() => None,
             None => Some(now + i64::from(prepared.wait_seconds)),
         };
         let expected = json!({ "expected": ids });
@@ -235,7 +241,7 @@ impl Engine {
             snap: &pinned.snap,
             mirror: &args.comparison.repo,
         }
-        .collect(&prepared.expected)
+        .collect_with_checks(&prepared.expected, &prepared.expected_checks)
         .await;
         if let Some(deadline) = deadline.filter(|d| *d > now && collected.pending()) {
             storage
@@ -283,6 +289,7 @@ impl Engine {
         args.intent = intent;
         args.ci_gaps = collected.gaps.iter().map(ToString::to_string).collect();
         args.ci_imported = collected.facts;
+        args.ci_checks = collected.checks;
         args.waivers = self.waivers(change.id, now).await?;
         args.prior_revision = self
             .prior_revision(&change.partition.tenant_id, change.id)
@@ -406,8 +413,20 @@ fn expected_sources(pinned: &review::Pinned) -> Prepared {
         })
         .cloned()
         .collect();
+    let expected_checks = ci
+        .expected_checks
+        .iter()
+        .filter(|c| {
+            c.applies_to.is_empty()
+                || c.applies_to
+                    .iter()
+                    .any(|g| paths.iter().any(|p| glob_match(g, p)))
+        })
+        .cloned()
+        .collect();
     Prepared {
         expected,
+        expected_checks,
         wait_seconds: if ci.wait_seconds == 0 {
             CI_WAIT_SECONDS
         } else {

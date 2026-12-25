@@ -374,7 +374,15 @@ async fn jobs(
 ) -> Response {
     let path = format!("GET /repos/{o}/{r}/actions/runs/{run}/attempts/{attempt}/jobs");
     let s = guard!(state, headers, path, TOKEN);
-    Json(json!({"jobs": s.jobs.get(&run).cloned().unwrap_or_default()})).into_response()
+    let jobs: Vec<Value> = s
+        .jobs
+        .get(&run)
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|j| j["run_attempt"].as_u64().is_none_or(|a| a == attempt))
+        .collect();
+    Json(json!({"jobs": jobs})).into_response()
 }
 
 async fn artifacts(

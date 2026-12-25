@@ -6,7 +6,8 @@
 use futures_util::future::LocalBoxFuture;
 use futures_util::stream::{self, StreamExt};
 use sych_core::analysis::{
-    CANDIDATE_OVERFLOW, Context, Discovered, HistoryRole, add_deploy_context, with_prior_revision,
+    CANDIDATE_OVERFLOW, Context, Discovered, HistoryRole, add_ci_checks, add_deploy_context,
+    with_prior_revision,
 };
 use sych_core::broker::{EvidencePacket, REQUIRED_OVER_BUDGET};
 use sych_core::model::{
@@ -257,6 +258,10 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         context.add_moves(&self.snap.manifest, self.snap);
         if let Some(dc) = &self.facts.deploy_context {
             add_deploy_context(context, dc, unit_paths);
+        }
+
+        if !self.facts.ci_checks.is_empty() {
+            add_ci_checks(context, &self.facts.ci_checks);
         }
 
         if about_tests {

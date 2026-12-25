@@ -422,7 +422,10 @@ async fn parallel_calls_give_the_outcome_of_sequential_ones() {
     sequential.analysis.max_parallel_calls = Some(1);
     let mut parallel = Budgets::default();
     parallel.analysis.max_parallel_calls = Some(4);
-    assert_eq!(shape(sequential).await, shape(parallel).await);
+    assert_eq!(
+        Box::pin(shape(sequential)).await,
+        Box::pin(shape(parallel)).await
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]
