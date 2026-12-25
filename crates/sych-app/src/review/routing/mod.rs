@@ -42,6 +42,8 @@ pub(super) struct FactStages {
     pub(super) architecture: bool,
     /// Whether error-handling contract extraction & pass are active.
     pub(super) error_contracts: bool,
+    /// Whether bounded business-invariant extraction & pass are active.
+    pub(super) invariants: Switch,
 }
 
 /// Whether server execution profiles run for this review (never during `--estimate`).
@@ -88,6 +90,11 @@ impl RoutedPlan {
                 architecture: args.semantic == Switch::On
                     && effective.repository.config.architecture.enabled,
                 error_contracts: effective.repository.config.error_contracts.enabled,
+                invariants: if effective.repository.config.invariants.enabled {
+                    Switch::On
+                } else {
+                    Switch::Off
+                },
             },
             execution: ExecutionPlan::Run(args.checks.clone()),
             gaps: Vec::new(),
@@ -252,6 +259,7 @@ pub(super) fn apply_execution_outcome(
             routed.facts.semantic = false;
             routed.facts.architecture = false;
             routed.facts.error_contracts = false;
+            routed.facts.invariants = Switch::Off;
             let profiles = args
                 .execution
                 .as_ref()
@@ -312,6 +320,11 @@ fn build_mode_plan(
             semantic: semantic_on && !fast,
             architecture: semantic_on && !fast && effective.repository.config.architecture.enabled,
             error_contracts: effective.repository.config.error_contracts.enabled && !fast,
+            invariants: if effective.repository.config.invariants.enabled && !fast {
+                Switch::On
+            } else {
+                Switch::Off
+            },
         },
         execution,
         effective_budget,
@@ -373,6 +386,10 @@ pub(super) fn record_mode_skipped_checks(
                 .contains(&ChangeClass::ErrorHandling)
         {
             routing.push_skipped("error_contracts", mode_note, degraded);
+        }
+
+        if effective.repository.config.invariants.enabled {
+            routing.push_skipped("business_invariants", mode_note, degraded);
         }
     } else if mode == ReviewDepthMode::Standard
         && !routed.execution.is_run()

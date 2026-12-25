@@ -10,13 +10,15 @@ use serde_json::{Value, json};
 use sych_adapters::git::{LocalSnapshot, SnapshotRequest};
 use sych_adapters::openrouter::CAPABILITIES;
 use sych_adapters::syntax;
-use sych_app::analysis::{DiscoveryScope, Engine, Outcome, ReviewScope};
+use sych_app::analysis::{DiscoveryScope, Engine, HeadFork, Outcome, ReviewScope};
 use sych_core::analysis::{PriorRevisionContext, packet_evidence};
 use sych_core::broker::{BrokerInput, Limits as BrokerLimits, SeedMode, build_packets};
 use sych_core::config::{
-    AggregationMode, BillingKind, Budgets, Enforcement, RepositoryPolicy, Role, ServerConfig,
+    AggregationMode, BillingKind, Budgets, Enforcement, Execution, RepositoryPolicy, Role,
+    ServerConfig,
 };
 use sych_core::effects::EffectLedger;
+use sych_core::invariants::InvariantSettings;
 use sych_core::model::{
     Checkpoint, Denied, Hop, Ledger, LedgerError, Limits, ModelProvider, ModelReply, ModelRequest,
     PriceCard, ProviderError, Purpose, REVIEW_ROLES, Reservation, Route, RoutePlan, Router,
@@ -247,6 +249,7 @@ pub fn panel_run(
             db_schema: &facts.db_schema,
             error_contracts: None,
             deploy_context: None,
+            invariants: None,
             limits: BrokerLimits::from_settings(&policy.config.context),
             seed_mode: SeedMode::DiffHunks,
         },
@@ -264,6 +267,7 @@ pub fn panel_run(
     let ledger = TestLedger {
         kept: RefCell::default(),
     };
+    let execution = Execution::default();
     let engine = Engine {
         router: build_router(panel_profiles, provider, &ledger, run_id, &budgets),
         snap: &snap,
@@ -289,6 +293,9 @@ pub fn panel_run(
         fixture_paths: &[],
         security: false,
         prior_revision: &PriorRevisionContext::default(),
+        invariants: InvariantSettings::default(),
+        execution: &execution,
+        fork: HeadFork::SameRepo,
     };
     let rt = Builder::new_current_thread()
         .enable_time()

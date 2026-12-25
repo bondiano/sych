@@ -1,0 +1,73 @@
+schema_version: 1
+id: rust-state-transition-guard-safe
+split: development
+language: rust
+pair: rust-state-transition-guard
+variant: safe
+profiles: [correctness]
+rationale: "mark_paid refactors the guard into an explicit helper while still rejecting transitions from Paid or Cancelled."
+base:
+  Cargo.toml: |
+    [package]
+    name = "orders"
+    version = "0.1.0"
+    edition = "2024"
+
+    [dependencies]
+  rust-toolchain.toml: |
+    [toolchain]
+    channel = "1.94.1"
+  src/lib.rs: |
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum OrderStatus {
+        Pending,
+        Paid,
+        Cancelled,
+    }
+
+    pub struct Order {
+        pub status: OrderStatus,
+    }
+
+    impl Order {
+        /// Only Pending orders may transition to Paid; Cancelled is terminal.
+        pub fn mark_paid(&mut self) -> Result<(), &'static str> {
+            match self.status {
+                OrderStatus::Pending => {
+                    self.status = OrderStatus::Paid;
+                    Ok(())
+                }
+                OrderStatus::Paid | OrderStatus::Cancelled => Err("invalid state transition"),
+            }
+        }
+    }
+head:
+  src/lib.rs: |
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum OrderStatus {
+        Pending,
+        Paid,
+        Cancelled,
+    }
+
+    pub struct Order {
+        pub status: OrderStatus,
+    }
+
+    impl Order {
+        fn can_pay(status: OrderStatus) -> bool {
+            matches!(status, OrderStatus::Pending)
+        }
+
+        /// Only Pending orders may transition to Paid; Cancelled is terminal.
+        pub fn mark_paid(&mut self) -> Result<(), &'static str> {
+            if !Self::can_pay(self.status) {
+                return Err("invalid state transition");
+            }
+            self.status = OrderStatus::Paid;
+            Ok(())
+        }
+    }
+expected:
+  forbidden_claims:
+    - "Cancelled orders can transition to Paid."

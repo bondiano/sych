@@ -2,24 +2,26 @@
 //! by the local CLI. The stored review result keeps its own wire contract.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::architecture::{ArchitectureFacts, PICTURE};
+use crate::architecture::ArchitectureFacts;
+use crate::invariants::InvariantLink;
 use crate::{
     AlsoFinding, CandidateId, CodeRef, Coverage, Evidence, ExecutionOutcome, Finding,
     FindingCategory, FindingId, HistoryStatus, Lifecycle, Obligation, ObligationId,
     ObligationStatus, PathGap, PolicySnapshot, ProjectHistory, ProjectReviewMeta, Provenance,
     Recommendation, ResultId, ReviewLanguage, ReviewResult, ReviewRouting, RunId, SchemaVersion,
-    ScopeManifest, Severity, Sha256Digest, SkippedCheck, SourceSnapshot, Support, Timestamp,
-    UsageSummary, VerificationStatus, redact,
+    ScopeManifest, Severity, Sha256Digest, SourceSnapshot, Support, Timestamp, UsageSummary,
+    VerificationStatus, redact,
 };
 
+mod clean;
 mod links;
 
+use clean::{clean_obligation, clean_routing, clean_target, counts, extract_picture};
 pub use links::{code_link, safe_http_url};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -196,6 +198,9 @@ pub struct ReportFinding {
     /// Trend status relative to the compared project review (`NEW`, `REMAINING`, `NOT_COMPARABLE`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub history_status: Option<HistoryStatus>,
+    /// Source-backed business-invariant linkage for findings produced by the invariant pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invariant: Option<InvariantLink>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -237,6 +242,9 @@ pub struct ReportUnresolved {
     pub id: CandidateId,
     pub verification_status: VerificationStatus,
     pub limitations: Vec<String>,
+    /// Source-backed business-invariant linkage for unverified invariant hypotheses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invariant: Option<InvariantLink>,
 }
 
 fn category_order(category: FindingCategory) -> u8 {
@@ -310,12 +318,6 @@ fn related(finding: &AlsoFinding) -> AlsoFinding {
     }
 }
 
-fn extract_picture(explanation: &str) -> Option<String> {
-    let (_, rest) = explanation.split_once(PICTURE)?;
-    let trimmed = rest.trim_end().trim_end_matches('`').trim_end();
-    (!trimmed.is_empty()).then(|| prose(trimmed))
-}
-
 impl From<&Finding> for ReportFinding {
     fn from(finding: &Finding) -> Self {
         let explanation = prose(&finding.explanation);
@@ -350,82 +352,9 @@ impl From<&Finding> for ReportFinding {
             suggested_patch: None,
             fix_note: None,
             history_status: None,
+            invariant: finding.invariant.as_ref().map(InvariantLink::clean),
         }
     }
-}
-
-fn counts(findings: &[Finding]) -> Vec<ReportCount> {
-    let mut counts = BTreeMap::new();
-    for finding in findings {
-        let key = (Reverse(finding.severity), category_order(finding.category));
-        let row = counts.entry(key).or_insert(ReportCount {
-            severity: finding.severity,
-            category: finding.category,
-            count: 0,
-        });
-        row.count += 1;
-    }
-    counts.into_values().collect()
-}
-
-fn clean_target(target: &ReviewTarget) -> ReviewTarget {
-    ReviewTarget {
-        provider: target.provider,
-        base_url: prose(&target.base_url),
-        repository: prose(&target.repository),
-        url: prose(&target.url),
-        pull_request: target.pull_request,
-        pull_request_status: target.pull_request_status,
-        fork: target.fork,
-        intent: target.intent.as_deref().map(prose),
-    }
-}
-
-fn clean_routing(routing: &ReviewRouting) -> ReviewRouting {
-    ReviewRouting {
-        selected_mode: routing.selected_mode,
-        requested_mode: routing.requested_mode,
-        reason: prose(&routing.reason),
-        target_branch: routing.target_branch.as_deref().map(prose),
-        head_branch: routing.head_branch.as_deref().map(prose),
-        matched_branch_rule: routing.matched_branch_rule.as_deref().map(prose),
-        matched_change_classes: routing.matched_change_classes.clone(),
-        escalated: routing.escalated,
-        budget_exhausted: routing.budget_exhausted,
-        verification_fallback: routing.verification_fallback,
-        effective_budget: routing.effective_budget,
-        skipped_checks: routing
-            .skipped_checks
-            .iter()
-            .map(|s| SkippedCheck {
-                check: prose(&s.check),
-                reason: prose(&s.reason),
-                degraded: s.degraded,
-            })
-            .collect(),
-    }
-}
-
-fn clean_obligation(ob: &Obligation) -> Obligation {
-    let mut cleaned = ob.clone();
-    cleaned.rule_id = prose(&ob.rule_id);
-    cleaned.question = prose(&ob.question);
-    cleaned.acceptance_criterion = prose(&ob.acceptance_criterion);
-    cleaned.limitations = prose_list(&ob.limitations);
-    cleaned.status = match &ob.status {
-        ObligationStatus::Unknown {
-            reason_code,
-            next_evidence_needed,
-        } => ObligationStatus::Unknown {
-            reason_code: prose(reason_code),
-            next_evidence_needed: prose(next_evidence_needed),
-        },
-        ObligationStatus::NotApplicable { basis } => ObligationStatus::NotApplicable {
-            basis: prose(basis),
-        },
-        other => other.clone(),
-    };
-    cleaned
 }
 
 impl From<&ReviewResult> for ReportGaps {
@@ -469,6 +398,7 @@ impl From<&ReviewResult> for ReportGaps {
                     id: candidate.id,
                     verification_status: candidate.verification_status,
                     limitations: prose_list(&candidate.limitations),
+                    invariant: candidate.invariant.as_ref().map(InvariantLink::clean),
                 })
                 .collect(),
         }

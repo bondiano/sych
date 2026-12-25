@@ -1,0 +1,54 @@
+schema_version: 1
+id: ts-cache-invalidation-key-unsafe
+split: development
+language: typescript
+pair: ts-cache-invalidation-key
+variant: unsafe
+profiles: [correctness]
+rationale: "updateCatalogItem changed the invalidated cache key to 'catalog-v2' while getCatalogItem still reads 'catalog-items', leaving stale cache entries after writes."
+base:
+  package.json: |
+    {
+      "name": "catalog",
+      "private": true,
+      "packageManager": "pnpm@12.14.0"
+    }
+  tsconfig.json: |
+    {
+      "compilerOptions": { "strict": true, "module": "esnext", "moduleResolution": "bundler" }
+    }
+  src/reader.ts: |
+    export interface Cache {
+      get(key: string): string | undefined;
+      set(key: string, value: string): void;
+      delete(key: string): void;
+    }
+
+    export function getCatalogItem(cache: Cache, id: string): string | undefined {
+      return cache.get(`catalog-items:${id}`);
+    }
+  src/writer.ts: |
+    import type { Cache } from './reader';
+
+    export function updateCatalogItem(cache: Cache, id: string, title: string, save: (id: string, title: string) => void): void {
+      save(id, title);
+      cache.delete(`catalog-items:${id}`);
+    }
+head:
+  src/writer.ts: |
+    import type { Cache } from './reader';
+
+    export function updateCatalogItem(cache: Cache, id: string, title: string, save: (id: string, title: string) => void): void {
+      save(id, title);
+      cache.delete(`catalog-v2:${id}`);
+    }
+expected:
+  findings:
+    - category: defect
+      semantic_target: "catalog item cache entry is invalidated on update"
+      required_condition: "updateCatalogItem writes a new title while a cached entry exists"
+      evidence_locations:
+        - { side: HEAD, path: src/writer.ts, start_line: 3, end_line: 6 }
+        - { side: HEAD, path: src/reader.ts, start_line: 7, end_line: 9 }
+  forbidden_claims:
+    - "getCatalogItem and updateCatalogItem use the same cache key."

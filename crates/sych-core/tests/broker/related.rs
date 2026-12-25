@@ -79,6 +79,7 @@ fn packets(model: &Model, limits: Limits, depth: u32) -> Vec<EvidencePacket> {
             db_schema: &[],
             error_contracts: None,
             deploy_context: None,
+            invariants: None,
             limits,
             seed_mode: SeedMode::DiffHunks,
         },

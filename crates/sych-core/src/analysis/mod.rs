@@ -13,6 +13,7 @@ pub mod expansion;
 pub mod followup;
 pub mod history;
 pub mod intent;
+pub mod invariants;
 mod prompt_rules;
 pub mod prompts;
 mod search_context;
@@ -39,6 +40,10 @@ pub use error_contract::ErrorContractOutput;
 pub use history::{
     DismissedFindingSummary, HistoryRole, PriorFindingSummary, PriorRevisionContext,
     with_prior_revision,
+};
+pub use invariants::{
+    BusinessInvariantOutput, InvariantCandidateDraft, add_invariants,
+    validate as validate_invariants,
 };
 pub use verify::{
     CandidateVerdict, KnownDiagnostics, ObligationRules, ProposedChange, Verdict, Verified,

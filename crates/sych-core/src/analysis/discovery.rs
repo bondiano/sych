@@ -450,6 +450,7 @@ pub fn validate(
             cluster_id: None,
             supporters: Vec::new(),
             pre_filter: None,
+            invariant: None,
         });
     }
     (found.asks, found.rejected_asks) = context_asks(output.context_requests);

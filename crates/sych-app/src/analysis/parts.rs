@@ -104,6 +104,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             limit_reached: false,
             gaps: Vec::new(),
             questions: Vec::new(),
+            extra_evidence: Vec::new(),
         }
     }
 
@@ -460,6 +461,11 @@ impl Outcome {
         }
 
         self.questions.extend(part.questions);
+        for ev in part.extra_evidence {
+            if !self.extra_evidence.iter().any(|e| e.id == ev.id) {
+                self.extra_evidence.push(ev);
+            }
+        }
     }
 }
 

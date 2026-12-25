@@ -15,6 +15,7 @@ use crate::db_schema::DbSchemaFacts;
 use crate::deploy_context::DeployContextFacts;
 use crate::effects::EffectLedger;
 use crate::error_contract::ErrorContractFacts;
+use crate::invariants::InvariantFacts;
 use crate::{
     BackendStatus, CiFacts, CodeRef, Completeness, DiffManifest, EvidenceId, FileChange, LintFacts,
     PolicySnapshotId, RepoPath, ReviewPlan, ReviewUnit, RunId, SemanticFacts, SnapshotReader,
@@ -114,6 +115,8 @@ pub struct BrokerInput<'a> {
     pub error_contracts: Option<&'a ErrorContractFacts>,
     /// Bounded deployment manifests, permission declarations and observability contracts.
     pub deploy_context: Option<&'a DeployContextFacts>,
+    /// Bounded business-invariant cases and source-backed invariant spans.
+    pub invariants: Option<&'a InvariantFacts>,
     pub limits: Limits,
     /// Diff hunks for change review, or whole `HEAD` files for project review.
     pub seed_mode: SeedMode,
@@ -302,6 +305,12 @@ fn observe(
             && let Some(dc) = input.deploy_context
         {
             super::deploy_context::deploy_context(dc, unit_path, input.manifest, candidates, gaps);
+        }
+
+        if input.seed_mode == SeedMode::DiffHunks
+            && let Some(inv) = input.invariants
+        {
+            super::invariants::invariants(inv, unit_path, input.manifest, candidates, gaps);
         }
     }
 }

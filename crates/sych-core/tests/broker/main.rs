@@ -284,6 +284,7 @@ fn run_built(
         db_schema: &[],
         error_contracts: None,
         deploy_context: None,
+        invariants: None,
         limits,
         seed_mode: SeedMode::DiffHunks,
     };

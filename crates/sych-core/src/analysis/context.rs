@@ -1,7 +1,7 @@
 //! What a model sees of a packet: numbered source spans under local ids (`ref-N`), evidence
 //! under `ev-N`, and nothing it could use to name coordinates the harness did not hand out.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 use schemars::JsonSchema;
@@ -16,6 +16,7 @@ use crate::{
     derived_uuid,
 };
 
+mod evidence;
 mod lost_names;
 mod moves;
 mod read_diff;
@@ -128,6 +129,8 @@ pub struct Context {
     pub language: ReviewLanguage,
     /// Every file of the change, once [`Context::add_changes`] named them: what `read_diff` reads.
     changes: Option<Vec<FileChange>>,
+    /// Head-bound isolated test evidence IDs that observed a failing assertion or `BASE_DIFFERS`.
+    executed_counterexamples: BTreeSet<EvidenceId>,
 }
 
 /// `count` lines of `path` from `start` on `side`, each after `mark`.
@@ -429,43 +432,6 @@ impl Context {
         if !self.evidence.iter().any(|(e, _)| *e == id) {
             self.evidence.push((id, what.to_owned()));
         }
-    }
-
-    /// Registers or upgrades the description of contract evidence in `# Evidence ids` so it stays
-    /// distinct from generic static or CI evidence entries.
-    pub(crate) fn cite_contract(&mut self, id: EvidenceId, what: &str) {
-        if let Some((_, existing)) = self.evidence.iter_mut().find(|(e, _)| *e == id) {
-            what.clone_into(existing);
-        } else {
-            self.evidence.push((id, what.to_owned()));
-        }
-    }
-
-    /// The evidence index for the task text; ids and descriptions are harness-made.
-    pub fn evidence_index(&self) -> String {
-        let mut out = String::new();
-        for (i, (_, what)) in self.evidence.iter().enumerate() {
-            let _ = writeln!(out, "- ev-{}: {what}", i + 1);
-        }
-        out
-    }
-
-    pub fn evidence_id(&self, local: &str) -> Option<EvidenceId> {
-        let n: usize = local.strip_prefix("ev-")?.parse().ok()?;
-        self.evidence.get(n.checked_sub(1)?).map(|(id, _)| *id)
-    }
-
-    /// Local evidence ids, each mapped or rejected by name.
-    pub fn evidence_ids(&self, locals: &[String], problems: &mut Vec<String>) -> Vec<EvidenceId> {
-        let mut out = Vec::new();
-        for local in locals {
-            match self.evidence_id(local) {
-                Some(id) if !out.contains(&id) => out.push(id),
-                Some(_) => {}
-                None => problems.push(format!("unknown evidence id `{local}`")),
-            }
-        }
-        out
     }
 
     pub fn span(&self, ref_id: &str) -> Option<&CodeRef> {

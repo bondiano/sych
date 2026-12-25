@@ -13,6 +13,7 @@ use sych_core::db_schema::DbSchemaFacts;
 use sych_core::deploy_context::DeployContextFacts;
 use sych_core::effects::EffectLedger;
 use sych_core::error_contract::ErrorContractFacts;
+use sych_core::invariants::InvariantFacts;
 use sych_core::{
     CiCheckRun, CiFacts, CodeRef, DiffManifest, Evidence, EvidenceManifest, ExternalInputManifest,
     HistoryFinding, LintFacts, Obligation, ObligationStatus, PolicySnapshot, PolicySource,
@@ -66,6 +67,9 @@ pub struct Report {
     /// Bounded deployment, permission and observability context facts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deploy_context_facts: Option<DeployContextFacts>,
+    /// Bounded source-backed business-invariant facts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invariant_facts: Option<Box<InvariantFacts>>,
     pub context_packets: Vec<EvidencePacket>,
     pub review_result: ReviewResult,
 }
@@ -94,6 +98,7 @@ mod ci;
 mod db_schema;
 mod deploy_context;
 mod error_contract;
+mod invariants;
 mod project;
 
 use architecture::{architecture, explanation};
@@ -101,6 +106,7 @@ use ci::ci_evidence;
 use db_schema::db_schema;
 use deploy_context::deploy_context;
 use error_contract::error_contracts;
+use invariants::business_invariants;
 use project::{write_markdown_project, write_summary_project};
 
 /// Bidi overrides and isolates can make reviewed text read differently than it runs.
@@ -878,6 +884,7 @@ pub fn markdown(report: &Report, view: &ReportView) -> String {
     db_schema(&mut out, &report.db_schema_facts);
     error_contracts(&mut out, report.error_contract_facts.as_ref());
     deploy_context(&mut out, report.deploy_context_facts.as_ref());
+    business_invariants(&mut out, report, view);
     ci_evidence(&mut out, &report.ci_facts, &report.ci_checks);
     out.push_str("\n## Gaps\n\n");
     list(

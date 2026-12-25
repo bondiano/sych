@@ -1,0 +1,115 @@
+//! Evidence citation, executed-counterexample gating, and local `ev-N` lookup on [`Context`].
+
+use std::fmt::Write;
+
+use super::Context;
+use crate::model::DataBlock;
+use crate::{
+    BindingKind, CiFacts, Evidence, EvidenceId, EvidenceKind, TestStatus, TrustClass, Validity,
+};
+
+impl Context {
+    /// Registers isolated head-bound test execution evidence in `# Evidence ids` and as a DATA
+    /// block. Marks the evidence ID as an admissible `ExecutedCounterexample` ONLY when it is a
+    /// valid head-bound `Test` record from `DerivedLocal` + `BindingKind::Environment` that
+    /// observed at least one failing/errored test or `BASE_DIFFERS` regression.
+    pub fn add_executed_test_evidence(&mut self, evidence: &Evidence, facts: &CiFacts) -> bool {
+        let runner = facts.runner.as_deref().unwrap_or(facts.report.as_str());
+        let is_isolated_valid = evidence.kind == EvidenceKind::Test
+            && evidence.trust_class == TrustClass::DerivedLocal
+            && evidence.binding.kind == BindingKind::Environment
+            && evidence.validity == Validity::Valid;
+        let has_failure = facts
+            .tests
+            .iter()
+            .any(|t| matches!(t.status, TestStatus::Failed | TestStatus::Errored))
+            || facts
+                .limitations
+                .iter()
+                .any(|l| l.starts_with("BASE_DIFFERS:"));
+        let admissible = is_isolated_valid && has_failure;
+        let summary = if admissible {
+            format!(
+                "isolated executed test counterexample ({runner}; head-bound failing assertion/BASE_DIFFERS)"
+            )
+        } else {
+            format!("isolated executed test run ({runner}; no failing counterexample recorded)")
+        };
+        self.cite_contract(evidence.id, &summary);
+        if admissible {
+            self.executed_counterexamples.insert(evidence.id);
+        }
+
+        let mut content = String::new();
+        let _ = writeln!(content, "runner: {runner}");
+        for test in &facts.tests {
+            let msg = test
+                .message
+                .as_deref()
+                .map_or_else(String::new, |m| format!(" — {m}"));
+            let _ = writeln!(
+                content,
+                "- {}/{}: {:?}{msg}",
+                test.suite, test.name, test.status
+            );
+        }
+        for limitation in &facts.limitations {
+            let _ = writeln!(content, "- limitation: {limitation}");
+        }
+        self.blocks.push(DataBlock {
+            label: format!("isolated executed test outcomes ({runner})"),
+            content,
+        });
+        admissible
+    }
+
+    /// Whether `ids` cite at least one admissible isolated failing test counterexample.
+    #[must_use]
+    pub fn cites_executed_counterexample(&self, ids: &[EvidenceId]) -> bool {
+        ids.iter()
+            .any(|id| self.executed_counterexamples.contains(id))
+    }
+
+    /// Whether this context carries any admissible isolated failing test counterexample.
+    #[must_use]
+    pub fn has_any_executed_counterexample(&self) -> bool {
+        !self.executed_counterexamples.is_empty()
+    }
+
+    /// Registers or upgrades the description of contract evidence in `# Evidence ids` so it stays
+    /// distinct from generic static or CI evidence entries.
+    pub(crate) fn cite_contract(&mut self, id: EvidenceId, what: &str) {
+        if let Some((_, existing)) = self.evidence.iter_mut().find(|(e, _)| *e == id) {
+            what.clone_into(existing);
+        } else {
+            self.evidence.push((id, what.to_owned()));
+        }
+    }
+
+    /// The evidence index for the task text; ids and descriptions are harness-made.
+    pub fn evidence_index(&self) -> String {
+        let mut out = String::new();
+        for (i, (_, what)) in self.evidence.iter().enumerate() {
+            let _ = writeln!(out, "- ev-{}: {what}", i + 1);
+        }
+        out
+    }
+
+    pub fn evidence_id(&self, local: &str) -> Option<EvidenceId> {
+        let n: usize = local.strip_prefix("ev-")?.parse().ok()?;
+        self.evidence.get(n.checked_sub(1)?).map(|(id, _)| *id)
+    }
+
+    /// Local evidence ids, each mapped or rejected by name.
+    pub fn evidence_ids(&self, locals: &[String], problems: &mut Vec<String>) -> Vec<EvidenceId> {
+        let mut out = Vec::new();
+        for local in locals {
+            match self.evidence_id(local) {
+                Some(id) if !out.contains(&id) => out.push(id),
+                Some(_) => {}
+                None => problems.push(format!("unknown evidence id `{local}`")),
+            }
+        }
+        out
+    }
+}

@@ -314,6 +314,7 @@ fn markdown_for(result: &sych_core::ReviewResult, repo: &Path) -> String {
         db_schema_facts: Vec::new(),
         error_contract_facts: None,
         deploy_context_facts: None,
+        invariant_facts: None,
         context_packets: Vec::new(),
         review_result: result.clone(),
     };

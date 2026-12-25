@@ -301,6 +301,68 @@ pub fn review(
     prompt
 }
 
+fn candidate_block(i: usize, c: &Candidate, preferences: &[&PlannedPreference]) -> DataBlock {
+    let format_refs = |refs: &[crate::CodeRef]| -> Vec<String> {
+        refs.iter()
+            .map(|a| {
+                format!(
+                    "{} {}:{}-{}",
+                    side_name(a.side),
+                    a.path,
+                    a.start_line,
+                    a.end_line
+                )
+            })
+            .collect()
+    };
+    let mut item = serde_json::json!({
+        "category": c.category,
+        "claim": c.claim,
+        "conditions": c.conditions,
+        "causal_chain": c.causal_chain,
+        "consequences": c.consequences,
+        "proposed_severity": c.proposed_severity,
+        "disproof_question": c.refutation,
+        "anchors": format_refs(&c.anchors),
+    });
+    if !c.preference_ids.is_empty()
+        && let Some(obj) = item.as_object_mut()
+    {
+        let prefs: Vec<String> = c
+            .preference_ids
+            .iter()
+            .map(|rule_id| {
+                preferences
+                    .iter()
+                    .position(|p| p.rule_id == *rule_id)
+                    .map_or_else(|| rule_id.clone(), |idx| format!("pref-{}", idx + 1))
+            })
+            .collect();
+        obj.insert("preference_ids".into(), serde_json::json!(prefs));
+    }
+
+    if let Some(inv) = &c.invariant
+        && let Some(obj) = item.as_object_mut()
+    {
+        obj.insert(
+            "invariant".into(),
+            serde_json::json!({
+                "domain": inv.domain,
+                "invariant_statement": inv.invariant_statement,
+                "observable_mismatch": inv.observable_mismatch,
+                "invariant_sources": format_refs(&inv.invariant_sources),
+                "affected_changes": format_refs(&inv.affected_changes),
+                "existing_tests": inv.existing_tests,
+            }),
+        );
+    }
+
+    DataBlock {
+        label: format!("cand-{} (unverified hypothesis)", i + 1),
+        content: item.to_string(),
+    }
+}
+
 /// Verdicts for candidates of one unit; candidate text is model output, so it is data too.
 /// `obligations` and `preferences` are the unit's accepted rules and preferences.
 pub fn verify(
@@ -309,45 +371,11 @@ pub fn verify(
     obligations: &[&PlannedObligation],
     preferences: &[&PlannedPreference],
 ) -> Prompt {
-    let listing: Vec<DataBlock> = candidates
+    let mut data: Vec<DataBlock> = candidates
         .iter()
         .enumerate()
-        .map(|(i, c)| {
-            let mut item = serde_json::json!({
-                "category": c.category,
-                "claim": c.claim,
-                "conditions": c.conditions,
-                "causal_chain": c.causal_chain,
-                "consequences": c.consequences,
-                "proposed_severity": c.proposed_severity,
-                "disproof_question": c.refutation,
-                "anchors": c.anchors.iter()
-                    .map(|a| format!("{} {}:{}-{}", side_name(a.side), a.path, a.start_line, a.end_line))
-                    .collect::<Vec<_>>(),
-            });
-            if !c.preference_ids.is_empty()
-                && let Some(obj) = item.as_object_mut()
-            {
-                let prefs: Vec<String> = c
-                    .preference_ids
-                    .iter()
-                    .map(|rule_id| {
-                        preferences
-                            .iter()
-                            .position(|p| p.rule_id == *rule_id)
-                            .map_or_else(|| rule_id.clone(), |idx| format!("pref-{}", idx + 1))
-                    })
-                    .collect();
-                obj.insert("preference_ids".into(), serde_json::json!(prefs));
-            }
-
-            DataBlock {
-                label: format!("cand-{} (unverified hypothesis)", i + 1),
-                content: item.to_string(),
-            }
-        })
+        .map(|(i, c)| candidate_block(i, c, preferences))
         .collect();
-    let mut data = listing;
     data.extend(context.blocks.iter().cloned());
     let mut rules_section = String::new();
     if !obligations.is_empty() {
@@ -370,18 +398,34 @@ pub fn verify(
         );
     }
 
+    let (support_list, extra_rule) = if context.has_any_executed_counterexample() {
+        (
+            "EXECUTED_COUNTEREXAMPLE, STATIC_TRACE, SEMANTIC_ARGUMENT, EXPLICIT_RULE, PREFERENCE",
+            Some(
+                "EXECUTED_COUNTEREXAMPLE is allowed ONLY when citing an isolated executed test \
+                 counterexample evidence id (`ev-N`) from # Evidence ids that observed a failing \
+                 assertion or BASE_DIFFERS on HEAD.",
+            ),
+        )
+    } else {
+        (
+            "STATIC_TRACE, SEMANTIC_ARGUMENT, EXPLICIT_RULE, PREFERENCE",
+            None,
+        )
+    };
     Prompt {
         template: VERIFY.into(),
         role: "You are the verifier of a code review system. For each hypothesis you try to \
                refute it first: look for a wrapper, guard, policy, recovery path or intentional \
                change that preserves the behaviour, then decide."
             .into(),
-        output_contract: "Reply with one JSON object {\"verdicts\": [...], \
-            \"context_requests\": [...]}, one verdict per cand-N: candidate_id, verdict \
-            (CONFIRMED, REJECTED, UNRESOLVED), category, severity, support (STATIC_TRACE, \
-            SEMANTIC_ARGUMENT, EXPLICIT_RULE, PREFERENCE), title, explanation, anchors, \
+        output_contract: format!(
+            "Reply with one JSON object {{\"verdicts\": [...], \
+            \"context_requests\": [...]}}, one verdict per cand-N: candidate_id, verdict \
+            (CONFIRMED, REJECTED, UNRESOLVED), category, severity, support ({support_list}), \
+            title, explanation, anchors, \
             evidence_ids, alternatives_checked, suggested_action, validation_expectation, \
-            limitations, suggested_change (null, or {anchor, replacement}: the full new text of \
+            limitations, suggested_change (null, or {{anchor, replacement}}: the full new text of \
             exactly the anchor's lines), unverified_external_assumptions (array of external \
             library, ORM, framework, dialect or protocol behaviours assumed from memory rather \
             than shown in the spans; [] when none) and same_defect_as (null, or an earlier \
@@ -390,10 +434,18 @@ pub fn verify(
             the hypothesis already states conditions and consequence. context_requests ask for \
             code a verdict needs and the spans do not show, in the discovery form; they are \
             answered once and the UNRESOLVED hypotheses verified again."
-            .into(),
+        ),
         rules: {
             let mut rules = shared_rules(context);
+            if context.has_any_executed_counterexample() {
+                rules.retain(|r| !r.contains("nothing was executed"));
+            }
+
             rules.extend(VERIFY_RULES.map(str::to_owned));
+            if let Some(rule) = extra_rule {
+                rules.push(rule.to_owned());
+            }
+
             rules
         },
         task: task(

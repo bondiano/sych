@@ -15,7 +15,7 @@ use serde::Deserialize;
 use sych_adapters::deploy_context;
 use sych_adapters::git::{LocalSnapshot, SnapshotRequest};
 use sych_adapters::syntax;
-use sych_app::analysis::{DiscoveryScope, Engine, ReviewScope};
+use sych_app::analysis::{DiscoveryScope, Engine, HeadFork, ReviewScope};
 use sych_app::args::{Comparison, ModelSelection, Switch};
 use sych_app::render;
 use sych_app::review::{self, Gate, Parent, Request};
@@ -24,8 +24,11 @@ use sych_core::analysis::{PriorRevisionContext, packet_evidence};
 use sych_core::broker::{
     BrokerInput, EvidencePacket, Limits as BrokerLimits, SeedMode, build_packets,
 };
-use sych_core::config::{AggregationMode, Budgets, RepositoryPolicy, RunMode, ServerConfig};
+use sych_core::config::{
+    AggregationMode, Budgets, Execution, RepositoryPolicy, RunMode, ServerConfig,
+};
 use sych_core::effects::EffectLedger;
+use sych_core::invariants::InvariantSettings;
 use sych_core::model::{ModelReply, ModelRequest, ProviderError};
 use sych_core::{
     Evidence, EvidenceKind, PolicySnapshotId, ReportView, ReviewLanguage, ReviewPlan, RunFacts,
@@ -251,6 +254,7 @@ async fn capture_prompt(repo: &Path, enabled: bool) -> (String, String, u128) {
             db_schema: &[],
             error_contracts: None,
             deploy_context: facts.deploy_context.as_ref(),
+            invariants: None,
             limits: BrokerLimits::from_settings(&policy.config.context),
             seed_mode: SeedMode::DiffHunks,
         },
@@ -305,6 +309,7 @@ async fn run_scripted_engine_with(
         storage,
         kept: RefCell::default(),
     };
+    let execution = Execution::default();
     let engine = Engine {
         router: router(&provider, &ledger, run_id, &Budgets::default()),
         snap: inputs.snap,
@@ -330,6 +335,9 @@ async fn run_scripted_engine_with(
         fixture_paths: &[],
         security: true,
         prior_revision: &PriorRevisionContext::default(),
+        invariants: InvariantSettings::default(),
+        execution: &execution,
+        fork: HeadFork::SameRepo,
     };
     let _ = engine.run().await;
     OUTGOING.with(|buf| buf.borrow().join("\n"))

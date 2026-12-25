@@ -54,6 +54,17 @@
         }
       ]
     },
+    "invariants": {
+      "description": "Bounded source-backed business invariants (state transitions, cache consistency,\nidempotency) and correlated existing test references.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/InvariantFacts"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "ledger": {
       "description": "Effects of the changed code on both sides and the registry bound to its implementation.",
       "$ref": "#/$defs/EffectLedger",
@@ -3172,6 +3183,42 @@
         "runtime"
       ]
     },
+    "ExistingTestRef": {
+      "description": "An existing repository test linked to a changed invariant case, optionally correlated\nwith a matched head-bound CI test outcome from `#288`.",
+      "type": "object",
+      "properties": {
+        "ci_job_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ci_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TestStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "code_ref": {
+          "$ref": "#/$defs/CodeRef"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/CallerSource"
+        }
+      },
+      "required": [
+        "name",
+        "code_ref",
+        "source"
+      ]
+    },
     "FixedDbSchemaFinding": {
       "description": "A finding present on the diff base that head no longer has.",
       "type": "object",
@@ -3248,6 +3295,204 @@
       "required": [
         "path",
         "changed"
+      ]
+    },
+    "InvariantCase": {
+      "description": "Bounded source-backed invariant evidence collected for one modified function.",
+      "type": "object",
+      "properties": {
+        "affected_change": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CodeRef"
+          }
+        },
+        "base_function": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CodeRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "base_path": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepoPath"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "domain": {
+          "$ref": "#/$defs/InvariantDomain"
+        },
+        "existing_tests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExistingTestRef"
+          }
+        },
+        "head_function": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CodeRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "language": {
+          "$ref": "#/$defs/Language"
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "path": {
+          "$ref": "#/$defs/RepoPath"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InvariantSourceRef"
+          }
+        },
+        "symbol": {
+          "type": "string"
+        },
+        "trigger_detail": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "domain",
+        "path",
+        "language",
+        "symbol",
+        "trigger_detail"
+      ]
+    },
+    "InvariantDomain": {
+      "description": "Prototype business-invariant review domains.",
+      "type": "string",
+      "enum": [
+        "state_transition",
+        "cache_consistency",
+        "idempotency"
+      ]
+    },
+    "InvariantFacts": {
+      "description": "Bounded business-invariant facts collected for a change review.",
+      "type": "object",
+      "properties": {
+        "cases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InvariantCase"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_attempts": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_cost_micro_usd": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "source_snapshot_id": {
+          "$ref": "#/$defs/SourceSnapshotId"
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "truncated_cases": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "verify_mode": {
+          "$ref": "#/$defs/InvariantVerifyMode",
+          "default": "static_only"
+        }
+      },
+      "required": [
+        "schema_version",
+        "source_snapshot_id"
+      ]
+    },
+    "InvariantSourceKind": {
+      "description": "Kind of repository source that establishes an expected business invariant.",
+      "type": "string",
+      "enum": [
+        "base_function",
+        "state_definition",
+        "doc_contract",
+        "sibling_operation",
+        "callee_contract",
+        "policy_contract"
+      ]
+    },
+    "InvariantSourceRef": {
+      "description": "One repository-backed anchor establishing a business invariant.",
+      "type": "object",
+      "properties": {
+        "code_ref": {
+          "$ref": "#/$defs/CodeRef"
+        },
+        "kind": {
+          "$ref": "#/$defs/InvariantSourceKind"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "code_ref",
+        "summary"
+      ]
+    },
+    "InvariantVerifyMode": {
+      "description": "How the business-invariant pass verifies candidates.",
+      "oneOf": [
+        {
+          "description": "Default no-execution boundary: verify solely against static source spans and CI facts.",
+          "type": "string",
+          "const": "static_only"
+        },
+        {
+          "description": "Correlate matched head-bound CI tests and optionally run existing tests via an approved\nisolated execution profile when server execution is enabled and the PR is not a fork.",
+          "type": "string",
+          "const": "existing_tests"
+        },
+        {
+          "description": "Opt-in isolated focused functional test run via an admin-approved digest-pinned Docker\nprofile (never executes model-written shell commands; refused when disabled or on forks).",
+          "type": "string",
+          "const": "focused_test"
+        }
       ]
     },
     "K8sObject": {
