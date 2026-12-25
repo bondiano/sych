@@ -61,7 +61,17 @@ fn main() -> ExitCode {
             run_command("eval measure", || eval_measure::run(&args))
         }
         Commands::Eval(EvalCommands::Compare(args)) => run_command("eval compare", || {
-            compare::run(&args.reports, args.output.as_deref())
+            compare::run_with_options(&compare::CompareOptions {
+                reports: &args.reports,
+                repeat: args.repeat.as_deref(),
+                thresholds: args.thresholds.as_deref(),
+                format: args.format,
+                markdown_summary: args.markdown_summary.as_deref(),
+                output: args.output.as_deref(),
+            })
+        }),
+        Commands::Eval(EvalCommands::Calibrate(args)) => run_command("eval calibrate", || {
+            compare::calibrate(&args.reports, args.margin, args.output.as_deref())
         }),
         Commands::Eval(EvalCommands::Judge(args)) => run_command("eval judge", || {
             judge::run(&args.report, &args.judgments, args.output.as_deref())

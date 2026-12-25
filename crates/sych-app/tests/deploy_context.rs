@@ -423,6 +423,8 @@ async fn local_cli_review_persists_deploy_context_evidence_and_renders_markdown_
         head_ref: None,
         target: None,
         replay: None,
+        verification_stage_case: None,
+        scripted_provider: None,
         parent: Parent::None,
         waivers: Vec::new(),
         schema_lint: None,

@@ -1,0 +1,24 @@
+schema_version: 1
+suite: eval/quality/dev
+calibrated_from_revision: e9160749bce76b3ae58fac7e403887106d51c3d3
+stages:
+  discovery:
+    min_recall: 1.0
+    max_recall_drop: 0.0
+    max_cost_micro_usd: 100000
+    max_latency_p95_ms: 30000
+    min_repeat_confirmations: 2
+  verification:
+    min_recall: 1.0
+    max_recall_drop: 0.0
+    max_clean_false_positive_rate: 0.0
+    max_clean_fp_increase: 0.0
+    max_cost_micro_usd: 100000
+    max_latency_p95_ms: 30000
+    min_repeat_confirmations: 2
+  deduplication:
+    min_recall: 1.0
+    max_recall_drop: 0.0
+    max_cost_micro_usd: 0
+    max_latency_p95_ms: 15000
+    min_repeat_confirmations: 2

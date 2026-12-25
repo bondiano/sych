@@ -1,0 +1,721 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EvalComparisonDocument",
+  "description": "Versioned comparison document emitted by `sych eval compare`.",
+  "type": "object",
+  "properties": {
+    "budget_sha256": {
+      "description": "Shared canonical `budgets` hash across matched-budget reports, when present.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cases": {
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "config_sha256": {
+      "description": "Shared config hash across reports; `null` when reports differ in models or predate it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "differing": {
+      "description": "Per case, per report (in `reports` order), the outcome of each run.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CaseOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "gained_defects": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DefectAttribution"
+      }
+    },
+    "lost_defects": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DefectAttribution"
+      }
+    },
+    "metadata": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ReportMetadata"
+      }
+    },
+    "reports": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ComparedSide"
+      }
+    },
+    "schema_version": {
+      "$ref": "#/$defs/SchemaVersion"
+    },
+    "stage": {
+      "$ref": "#/$defs/EvalStage"
+    },
+    "stage_deltas": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/StageDelta"
+      }
+    },
+    "suite": {
+      "type": "string"
+    },
+    "verdict": {
+      "$ref": "#/$defs/ComparisonVerdict"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "suite",
+    "stage",
+    "cases",
+    "metadata",
+    "reports",
+    "differing",
+    "verdict"
+  ],
+  "$defs": {
+    "CaseOutcome": {
+      "description": "One measured run's summary outcome for side-by-side case comparison.",
+      "type": "object",
+      "properties": {
+        "correctness_findings": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "labelled_findings": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "matched_expected": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "unknown_kept": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "matched_expected",
+        "correctness_findings",
+        "labelled_findings"
+      ]
+    },
+    "ComparedSide": {
+      "description": "One report side in [`EvalComparisonDocument`].",
+      "type": "object",
+      "properties": {
+        "judge": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "models": {
+          "type": "string"
+        },
+        "report": {
+          "type": "string"
+        },
+        "revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runs_per_case": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "stage": {
+          "$ref": "#/$defs/EvalStage"
+        },
+        "suite_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "$ref": "#/$defs/StageSummary"
+        },
+        "totals": true,
+        "variant": {
+          "type": "string"
+        },
+        "voting_thresholds": {
+          "type": "array",
+          "items": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "report",
+        "stage",
+        "variant",
+        "models",
+        "runs_per_case",
+        "summary",
+        "totals"
+      ]
+    },
+    "ComparisonVerdict": {
+      "description": "Distinct gate classification emitted by `sych eval compare`.\nMissing measurements, provider outages and incompatible baselines never count as a pass.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "PASS"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "regressions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/StageRegression"
+              }
+            },
+            "status": {
+              "type": "string",
+              "const": "REGRESSION_CONFIRMED"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "regressions"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "ISOLATED_FLUCTUATION"
+            },
+            "warnings": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/StageRegression"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "warnings"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "detail": {
+              "type": "string"
+            },
+            "provider_errors": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "status": {
+              "type": "string",
+              "const": "PROVIDER_OUTAGE"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "provider_errors",
+            "detail"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reasons": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "status": {
+              "type": "string",
+              "const": "INCOMPATIBLE_BASELINE"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "reasons"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "detail": {
+              "type": "string"
+            },
+            "missing_cases": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "skipped": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "status": {
+              "type": "string",
+              "const": "INCOMPLETE_MEASUREMENT"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "missing_cases",
+            "skipped",
+            "detail"
+          ]
+        }
+      ]
+    },
+    "DefectAttribution": {
+      "description": "Attribution of a single labelled defect to its case, stable defect ID, and stage.",
+      "type": "object",
+      "properties": {
+        "case_id": {
+          "type": "string"
+        },
+        "defect_id": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "stage": {
+          "$ref": "#/$defs/LossStage"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "case_id",
+        "defect_id",
+        "stage",
+        "detail"
+      ]
+    },
+    "EvalStage": {
+      "description": "Which review pipeline stage an evaluation report measures.",
+      "type": "string",
+      "enum": [
+        "all",
+        "discovery",
+        "verification",
+        "deduplication"
+      ]
+    },
+    "LossStage": {
+      "description": "The furthest pipeline stage reached by a missed labelled defect.",
+      "type": "string",
+      "enum": [
+        "not_shown",
+        "discovery_failed",
+        "not_discovered",
+        "vote_filtered",
+        "verifier_rejected",
+        "verifier_unresolved",
+        "dedup_lost",
+        "confirmed_unmatched"
+      ]
+    },
+    "ReportMetadata": {
+      "description": "Metadata identifying one measured evaluation report.",
+      "type": "object",
+      "properties": {
+        "budget_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "config_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "judge": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "models": {
+          "type": "string"
+        },
+        "report": {
+          "type": "string"
+        },
+        "revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runs_per_case": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "stage": {
+          "$ref": "#/$defs/EvalStage"
+        },
+        "suite": {
+          "type": "string"
+        },
+        "suite_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "variant": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "report",
+        "suite",
+        "stage",
+        "variant",
+        "models",
+        "runs_per_case"
+      ]
+    },
+    "SchemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "StageDelta": {
+      "description": "Per-stage delta between baseline (`reports[0]`) and candidate (`reports[1]`).",
+      "type": "object",
+      "properties": {
+        "baseline_clean_false_positive_rate": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "baseline_cost_known_micro_usd": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "baseline_latency_ms_p95": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "baseline_recall": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "candidate_clean_false_positive_rate": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "candidate_cost_known_micro_usd": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "candidate_latency_ms_p95": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "candidate_recall": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "clean_false_finding_rate_delta": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "clean_false_positive_rate_delta": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "cost_known_micro_usd_delta": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "latency_ms_p95_delta": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "precision_delta": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "recall_delta": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "stage": {
+          "$ref": "#/$defs/EvalStage"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "stage",
+        "cost_known_micro_usd_delta",
+        "baseline_cost_known_micro_usd",
+        "candidate_cost_known_micro_usd"
+      ]
+    },
+    "StageRegression": {
+      "description": "One breached threshold recorded in a regression or fluctuation verdict.",
+      "type": "object",
+      "properties": {
+        "baseline": {
+          "type": "string"
+        },
+        "candidate": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "metric": {
+          "type": "string"
+        },
+        "stage": {
+          "$ref": "#/$defs/EvalStage"
+        },
+        "threshold": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "stage",
+        "metric",
+        "baseline",
+        "candidate",
+        "threshold",
+        "detail"
+      ]
+    },
+    "StageSummary": {
+      "description": "Summary metrics for a single measured stage.",
+      "type": "object",
+      "properties": {
+        "clean_false_finding_rate": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "clean_false_positive_rate": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "clean_runs": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "cost_known_micro_usd": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "discovery_attempts": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "distinct_defects_preserved": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "duplicate_collapsed": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "errors": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "expected_findings": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "latency_ms_p50": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "latency_ms_p95": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "matched_expected": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "missing_measurements": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "precision": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "provider_errors": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "recall": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "stage": {
+          "$ref": "#/$defs/EvalStage"
+        },
+        "unknown_cost_attempts": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "verifier_attempts": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "stage",
+        "runs",
+        "errors",
+        "expected_findings",
+        "matched_expected",
+        "clean_runs",
+        "cost_known_micro_usd",
+        "unknown_cost_attempts"
+      ]
+    }
+  }
+}

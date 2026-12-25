@@ -9,10 +9,12 @@
 pub mod auto_judge;
 mod ci;
 pub mod compare;
+mod dedup;
 pub mod judge;
 mod measure;
 mod replay;
 mod score;
+pub mod scripted_provider;
 mod stages;
 mod voting;
 
@@ -72,11 +74,22 @@ fn head() -> SourceSide {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ExpectedFinding {
+    /// Optional stable defect identifier; defaults to `<case_id>#d<index>` when omitted.
+    #[serde(default)]
+    id: Option<String>,
     /// `defect`, `nitpick`, `rule_violation`, …
     category: String,
     semantic_target: String,
     required_condition: String,
     evidence_locations: Vec<Location>,
+}
+
+impl ExpectedFinding {
+    fn defect_id(&self, case_id: &str, index: usize) -> String {
+        self.id
+            .clone()
+            .unwrap_or_else(|| format!("{case_id}#d{}", index + 1))
+    }
 }
 
 /// A true remark the case is not about: it does not count as a false finding on a safe case.
