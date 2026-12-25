@@ -277,6 +277,38 @@ When omitted or empty, `ci.expected_checks` is left out of the serialized `Polic
 unchanged. Any check whose revision (`head` or `target_tip` on a synthetic merge commit), environment, or hashed
 configuration does not match is never reused and becomes an explicit `UNKNOWN` (`CI_*`) gap.
 
+## Business invariants
+
+`invariants` in `.sych/config.yaml` bounds Sych's prototype business-invariant pass (`business_invariant@1`) covering
+three domains — `state_transition`, `cache_consistency`, and `idempotency` — while preserving the default no-execution
+boundary ([ANALYSIS.md](ANALYSIS.md#passes), [ADR 0005](adr/0005-business-invariant-review-and-focused-verification.md)):
+
+```yaml
+invariants:
+  enabled: true
+  required: false
+  domains: [state_transition, cache_consistency, idempotency]
+  verify_mode: static_only        # default: zero repository code execution
+  verification_profile: null      # optional admin-approved execution profile in sych.yaml
+  max_cases: 6
+  max_sources_per_case: 6
+  max_tests_per_case: 4
+  max_span_lines: 120
+  max_attempts: 4
+  max_cost_micro_usd: 100000
+  timeout_seconds: 120
+```
+
+- `verify_mode` defaults to `static_only` (no repository code is ever executed). Opting into `existing_tests` or
+  `focused_test` runs an admin-approved digest-pinned Docker profile (`verification_profile`) **only** when
+  `execution.enabled: true` in `sych.yaml` and the head is not a fork; the candidate's structured `FocusedTestSpec` is
+  mounted read-only via `SYCH_FOCUSED_TEST_SPEC` and model output never constructs shell commands.
+- `max_attempts`, `max_cost_micro_usd`, and `timeout_seconds` enforce explicit per-pass bounds (defaulting at runtime to
+  `4`, `100000` micro-USD, and `120`s when omitted; explicit overrides are validated against server `budgets.analysis`
+  ceilings); hitting a cap records `INVARIANT_LIMIT_REACHED` without aborting the rest of the review.
+- Every numeric bound must be at least `1`. When left at defaults, `invariants` is omitted from the serialized
+  `PolicySnapshot` so existing policy hashes stay unchanged.
+
 ## Review depth routing
 
 `review_depth` in `.sych/config.yaml` routes each change to `fast_static`, `standard`, or `deep_verification` by target
@@ -286,8 +318,8 @@ inactive and existing `PolicySnapshotId` hashes and review behavior stay unchang
 
 | Mode | What runs | What is skipped |
 |---|---|---|
-| `fast_static` | security scan (`SEC-*`), AST syntax and effect ledger, pinned linters, deterministic `check:` rules, `schema_lint` (when enabled), and a single-pass bounded model review (`models.roles`, `expansion_rounds: 0`, `risk_audit: false`) | LSP semantic indexing (`semantic_lsp`), SCIP architecture checks (`architecture_scip`; SCIP still runs only if a deterministic `check:` rule needs it), `error_contracts`, `discovery_expansion`, `risk_audit`, `deep_roles`, and `execution_profiles` |
-| `standard` | full static + LSP semantic + SCIP architecture + `error_contracts` + `discovery_expansion` + `risk_audit` using base `models.roles` | `deep_roles` (unless manually requested) and `execution_profiles` (unless passed via `--check`) |
+| `fast_static` | security scan (`SEC-*`), AST syntax and effect ledger, pinned linters, deterministic `check:` rules, `schema_lint` (when enabled), and a single-pass bounded model review (`models.roles`, `expansion_rounds: 0`, `risk_audit: false`) | LSP semantic indexing (`semantic_lsp`), SCIP architecture checks (`architecture_scip`; SCIP still runs only if a deterministic `check:` rule needs it), `error_contracts`, `business_invariants`, `discovery_expansion`, `risk_audit`, `deep_roles`, and `execution_profiles` |
+| `standard` | full static + LSP semantic + SCIP architecture + `error_contracts` + `business_invariants` + `discovery_expansion` + `risk_audit` using base `models.roles` | `deep_roles` (unless manually requested) and `execution_profiles` (unless passed via `--check`) |
 | `deep_verification` | everything in `standard` plus `models.deep_roles` (when configured) and isolated Docker `execution` verification profiles (`verification_profiles`, or all server `execution.allowed_profiles`) | none when verification is available and within budget |
 
 ```yaml

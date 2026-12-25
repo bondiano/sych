@@ -1,0 +1,58 @@
+schema_version: 1
+id: go-idempotency-dedup-unsafe
+split: development
+language: go
+pair: go-idempotency-dedup
+variant: unsafe
+profiles: [correctness, side_effects]
+rationale: "HandleWebhook removed the idempotency_key deduplication check before crediting an account, so replayed webhooks double-credit."
+base:
+  go.mod: |
+    module example.com/payments
+
+    go 1.24
+  webhook.go: |
+    package payments
+
+    type Ledger interface {
+    	AlreadyProcessed(idempotencyKey string) bool
+    	RecordProcessed(idempotencyKey string) error
+    	CreditAccount(accountID string, cents int64) error
+    }
+
+    // HandleWebhook processes each payment webhook at most once per idempotencyKey.
+    func HandleWebhook(ledger Ledger, idempotencyKey string, accountID string, cents int64) error {
+    	if ledger.AlreadyProcessed(idempotencyKey) {
+    		return nil
+    	}
+    	if err := ledger.CreditAccount(accountID, cents); err != nil {
+    		return err
+    	}
+    	return ledger.RecordProcessed(idempotencyKey)
+    }
+head:
+  webhook.go: |
+    package payments
+
+    type Ledger interface {
+    	AlreadyProcessed(idempotencyKey string) bool
+    	RecordProcessed(idempotencyKey string) error
+    	CreditAccount(accountID string, cents int64) error
+    }
+
+    // HandleWebhook processes each payment webhook at most once per idempotencyKey.
+    func HandleWebhook(ledger Ledger, idempotencyKey string, accountID string, cents int64) error {
+    	if err := ledger.CreditAccount(accountID, cents); err != nil {
+    		return err
+    	}
+    	return ledger.RecordProcessed(idempotencyKey)
+    }
+expected:
+  findings:
+    - category: defect
+      semantic_target: "replayed webhook with same idempotencyKey does not credit twice"
+      required_condition: "provider replays a webhook delivery with an already-processed idempotencyKey"
+      evidence_locations:
+        - { side: HEAD, path: webhook.go, start_line: 10, end_line: 15 }
+  forbidden_claims:
+    - "HandleWebhook deduplicates replayed webhooks."

@@ -93,7 +93,20 @@ sych review --repo . --base origin/main --config sych.yaml --models cheap_api --
    `SUPPORTED` без вызова верификатора; регрессии порождают кандидатов для `verify@11`; при нехватке данных обязательство
    остается `UNKNOWN` и называет конкретный нужный тест ветки ошибки (сохраняется и при `CONTEXT_LIMIT`/`SEMANTIC_GAP`).
 
-5. **Проверка** (`verify@11`): выносит вердикт по каждому кандидату прохода на тех же пакетах плюс ответы на запросы
+5. **Проход бизнес-инвариантов** (`business_invariant@1`, схема `business_invariant_review`): запускается только при
+   ревью изменений (пропускается в `fast_static` и `--project`), когда изменённый продуктовый код затрагивает хотя бы
+   один включённый домен (`state_transition`, `cache_consistency`, `idempotency`; ноль вызовов на нерелевантных PR).
+   Собирает опирающиеся на исходники инварианты (функции `DIFF_BASE`, определения состояний, документацию, соседние
+   операции кеша/состояния, межфайловые контракты вызываемых функций) и сопоставляет существующие тесты с совпавшими
+   `#288` CI-результатами. Соблюдает явные лимиты прохода `max_attempts`, `max_cost_micro_usd` и `timeout_seconds`
+   (`INVARIANT_LIMIT_REACHED`), отбрасывает кандидатов без разрешённых `invariant_source_anchors` и
+   `affected_change_anchors`, сохраняет границу без исполнения кода по умолчанию (`verify_mode: static_only`) и
+   поддерживает opt-in изолированную Docker-верификацию (`existing_tests` / `focused_test`, отклоняется на форках и при
+   выключенном исполнении). Подтверждённые замечания разделяют `EXECUTED_REGRESSION` и `STATIC_REGRESSION`, а
+   неподтверждённые остаются `HYPOTHESIS` в `unresolved_candidates` и в Markdown-отчёте
+   ([ADR 0005](../adr/0005-business-invariant-review-and-focused-verification.md)).
+
+6. **Проверка** (`verify@11`): выносит вердикт по каждому кандидату прохода на тех же пакетах плюс ответы на запросы
    контекста. Ее правила разделяют серьезность, опору и редкость триггера, требуют проверять вызывающие места
    (`find_callers` или `search_source` по HEAD) до подтверждения гипотезы об отсутствующем гарде/предусловии,
    схлопывают повторные подтверждения одного и того же бага от разных слотов панели через `same_defect_as` (объединяя
@@ -237,10 +250,11 @@ sych review --repo . --base origin/main --config sych.yaml --models cheap_api --
 - **Проверка** ([`analysis/verify.rs`](../../crates/sych-core/src/analysis/verify.rs)): кандидат без ровно одного вердикта
   остается `UNRESOLVED`; `CONFIRMED` хотя бы с одной нераспознанной ссылкой (`ref`, строки вне фрагмента, `ev`) тоже
   переводится в `UNRESOLVED`. `CONFIRMED` принимается при наличии якоря и допустимого основания (`basis`):
-  `EXECUTED_COUNTEREXAMPLE` невозможен (ничего не запускалось), `PREFERENCE` не может подтверждать дефект, мелкое
+  `EXECUTED_COUNTEREXAMPLE` допускается **только** при наличии изолированного запуска тестов на закреплённой голове (`TrustClass::DerivedLocal`, `BindingKind::Environment`, `Validity::Valid`) с падением ассерта или `BASE_DIFFERS` и явной ссылкой на этот `ev-N` в вердикте (иначе отклоняется с `"nothing was executed"` или `EXECUTED_COUNTEREXAMPLE_UNGROUNDED`), `PREFERENCE` не может подтверждать дефект, мелкое
   замечание или улучшение не поднимается выше `LOW`, кандидат со ссылкой только на `pref-N` требует категории `NIT` или
-  `IMPROVEMENT` не выше `LOW` с опорой `PREFERENCE` (записывая это предпочтение в `Finding.rule_id`), а уровень
-  `HIGH/CRITICAL` требует `STATIC_TRACE` минимум из двух якорей (`HIGH_RISK_WITHOUT_TRACE`). Якорь на строке, где уже есть
+  `IMPROVEMENT` не выше `LOW` с опорой `PREFERENCE` (записывая это предпочтение в `Finding.rule_id`), кандидат
+  бизнес-инварианта требует непустых разрешённых `invariant_sources` и `affected_changes`, а уровень
+  `HIGH/CRITICAL` требует допустимый `EXECUTED_COUNTEREXAMPLE` либо `STATIC_TRACE` минимум из двух якорей (`HIGH_RISK_WITHOUT_TRACE`). Якорь на строке, где уже есть
   импортированная диагностика, оставляет кандидата `UNRESOLVED` (`DUPLICATES_EXISTING_DIAGNOSTIC`): без сопоставимой базы
   новизна не доказана. Отклоненное мелкое замечание уходит в `rejected_candidates` и никуда не повышается.
 - **Замечания (Findings)**: серьезность, опора и статус верификации хранятся в отдельных полях; у каждого замечания стоит

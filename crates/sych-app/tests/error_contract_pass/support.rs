@@ -6,16 +6,17 @@ use std::fs;
 use serde_json::{Value, json};
 use sych_adapters::git::{LocalSnapshot, SnapshotRequest};
 use sych_adapters::{error_contract, syntax};
-use sych_app::analysis::{DiscoveryScope, Engine, Outcome, ReviewScope};
+use sych_app::analysis::{DiscoveryScope, Engine, HeadFork, Outcome, ReviewScope};
 use sych_app::render::{PolicyReview, Report};
 use sych_core::analysis::{PriorRevisionContext, packet_evidence};
 use sych_core::broker::{
     BrokerInput, EvidencePacket, Limits as BrokerLimits, SeedMode, build_packets,
 };
 use sych_core::config::{
-    AggregationMode, Budgets, EffectiveConfig, PolicyDiff, PolicyInput, ServerInput,
+    AggregationMode, Budgets, EffectiveConfig, Execution, PolicyDiff, PolicyInput, ServerInput,
 };
 use sych_core::effects::EffectLedger;
+use sych_core::invariants::InvariantSettings;
 use sych_core::model::{ModelReply, ModelRequest, ProviderError, Speaker};
 use sych_core::{
     BackendStatus, CiFacts, CiFormat, CiManifest, CiTest, DEFAULT_ATTENTION_THRESHOLD, Evidence,
@@ -168,6 +169,7 @@ pub async fn run_engine(
     };
     let budgets = Budgets::default();
     let router = harness::router(&provider, &ledger, run_id, &budgets);
+    let execution = Execution::default();
     let engine = Engine {
         router,
         snap,
@@ -193,6 +195,9 @@ pub async fn run_engine(
         fixture_paths: &[],
         security: false,
         prior_revision: &PriorRevisionContext::default(),
+        invariants: InvariantSettings::default(),
+        execution: &execution,
+        fork: HeadFork::SameRepo,
     };
     let outcome = engine.run().await;
     let calls = provider.calls.borrow().clone();
@@ -239,6 +244,7 @@ fn build_run_packets(
             db_schema: &[],
             error_contracts: facts.error_contracts.as_ref(),
             deploy_context: facts.deploy_context.as_ref(),
+            invariants: None,
             limits: BrokerLimits::from_settings(&effective.repository.config.context),
             seed_mode: SeedMode::DiffHunks,
         },
@@ -316,6 +322,7 @@ fn prepare_inputs(
         db_schema: Vec::new(),
         error_contracts: ec,
         deploy_context: None,
+        invariants: None,
         schema_refs: Vec::new(),
     };
     (effective, policy_snap, facts, derived, external)
@@ -400,6 +407,7 @@ fn finish_report(parts: ReportParts<'_>, outcome: &Outcome) -> (ReviewResult, Re
         db_schema_facts: parts.facts.db_schema,
         error_contract_facts: parts.facts.error_contracts,
         deploy_context_facts: parts.facts.deploy_context,
+        invariant_facts: parts.facts.invariants,
         context_packets: parts.packets,
         review_result: result.clone(),
     };

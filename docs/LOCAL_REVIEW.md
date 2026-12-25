@@ -280,7 +280,10 @@ sych explain --run RUN_ID --obligation EFFECT-01 --format markdown
   `--obligation` accepts an obligation id or a rule id.
 - JSON and Markdown contain the snapshot (target tip, diff base, head), PolicySnapshot, provenance and head policy diff,
   scope, obligations, findings, gaps, evidence, semantic facts, context packets and usage; `explain` shows the
-  obligation's context packet. Repository text in Markdown is escaped (HTML, markup);
+  obligation's context packet. When modified production code touches state transitions, cache consistency, or
+  idempotency, Markdown also renders a `## Business invariants` section separating **Confirmed regressions**
+  (`EXECUTED_REGRESSION` / `STATIC_REGRESSION`) from **Unverified hypotheses** (`HYPOTHESIS`) while preserving the
+  default `static_only` no-execution boundary ([CONFIG.md](CONFIG.md#business-invariants)). Repository text in Markdown is escaped (HTML, markup);
   terminal control characters and bidi characters are not output verbatim in any format.
 
 Output examples: [review.json](examples/local-review/review.json), [review.md](examples/local-review/review.md),

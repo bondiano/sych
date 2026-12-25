@@ -7,6 +7,7 @@
 mod build;
 mod deploy_context;
 mod error_contracts;
+mod invariants;
 mod limited;
 mod neighbours;
 mod observations;

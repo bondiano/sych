@@ -237,6 +237,7 @@ mod tests {
             cluster_id: None,
             supporters: Vec::new(),
             pre_filter: None,
+            invariant: None,
         }
     }
 

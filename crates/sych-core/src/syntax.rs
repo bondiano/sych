@@ -14,6 +14,7 @@ use crate::db_schema::DbSchemaFacts;
 use crate::deploy_context::DeployContextFacts;
 use crate::effects::EffectLedger;
 use crate::error_contract::ErrorContractFacts;
+use crate::invariants::InvariantFacts;
 use crate::semantic::facts_evidence_id;
 use crate::{
     BindingKind, CodeRef, Completeness, Evidence, EvidenceBinding, EvidenceId, EvidenceKind,
@@ -240,6 +241,10 @@ pub struct RunFacts {
     /// retrieved from the pinned snapshot and imported CI artifacts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deploy_context: Option<DeployContextFacts>,
+    /// Bounded source-backed business invariants (state transitions, cache consistency,
+    /// idempotency) and correlated existing test references.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invariants: Option<Box<InvariantFacts>>,
 }
 
 impl SyntaxFacts {

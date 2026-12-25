@@ -545,6 +545,17 @@
             "format": "uuid",
             "type": "string"
           },
+          "invariant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvariantLink"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Source-backed business-invariant linkage when proposed by the invariant pass."
+          },
           "limitations": {
             "default": [],
             "description": "Why the candidate is rejected or unresolved, when it is.",
@@ -2805,6 +2816,17 @@
             "format": "uuid",
             "type": "string"
           },
+          "invariant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvariantLink"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Source-backed business-invariant linkage when confirmed from the invariant pass."
+          },
           "lifecycle": {
             "$ref": "#/components/schemas/Lifecycle"
           },
@@ -3103,6 +3125,49 @@
           "check",
           "key",
           "message"
+        ],
+        "type": "object"
+      },
+      "FocusedTestSpec": {
+        "additionalProperties": false,
+        "description": "Structured, declarative description of a focused functional test for an invariant candidate.\nPassed strictly as read-only JSON data to an admin-approved isolated profile, never as a shell\ncommand.",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "domain": {
+            "$ref": "#/components/schemas/InvariantDomain"
+          },
+          "expected_events": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "invariant_statement": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "setup": {
+            "type": "string"
+          },
+          "target_tests": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "domain",
+          "invariant_statement",
+          "setup",
+          "action",
+          "expected_events"
         ],
         "type": "object"
       },
@@ -3608,6 +3673,91 @@
           "current"
         ],
         "type": "object"
+      },
+      "InvariantDomain": {
+        "description": "Prototype business-invariant review domains.",
+        "enum": [
+          "state_transition",
+          "cache_consistency",
+          "idempotency"
+        ],
+        "type": "string"
+      },
+      "InvariantLink": {
+        "description": "Source-backed linkage carried by business-invariant candidates, confirmed findings, and\nportable report items.",
+        "properties": {
+          "affected_changes": {
+            "description": "Source anchors on the reviewed change that break or threaten the invariant.",
+            "items": {
+              "$ref": "#/components/schemas/CodeRef"
+            },
+            "type": "array"
+          },
+          "domain": {
+            "$ref": "#/components/schemas/InvariantDomain"
+          },
+          "existing_tests": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "focused_test": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FocusedTestSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "invariant_sources": {
+            "description": "Source anchors establishing the invariant (`DIFF_BASE`, type/enum, callee contract, doc).",
+            "items": {
+              "$ref": "#/components/schemas/CodeRef"
+            },
+            "type": "array"
+          },
+          "invariant_statement": {
+            "type": "string"
+          },
+          "observable_mismatch": {
+            "type": "string"
+          },
+          "verification_kind": {
+            "$ref": "#/components/schemas/InvariantVerificationKind"
+          }
+        },
+        "required": [
+          "domain",
+          "invariant_statement",
+          "invariant_sources",
+          "affected_changes",
+          "observable_mismatch",
+          "verification_kind"
+        ],
+        "type": "object"
+      },
+      "InvariantVerificationKind": {
+        "description": "Strict distinction between executed regressions, statically confirmed regressions, and\nunverified hypotheses.",
+        "oneOf": [
+          {
+            "const": "EXECUTED_REGRESSION",
+            "description": "Confirmed by an isolated head-bound executed test counterexample.",
+            "type": "string"
+          },
+          {
+            "const": "STATIC_REGRESSION",
+            "description": "Confirmed statically via concrete source trace linking invariant source and change.",
+            "type": "string"
+          },
+          {
+            "const": "HYPOTHESIS",
+            "description": "Unconfirmed hypothesis; never reported as a confirmed regression.",
+            "type": "string"
+          }
+        ]
       },
       "JobEntry": {
         "description": "`GET /v1/jobs`: one unit of a run's work and the run it serves.",
@@ -5093,6 +5243,17 @@
             "format": "uuid",
             "type": "string"
           },
+          "invariant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvariantLink"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Source-backed business-invariant linkage for findings produced by the invariant pass."
+          },
           "lifecycle": {
             "$ref": "#/components/schemas/Lifecycle"
           },
@@ -5410,6 +5571,17 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "invariant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvariantLink"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Source-backed business-invariant linkage for unverified invariant hypotheses."
           },
           "limitations": {
             "items": {

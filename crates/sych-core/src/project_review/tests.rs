@@ -226,6 +226,7 @@ fn sample_finding() -> Finding {
         suggested_change: None,
         also: Vec::new(),
         proposed_by: Vec::new(),
+        invariant: None,
     }
 }
 

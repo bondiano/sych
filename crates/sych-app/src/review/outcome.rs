@@ -102,6 +102,7 @@ impl Session<'_> {
                     db_schema: &self.facts.db_schema,
                     error_contracts: self.facts.error_contracts.as_ref(),
                     deploy_context: self.facts.deploy_context.as_ref(),
+                    invariants: self.facts.invariants.as_deref(),
                     limits,
                     seed_mode,
                 },
@@ -214,6 +215,9 @@ impl Session<'_> {
             fixture_paths: self.fixture_paths,
             security: self.security,
             prior_revision: self.prior_revision,
+            invariants: self.invariants.clone(),
+            execution: self.execution,
+            fork: self.fork,
         };
         let mut outcome = match self.replay {
             Some(frozen) => engine.replay(frozen.to_vec()).await,
@@ -256,6 +260,7 @@ impl Session<'_> {
         let mut all: Vec<Evidence> = self
             .evidence()
             .chain(analysis.iter().flat_map(|a| &a.packet_evidence))
+            .chain(analysis.iter().flat_map(|a| &a.outcome.extra_evidence))
             .cloned()
             .collect();
         // The manifest's order, which `show` reads the evidence back in.

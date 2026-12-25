@@ -11,9 +11,10 @@ use serde::{Deserialize, Serialize};
 use super::aggregation::merge_provenance;
 use super::context::{Anchor, Context};
 use super::discovery::ContextAsk;
+use crate::invariants::InvariantVerificationKind;
 use crate::{
-    AlsoFinding, Candidate, CodeRef, Finding, FindingCategory, FindingId, Lifecycle, ObligationId,
-    Severity, SnapshotReader, SourceSide, SuggestedChange, Support, VerdictRecord,
+    AlsoFinding, Candidate, CodeRef, EvidenceId, Finding, FindingCategory, FindingId, Lifecycle,
+    ObligationId, Severity, SnapshotReader, SourceSide, SuggestedChange, Support, VerdictRecord,
     VerificationStatus, derived_uuid, sha256,
 };
 
@@ -107,9 +108,29 @@ fn admissible(
     candidate: &Candidate,
     verdict: &CandidateVerdict,
     anchors: &[CodeRef],
+    evidence_ids: &[EvidenceId],
+    context: &Context,
 ) -> Result<(), String> {
     if anchors.is_empty() {
         return Err("no anchor in the shown spans".into());
+    }
+
+    if let Some(inv) = &candidate.invariant {
+        if inv.invariant_sources.is_empty() {
+            return Err(
+                "INVARIANT_SOURCE_MISSING: business-invariant finding needs at least one \
+                 resolved invariant_source anchor"
+                    .into(),
+            );
+        }
+
+        if inv.affected_changes.is_empty() {
+            return Err(
+                "AFFECTED_CHANGE_MISSING: business-invariant finding needs at least one \
+                 resolved affected_change anchor"
+                    .into(),
+            );
+        }
     }
 
     if verdict
@@ -142,15 +163,26 @@ fn admissible(
         }
     }
 
+    if preference && verdict.severity > Severity::Low {
+        return Err("a nit or improvement is at most LOW".into());
+    }
+
     match verdict.support {
+        Support::ExecutedCounterexample
+            if context.cites_executed_counterexample(evidence_ids) =>
+        {
+            Ok(())
+        }
+        Support::ExecutedCounterexample if context.has_any_executed_counterexample() => Err(
+            "EXECUTED_COUNTEREXAMPLE_UNGROUNDED: EXECUTED_COUNTEREXAMPLE must cite the \
+             isolated failing test evidence id"
+                .into(),
+        ),
         Support::ExecutedCounterexample => {
             Err("nothing was executed, so an executed counterexample cannot be the basis".into())
         }
         Support::Preference if !preference => {
             Err("a preference cannot support a defect or rule violation".into())
-        }
-        _ if preference && verdict.severity > Severity::Low => {
-            Err("a nit or improvement is at most LOW".into())
         }
         // A reproducible scenario or a concrete trace, never model agreement.
         _ if verdict.severity >= Severity::High
@@ -218,21 +250,23 @@ pub fn validate(
             // A reference that does not resolve breaks the answer's contract; dropping it
             // and confirming the rest would rewrite the model's proof.
             Verdict::Confirmed if !problems.is_empty() => VerificationStatus::Unresolved,
-            Verdict::Confirmed => match admissible(candidate, verdict, &anchors) {
-                Err(problem) => {
-                    problems.push(problem);
-                    VerificationStatus::Unresolved
+            Verdict::Confirmed => {
+                match admissible(candidate, verdict, &anchors, &evidence_ids, context) {
+                    Err(problem) => {
+                        problems.push(problem);
+                        VerificationStatus::Unresolved
+                    }
+                    Ok(()) if anchors.iter().any(|a| known.iter().any(|k| overlaps(a, k))) => {
+                        problems.push(
+                            "DUPLICATES_EXISTING_DIAGNOSTIC: an imported diagnostic already covers \
+                             this location; no comparable baseline shows it is new"
+                                .into(),
+                        );
+                        VerificationStatus::Unresolved
+                    }
+                    Ok(()) => VerificationStatus::Confirmed,
                 }
-                Ok(()) if anchors.iter().any(|a| known.iter().any(|k| overlaps(a, k))) => {
-                    problems.push(
-                        "DUPLICATES_EXISTING_DIAGNOSTIC: an imported diagnostic already covers \
-                         this location; no comparable baseline shows it is new"
-                            .into(),
-                    );
-                    VerificationStatus::Unresolved
-                }
-                Ok(()) => VerificationStatus::Confirmed,
-            },
+            }
         };
         note(
             &mut candidate.limitations,
@@ -313,6 +347,20 @@ fn absorb_duplicate(primary: &mut Finding, duplicate: Finding) {
 
     if primary.suggested_change.is_none() {
         primary.suggested_change = duplicate.suggested_change;
+    }
+
+    if let Some(dup_inv) = duplicate.invariant {
+        match &mut primary.invariant {
+            None => primary.invariant = Some(dup_inv),
+            Some(prim_inv)
+                if dup_inv.verification_kind == InvariantVerificationKind::ExecutedRegression
+                    && prim_inv.verification_kind
+                        != InvariantVerificationKind::ExecutedRegression =>
+            {
+                *prim_inv = dup_inv;
+            }
+            Some(_) => {}
+        }
     }
 }
 
@@ -458,5 +506,14 @@ fn finding(
         suggested_change: None,
         also: Vec::new(),
         proposed_by: candidate.provenance.clone().into_iter().collect(),
+        invariant: candidate.invariant.as_ref().map(|inv| {
+            let mut link = inv.clone();
+            link.verification_kind = if verdict.support == Support::ExecutedCounterexample {
+                InvariantVerificationKind::ExecutedRegression
+            } else {
+                InvariantVerificationKind::StaticRegression
+            };
+            link
+        }),
     }
 }

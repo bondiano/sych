@@ -198,6 +198,7 @@ fn build_finding(
         suggested_change: None,
         also: Vec::new(),
         proposed_by: Vec::new(),
+        invariant: None,
     }
 }
 
@@ -267,6 +268,7 @@ fn exclusion_finding(
         suggested_change: None,
         also: Vec::new(),
         proposed_by: Vec::new(),
+        invariant: None,
     }
 }
 

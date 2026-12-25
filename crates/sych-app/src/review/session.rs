@@ -5,8 +5,9 @@ use std::fmt::Display;
 use sych_adapters::git::LocalSnapshot;
 use sych_core::analysis::{Discovered, PriorRevisionContext};
 use sych_core::broker::{ContextPackets, EvidencePacket, Limits, RelatedContext};
-use sych_core::config::{Budgets, ExpectedCheck, Rule, RuleException};
+use sych_core::config::{Budgets, Execution, ExpectedCheck, Rule, RuleException};
 use sych_core::db_schema::DbSchemaConfig;
+use sych_core::invariants::InvariantSettings;
 use sych_core::rule_checks::RuleChecksOutput;
 use sych_core::{
     Candidate, Evidence, EvidenceManifest, ExternalInputManifest, Finding, PolicySnapshot,
@@ -21,7 +22,7 @@ use tokio::{signal, time};
 use super::persist::put;
 use super::project_history::{self, ComparedProjectRun};
 use super::{Parent, Target};
-use crate::analysis::DiscoveryScope;
+use crate::analysis::{DiscoveryScope, HeadFork};
 use crate::backend::Routing;
 use crate::fake::Scripted;
 use crate::render::PolicyReview;
@@ -116,6 +117,12 @@ pub(super) struct Session<'a> {
     pub(super) schema_config: DbSchemaConfig,
     /// Prior revision findings and dismissed rationales of this change (server runs).
     pub(super) prior_revision: &'a PriorRevisionContext,
+    /// Trusted `.sych/config.yaml` business-invariant settings.
+    pub(super) invariants: &'a InvariantSettings,
+    /// Server execution profiles for opt-in isolated invariant verification.
+    pub(super) execution: &'a Execution,
+    /// Whether the reviewed head comes from a fork.
+    pub(super) fork: HeadFork,
     pub(super) now: Timestamp,
 }
 

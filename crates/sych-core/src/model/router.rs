@@ -197,6 +197,25 @@ impl<P: ModelProvider, L: Ledger> Router<'_, P, L> {
         self.route(role, prompt, schema_name, limits, true).await
     }
 
+    /// [`Self::leaving`] with an optional tighter wall-clock deadline (never looser than the run
+    /// deadline), used by bounded passes with their own timeout cap.
+    pub async fn leaving_capped<T: Serialize + DeserializeOwned + JsonSchema>(
+        &self,
+        role: Role,
+        prompt: &Prompt,
+        schema_name: &str,
+        kept: u32,
+        pass_deadline: Option<Timestamp>,
+    ) -> RoutedOutcome<T> {
+        let limits = self.limits.reserving(kept);
+        let effective = match (self.deadline, pass_deadline) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        self.route_with_deadline(role, prompt, schema_name, limits, true, effective)
+            .await
+    }
+
     /// [`Self::leaving`] for a task the caller splits when its reply is cut, so a cut reply is
     /// not asked again without reasoning.
     pub async fn splittable<T: Serialize + DeserializeOwned + JsonSchema>(
@@ -221,8 +240,17 @@ impl<P: ModelProvider, L: Ledger> Router<'_, P, L> {
         kept: u32,
     ) -> RoutedOutcome<T> {
         let limits = self.limits.reserving(kept);
-        self.route_chain(role, chain, slot_index, prompt, schema_name, limits, true)
-            .await
+        self.route_chain(
+            role,
+            chain,
+            slot_index,
+            prompt,
+            schema_name,
+            limits,
+            true,
+            self.deadline,
+        )
+        .await
     }
 
     /// [`Self::splittable`] dispatched along an explicit profile chain and optional panel slot
@@ -237,8 +265,17 @@ impl<P: ModelProvider, L: Ledger> Router<'_, P, L> {
         kept: u32,
     ) -> RoutedOutcome<T> {
         let limits = self.limits.reserving(kept);
-        self.route_chain(role, chain, slot_index, prompt, schema_name, limits, false)
-            .await
+        self.route_chain(
+            role,
+            chain,
+            slot_index,
+            prompt,
+            schema_name,
+            limits,
+            false,
+            self.deadline,
+        )
+        .await
     }
 
     fn deps<T: JsonSchema>(
@@ -353,6 +390,19 @@ impl<P: ModelProvider, L: Ledger> Router<'_, P, L> {
         limits: Limits,
         retry_flat: bool,
     ) -> RoutedOutcome<T> {
+        self.route_with_deadline(role, prompt, schema_name, limits, retry_flat, self.deadline)
+            .await
+    }
+
+    async fn route_with_deadline<T: Serialize + DeserializeOwned + JsonSchema>(
+        &self,
+        role: Role,
+        prompt: &Prompt,
+        schema_name: &str,
+        limits: Limits,
+        retry_flat: bool,
+        deadline: Option<Timestamp>,
+    ) -> RoutedOutcome<T> {
         let Some(chain) = self.plan.chains.get(&role) else {
             return RoutedOutcome {
                 value: Err(TaskFailure::NoEligibleRoute {
@@ -365,8 +415,17 @@ impl<P: ModelProvider, L: Ledger> Router<'_, P, L> {
                 unkept: None,
             };
         };
-        self.route_chain(role, chain, None, prompt, schema_name, limits, retry_flat)
-            .await
+        self.route_chain(
+            role,
+            chain,
+            None,
+            prompt,
+            schema_name,
+            limits,
+            retry_flat,
+            deadline,
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -379,6 +438,7 @@ impl<P: ModelProvider, L: Ledger> Router<'_, P, L> {
         schema_name: &str,
         limits: Limits,
         retry_flat: bool,
+        deadline: Option<Timestamp>,
     ) -> RoutedOutcome<T> {
         let mut out = RoutedOutcome {
             value: Err(TaskFailure::NoEligibleRoute {
@@ -446,7 +506,7 @@ impl<P: ModelProvider, L: Ledger> Router<'_, P, L> {
                 run_id: self.run_id,
                 purpose: self.purpose,
                 limits,
-                deadline: self.deadline,
+                deadline,
                 now: self.now,
                 redactor: self.redactor,
                 retry_flat,

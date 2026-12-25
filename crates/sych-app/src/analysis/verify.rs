@@ -8,11 +8,19 @@ use sych_core::analysis::{
 };
 use sych_core::config::Role;
 use sych_core::model::{ErrorKind, Ledger, ModelProvider, TaskFailure};
-use sych_core::{Candidate, CodeRef, ObligationId, VerificationStatus};
+use sych_core::{Candidate, CodeRef, ObligationId, Timestamp, VerificationStatus};
 
 use super::parts::{BatchRules, record};
 use super::redo::turned_away;
 use super::{Engine, Outcome};
+
+#[derive(Clone, Copy)]
+struct VerifyScope<'a> {
+    batch: &'a [usize],
+    rules: &'a BatchRules<'a>,
+    audit: Option<ObligationId>,
+    pass_deadline: Option<Timestamp>,
+}
 
 impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
     /// Verdicts for `found`, shown the names their removed BASE lines lose and where an effect
@@ -23,8 +31,21 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         &self,
         batch: &[usize],
         rules: &BatchRules<'_>,
+        context: Context,
+        found: Option<Discovered>,
+        out: &mut Outcome,
+    ) {
+        self.verify_with_deadline(batch, rules, context, found, None, out)
+            .await;
+    }
+
+    pub(super) async fn verify_with_deadline(
+        &self,
+        batch: &[usize],
+        rules: &BatchRules<'_>,
         mut context: Context,
         found: Option<Discovered>,
+        pass_deadline: Option<Timestamp>,
         out: &mut Outcome,
     ) {
         let Some(found) = found.filter(|f| !f.candidates.is_empty()) else {
@@ -35,7 +56,12 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             return;
         }
 
-        let audit = found.audit;
+        let scope = VerifyScope {
+            batch,
+            rules,
+            audit: found.audit,
+            pass_deadline,
+        };
         let anchors: Vec<&CodeRef> = found.candidates.iter().flat_map(|c| &c.anchors).collect();
         // The moves block came with the discovery context this one extends.
         context.add_lost_names(&anchors, &self.snap.manifest, self.snap);
@@ -43,7 +69,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         let moved = effect_asks(&self.facts.ledger.entries, &found.candidates);
         self.answer(batch[0], &moved, &mut context, out);
         let round = self
-            .verify_batch_split(batch, rules, audit, &context, found.candidates.clone(), out)
+            .verify_batch_split(scope, &context, found.candidates.clone(), out)
             .await;
         let (asks, mut verified) = match round {
             Ok(round) => round,
@@ -74,10 +100,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         if !asks.is_empty() && !open.is_empty() {
             self.answer(batch[0], &asks, &mut context, out);
             // A failed second round keeps the first verdicts.
-            if let Ok((_, again)) = self
-                .verify_batch_split(batch, rules, audit, &context, open, out)
-                .await
-            {
+            if let Ok((_, again)) = self.verify_batch_split(scope, &context, open, out).await {
                 verified
                     .candidates
                     .retain(|c| !again.candidates.iter().any(|a| a.id == c.id));
@@ -95,9 +118,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
     /// fail wholesale on output-token caps.
     fn verify_batch_split<'s>(
         &'s self,
-        batch: &'s [usize],
-        rules: &'s BatchRules<'s>,
-        audit: Option<ObligationId>,
+        scope: VerifyScope<'s>,
         context: &'s Context,
         candidates: Vec<Candidate>,
         out: &'s mut Outcome,
@@ -105,28 +126,14 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         Box::pin(async move {
             let mut attempt_part = self.part();
             let round = match self
-                .verify_round(
-                    batch,
-                    rules,
-                    audit,
-                    context,
-                    candidates.clone(),
-                    &mut attempt_part,
-                )
+                .verify_round(scope, context, candidates.clone(), &mut attempt_part)
                 .await
             {
                 Err(failure) if turned_away(&failure) && self.rested().await => {
                     out.absorb_cut(attempt_part);
                     let mut retry_part = self.part();
                     let retried = self
-                        .verify_round(
-                            batch,
-                            rules,
-                            audit,
-                            context,
-                            candidates.clone(),
-                            &mut retry_part,
-                        )
+                        .verify_round(scope, context, candidates.clone(), &mut retry_part)
                         .await;
                     attempt_part = retry_part;
                     retried
@@ -155,10 +162,10 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                     let right_candidates = candidates[mid..].to_vec();
                     let left_candidates = candidates[..mid].to_vec();
                     let left = self
-                        .verify_batch_split(batch, rules, audit, context, left_candidates, out)
+                        .verify_batch_split(scope, context, left_candidates, out)
                         .await;
                     let right = self
-                        .verify_batch_split(batch, rules, audit, context, right_candidates, out)
+                        .verify_batch_split(scope, context, right_candidates, out)
                         .await;
                     match (left, right) {
                         (Ok((mut la, mut lv)), Ok((ra, rv))) => {
@@ -204,23 +211,40 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
     /// One verifier call over `candidates`: the answered asks and the validated verdicts.
     async fn verify_round(
         &self,
-        batch: &[usize],
-        rules: &BatchRules<'_>,
-        audit: Option<ObligationId>,
+        scope: VerifyScope<'_>,
         context: &Context,
         candidates: Vec<Candidate>,
         out: &mut Outcome,
     ) -> Result<(Vec<ContextAsk>, Verified), TaskFailure> {
         let prompt = self.with_prior(
-            prompts::verify(context, &candidates, &rules.obligations, &rules.preferences),
-            batch,
-            rules,
+            prompts::verify(
+                context,
+                &candidates,
+                &scope.rules.obligations,
+                &scope.rules.preferences,
+            ),
+            scope.batch,
+            scope.rules,
             HistoryRole::Verifier,
         );
-        let outcome = self
-            .router
-            .structured::<VerifyOutput>(Role::Verifier, &prompt, "candidate_verdicts")
-            .await;
+        let outcome = match scope.pass_deadline {
+            Some(deadline) => {
+                self.router
+                    .leaving_capped::<VerifyOutput>(
+                        Role::Verifier,
+                        &prompt,
+                        "candidate_verdicts",
+                        0,
+                        Some(deadline),
+                    )
+                    .await
+            }
+            None => {
+                self.router
+                    .structured::<VerifyOutput>(Role::Verifier, &prompt, "candidate_verdicts")
+                    .await
+            }
+        };
         let mut rule_ids: Vec<String> = candidates
             .iter()
             .flat_map(|c| {
@@ -234,7 +258,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                 ob_rules.chain(c.preference_ids.iter().cloned())
             })
             .collect();
-        if let Some(audit_id) = audit
+        if let Some(audit_id) = scope.audit
             && let Some(ob) = self
                 .plan
                 .obligations
@@ -246,8 +270,16 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
 
         rule_ids.sort();
         rule_ids.dedup();
-        record(out, prompts::VERIFY, batch, audit, rule_ids, &outcome);
-        let scope = batch
+        record(
+            out,
+            prompts::VERIFY,
+            scope.batch,
+            scope.audit,
+            rule_ids,
+            &outcome,
+        );
+        let unit_scope = scope
+            .batch
             .iter()
             .flat_map(|&i| &self.packets[i].request.review_unit_ids)
             .map(ToString::to_string)
@@ -270,7 +302,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             self.snap,
             &self.known,
             &obligation_rules,
-            &scope,
+            &unit_scope,
         );
         for (candidate, before) in verified.candidates.iter_mut().zip(known) {
             if candidate.verdicts.len() > before

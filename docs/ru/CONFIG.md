@@ -277,6 +277,40 @@ ci:
 политики не меняются. Проверка с несовпадающей ревизией (`head` или `target_tip` у синтетического merge-коммита),
 окружением или хешем конфигурации не переиспользуется и становится явным пробелом `UNKNOWN` (`CI_*`).
 
+## Бизнес-инварианты
+
+Секция `invariants` в `.sych/config.yaml` ограничивает прототипный проход по бизнес-инвариантам
+(`business_invariant@1`) для трёх доменов — `state_transition`, `cache_consistency` и `idempotency` — сохраняя
+границу без исполнения кода по умолчанию ([ANALYSIS.md](ANALYSIS.md#проходы),
+[ADR 0005](../adr/0005-business-invariant-review-and-focused-verification.md)):
+
+```yaml
+invariants:
+  enabled: true
+  required: false
+  domains: [state_transition, cache_consistency, idempotency]
+  verify_mode: static_only        # по умолчанию: код репозитория не исполняется
+  verification_profile: null      # необязательный одобренный профиль из sych.yaml
+  max_cases: 6
+  max_sources_per_case: 6
+  max_tests_per_case: 4
+  max_span_lines: 120
+  max_attempts: 4
+  max_cost_micro_usd: 100000
+  timeout_seconds: 120
+```
+
+- Режим `verify_mode` по умолчанию равен `static_only` (нулевое исполнение кода). Явный opt-in в `existing_tests`
+  или `focused_test` запускает одобренный администратором Docker-профиль (`verification_profile`) **только** при
+  `execution.enabled: true` в `sych.yaml` и не на форке; структурированная спецификация `FocusedTestSpec` монтируется
+  в режиме только чтения через `SYCH_FOCUSED_TEST_SPEC`, а вывод модели никогда не формирует shell-команды.
+- Поля `max_attempts`, `max_cost_micro_usd` и `timeout_seconds` задают явные лимиты прохода (если не указаны, в
+  рантайме действуют значения `4`, `100000` micro-USD и `120` с; явные переопределения проверяются по потолкам
+  `budgets.analysis` сервера); достижение лимита фиксируется как `INVARIANT_LIMIT_REACHED` без прерывания остального
+  ревью.
+- Каждый числовой предел должен быть не меньше `1`. При значениях по умолчанию секция `invariants` не включается в
+  `PolicySnapshot`, сохраняя прежние хеши политики.
+
 ## Маршрутизация глубины ревью
 
 Секция `review_depth` в `.sych/config.yaml` направляет каждое изменение в один из режимов — `fast_static`, `standard`
@@ -287,8 +321,8 @@ ci:
 
 | Режим | Что выполняется | Что пропускается |
 |---|---|---|
-| `fast_static` | сканер секретов (`SEC-*`), AST-синтаксис и реестр эффектов, закреплённые линтеры, детерминированные `check:`-правила, `schema_lint` (если включён) и однопроходное модельное ревью (`models.roles`, `expansion_rounds: 0`, `risk_audit: false`) | LSP-индексация (`semantic_lsp`), архитектурный анализ SCIP (`architecture_scip`; SCIP запускается только если он нужен детерминированному правилу `check:`), `error_contracts`, `discovery_expansion`, `risk_audit`, `deep_roles` и `execution_profiles` |
-| `standard` | полный статический анализ + LSP + SCIP-архитектура + `error_contracts` + `discovery_expansion` + `risk_audit` на базовых `models.roles` | `deep_roles` (если не запрошены вручную) и `execution_profiles` (если не переданы через `--check`) |
+| `fast_static` | сканер секретов (`SEC-*`), AST-синтаксис и реестр эффектов, закреплённые линтеры, детерминированные `check:`-правила, `schema_lint` (если включён) и однопроходное модельное ревью (`models.roles`, `expansion_rounds: 0`, `risk_audit: false`) | LSP-индексация (`semantic_lsp`), архитектурный анализ SCIP (`architecture_scip`; SCIP запускается только если он нужен детерминированному правилу `check:`), `error_contracts`, `business_invariants`, `discovery_expansion`, `risk_audit`, `deep_roles` и `execution_profiles` |
+| `standard` | полный статический анализ + LSP + SCIP-архитектура + `error_contracts` + `business_invariants` + `discovery_expansion` + `risk_audit` на базовых `models.roles` | `deep_roles` (если не запрошены вручную) и `execution_profiles` (если не переданы через `--check`) |
 | `deep_verification` | всё из `standard` плюс `models.deep_roles` (если настроены) и изолированные Docker-профили верификации (`verification_profiles` либо все `execution.allowed_profiles` сервера) | ничего, если верификация доступна и укладывается в бюджет |
 
 ```yaml

@@ -11,16 +11,17 @@ use serde_json::{Value, json};
 use sych_adapters::git::{LocalSnapshot, SnapshotRequest};
 use sych_adapters::openrouter::CAPABILITIES;
 use sych_adapters::syntax;
-use sych_app::analysis::{DiscoveryScope, Engine, Outcome, ReviewScope};
+use sych_app::analysis::{DiscoveryScope, Engine, HeadFork, Outcome, ReviewScope};
 use sych_core::analysis::{Discovered, PriorRevisionContext, packet_evidence};
 use sych_core::broker::{
     BrokerInput, EvidencePacket, Limits as BrokerLimits, SeedMode, build_packets,
 };
 use sych_core::config::{
-    AggregationMode, BillingKind, Budgets, Enforcement, RepositoryPolicy, ReviewProfile,
+    AggregationMode, BillingKind, Budgets, Enforcement, Execution, RepositoryPolicy, ReviewProfile,
     ServerConfig,
 };
 use sych_core::effects::EffectLedger;
+use sych_core::invariants::InvariantSettings;
 use sych_core::model::{
     Checkpoint, Denied, ErrorKind, Finish, Hop, Ledger, LedgerError, Limits, ModelProvider,
     ModelReply, ModelRequest, ObservedUsage, PriceCard, ProviderError, Purpose, REVIEW_ROLES,
@@ -289,6 +290,7 @@ fn packets(
             db_schema: &[],
             error_contracts: None,
             deploy_context: None,
+            invariants: None,
             limits: BrokerLimits::from_settings(&policy.config.context),
             seed_mode: SeedMode::DiffHunks,
         },
@@ -299,6 +301,20 @@ fn packets(
         .map(|p| packet_evidence(p, &snap.snapshot, Timestamp::now()).expect("hash"))
         .collect();
     (packets, evidence)
+}
+
+fn discovery_scope_for(policy: &RepositoryPolicy) -> DiscoveryScope {
+    if policy
+        .config
+        .review
+        .profiles
+        .iter()
+        .any(|p| *p != ReviewProfile::ProjectRules)
+    {
+        DiscoveryScope::AllUnits
+    } else {
+        DiscoveryScope::PromptRulesOnly
+    }
 }
 
 /// [`run_on`] in a new run that may reuse `reuse`, or with `replay` the verifier alone over
@@ -360,17 +376,8 @@ pub async fn run_reusing(
         .review
         .profiles
         .contains(&ReviewProfile::Security);
-    let discovery_scope = if policy
-        .config
-        .review
-        .profiles
-        .iter()
-        .any(|p| *p != ReviewProfile::ProjectRules)
-    {
-        DiscoveryScope::AllUnits
-    } else {
-        DiscoveryScope::PromptRulesOnly
-    };
+    let discovery_scope = discovery_scope_for(&policy);
+    let execution = Execution::default();
     let engine = Engine {
         router,
         snap: &snap,
@@ -399,6 +406,9 @@ pub async fn run_reusing(
         fixture_paths: &policy.config.review.fixture_paths,
         security,
         prior_revision: &PriorRevisionContext::default(),
+        invariants: InvariantSettings::default(),
+        execution: &execution,
+        fork: HeadFork::SameRepo,
     };
     let outcome = match replay {
         Some(frozen) => engine.replay(frozen).await,
@@ -413,12 +423,12 @@ pub async fn run_reusing(
 }
 
 /// The scripted profile for every review role, with no fallback.
-pub fn router<'a, L: Ledger>(
-    provider: &'a Scripted,
+pub fn router<'a, P: ModelProvider, L: Ledger>(
+    provider: &'a P,
     storage: &'a L,
     run_id: RunId,
     budgets: &Budgets,
-) -> Router<'a, Scripted, L> {
+) -> Router<'a, P, L> {
     Router {
         hops: BTreeMap::from([(
             "fixture".to_owned(),

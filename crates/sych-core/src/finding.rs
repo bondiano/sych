@@ -3,6 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::invariants::InvariantLink;
 use crate::{AttemptId, CandidateId, CodeRef, EvidenceId, FindingId, ObligationId, Sha256Digest};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -83,6 +84,9 @@ pub struct Candidate {
     /// Pre-filter disposition before verification, when panel filtering ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pre_filter: Option<PreFilterDisposition>,
+    /// Source-backed business-invariant linkage when proposed by the invariant pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invariant: Option<InvariantLink>,
 }
 
 impl Candidate {
@@ -201,6 +205,9 @@ pub struct Finding {
     /// Reviewer slots that proposed this confirmed finding (and any duplicates merged into it).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub proposed_by: Vec<CandidateProvenance>,
+    /// Source-backed business-invariant linkage when confirmed from the invariant pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invariant: Option<InvariantLink>,
 }
 
 /// A confirmed finding merged into an overlapping, at least as severe one.

@@ -8,6 +8,7 @@ pub mod execution;
 pub mod git;
 pub mod github;
 pub mod gitlab;
+pub mod invariants;
 pub mod lint;
 pub mod notify;
 pub mod openai_compatible;

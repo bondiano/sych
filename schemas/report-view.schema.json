@@ -709,6 +709,49 @@
         "message"
       ]
     },
+    "FocusedTestSpec": {
+      "description": "Structured, declarative description of a focused functional test for an invariant candidate.\nPassed strictly as read-only JSON data to an admin-approved isolated profile, never as a shell\ncommand.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "domain": {
+          "$ref": "#/$defs/InvariantDomain"
+        },
+        "expected_events": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "invariant_statement": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "setup": {
+          "type": "string"
+        },
+        "target_tests": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "domain",
+        "invariant_statement",
+        "setup",
+        "action",
+        "expected_events"
+      ]
+    },
     "GitObjectId": {
       "type": "string",
       "pattern": "^(sha1:[0-9a-f]{40}|sha256:[0-9a-f]{64})$"
@@ -813,6 +856,91 @@
         "REMAINING",
         "FIXED",
         "NOT_COMPARABLE"
+      ]
+    },
+    "InvariantDomain": {
+      "description": "Prototype business-invariant review domains.",
+      "type": "string",
+      "enum": [
+        "state_transition",
+        "cache_consistency",
+        "idempotency"
+      ]
+    },
+    "InvariantLink": {
+      "description": "Source-backed linkage carried by business-invariant candidates, confirmed findings, and\nportable report items.",
+      "type": "object",
+      "properties": {
+        "affected_changes": {
+          "description": "Source anchors on the reviewed change that break or threaten the invariant.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CodeRef"
+          }
+        },
+        "domain": {
+          "$ref": "#/$defs/InvariantDomain"
+        },
+        "existing_tests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "focused_test": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FocusedTestSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "invariant_sources": {
+          "description": "Source anchors establishing the invariant (`DIFF_BASE`, type/enum, callee contract, doc).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CodeRef"
+          }
+        },
+        "invariant_statement": {
+          "type": "string"
+        },
+        "observable_mismatch": {
+          "type": "string"
+        },
+        "verification_kind": {
+          "$ref": "#/$defs/InvariantVerificationKind"
+        }
+      },
+      "required": [
+        "domain",
+        "invariant_statement",
+        "invariant_sources",
+        "affected_changes",
+        "observable_mismatch",
+        "verification_kind"
+      ]
+    },
+    "InvariantVerificationKind": {
+      "description": "Strict distinction between executed regressions, statically confirmed regressions, and\nunverified hypotheses.",
+      "oneOf": [
+        {
+          "description": "Confirmed by an isolated head-bound executed test counterexample.",
+          "type": "string",
+          "const": "EXECUTED_REGRESSION"
+        },
+        {
+          "description": "Confirmed statically via concrete source trace linking invariant source and change.",
+          "type": "string",
+          "const": "STATIC_REGRESSION"
+        },
+        {
+          "description": "Unconfirmed hypothesis; never reported as a confirmed regression.",
+          "type": "string",
+          "const": "HYPOTHESIS"
+        }
       ]
     },
     "Language": {
@@ -1539,6 +1667,17 @@
           "type": "string",
           "format": "uuid"
         },
+        "invariant": {
+          "description": "Source-backed business-invariant linkage for findings produced by the invariant pass.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InvariantLink"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "lifecycle": {
           "$ref": "#/$defs/Lifecycle"
         },
@@ -1856,6 +1995,17 @@
         "id": {
           "type": "string",
           "format": "uuid"
+        },
+        "invariant": {
+          "description": "Source-backed business-invariant linkage for unverified invariant hypotheses.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InvariantLink"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "limitations": {
           "type": "array",

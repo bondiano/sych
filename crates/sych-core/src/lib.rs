@@ -18,6 +18,7 @@ mod finding;
 mod freeze;
 mod generic;
 pub mod handoff;
+pub mod invariants;
 pub use generic::{generic_rule_ids, is_migration_path, is_test_path};
 mod glob;
 mod hash;

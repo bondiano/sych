@@ -8,143 +8,36 @@
 
 use std::cmp::Reverse;
 
-use serde::Serialize;
 use sych_adapters::git::LocalSnapshot;
-use sych_core::analysis::{
-    self, AssessmentRecord, Discovered, PriorRevisionContext, merge_overlapping, prompts,
-};
-use sych_core::broker::{EvidencePacket, OpStatus};
-use sych_core::config::{AggregationMode, BillingKind, Enforcement, ReasoningEffort, Role};
-use sych_core::model::{
-    AttemptRecord, HopRecord, Ledger, ModelProvider, RoutePlan, Router, TaskFailure,
-};
+use sych_core::analysis::{PriorRevisionContext, merge_overlapping, prompts};
+use sych_core::broker::EvidencePacket;
+use sych_core::config::{AggregationMode, BillingKind, Execution, Role};
+use sych_core::invariants::InvariantSettings;
+use sych_core::model::{Ledger, ModelProvider, Router};
 use sych_core::{
-    Assessment, Candidate, CodeRef, Evidence, FeeShare, Finding, NOT_ASSESSED, ObligationId,
-    ObligationStatus, PlannedObligation, ReviewPlan, RiskLevel, RunFacts, SchemaVersion,
+    CodeRef, Evidence, FeeShare, NOT_ASSESSED, ObligationId, ObligationStatus, PlannedObligation,
+    ReviewPlan, RiskLevel, RunFacts,
 };
 
 mod error_contract;
 mod expand;
+mod invariants;
 mod parts;
 mod passes;
 mod redo;
 mod replay;
+mod types;
 mod verify;
 
 use parts::{Assessing, BatchRules, Combined, Task};
 use redo::{cut_short, refused};
+pub use types::{
+    AnalysisRecord, AskAnswer, DiscoveryScope, HeadFork, Outcome, Pass, PassStatus, PlannedRoute,
+    ReviewScope,
+};
 
 /// Answers kept per context ask; each is a span the verifier sees.
 const MAX_REFS_PER_ANSWER: usize = 3;
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "status", rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum PassStatus {
-    Done,
-    Failed {
-        failure: TaskFailure,
-    },
-    Skipped {
-        reason: String,
-    },
-    /// Cut short and done again over smaller batches; its calls are still accounted.
-    Split {
-        failure: TaskFailure,
-    },
-}
-
-/// One planned model call and what happened to it; no prompt text.
-#[derive(Debug, Clone, Serialize)]
-pub struct Pass {
-    pub template: String,
-    /// Packets shown in the call; a discovery batch shows several.
-    pub packets: Vec<usize>,
-    pub obligation_id: Option<ObligationId>,
-    /// Prompt-evaluated rule IDs (`Rule::id`) this pass spent model calls on.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub rule_ids: Vec<String>,
-    pub status: PassStatus,
-    pub attempt_ids: Vec<sych_core::AttemptId>,
-    /// The parent run whose checkpoint answered; no call was made.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reused_from: Option<sych_core::RunId>,
-    /// What the reused answer's call cost when it was made, when known.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub saved: Option<sych_core::MicroUsd>,
-    /// Why the accepted answer was not checkpointed; a successor asks again.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub checkpoint_error: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct AskAnswer {
-    pub packet: usize,
-    pub question: String,
-    pub operation: analysis::AskOperation,
-    pub status: Option<OpStatus>,
-    pub refs: usize,
-    pub limitations: Vec<String>,
-}
-
-/// One profile the run's plan may dispatch to.
-#[derive(Debug, Clone, Serialize)]
-pub struct PlannedRoute {
-    pub profile: String,
-    pub model: String,
-    /// Profile settings sent with each request; the app fills them from the resolved profile.
-    pub reasoning_effort: Option<ReasoningEffort>,
-    pub upstreams: Vec<String>,
-    pub billing: BillingKind,
-    pub enforcement: Enforcement,
-    /// The subscription fee of the month the run fell in; API routes have none.
-    pub fixed_fee: Option<FeeShare>,
-}
-
-/// The `analysis` artifact: routes, passes, accepted and refused model output, attempts.
-#[derive(Debug, Clone, Serialize)]
-pub struct AnalysisRecord {
-    pub schema_version: SchemaVersion,
-    /// Chains per role and their revision, fixed for the run.
-    pub plan: RoutePlan,
-    /// The resolved profiles of the plan, primary of the reviewer first.
-    pub routes: Vec<PlannedRoute>,
-    pub passes: Vec<Pass>,
-    pub assessments: Vec<AssessmentRecord>,
-    pub discovered: Vec<Discovered>,
-    pub answers: Vec<AskAnswer>,
-    pub candidates: Vec<Candidate>,
-    pub attempts: Vec<AttemptRecord>,
-    /// Every profile each task visited, with why it moved on or stopped.
-    pub hops: Vec<HopRecord>,
-}
-
-pub struct Outcome {
-    pub assessments: Vec<Assessment>,
-    pub candidates: Vec<Candidate>,
-    pub findings: Vec<Finding>,
-    pub record: AnalysisRecord,
-    /// A budget, deadline, attempt or output limit stopped some pass.
-    pub limit_reached: bool,
-    /// Failed passes and dropped model output, for the result's unresolved questions.
-    pub gaps: Vec<String>,
-    /// Open model questions: reported, but they do not lower coverage.
-    pub questions: Vec<String>,
-}
-
-/// Whether discovery runs on every review unit or only on batches carrying prompt rules.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DiscoveryScope {
-    AllUnits,
-    PromptRulesOnly,
-}
-
-/// Whether the model passes are reviewing a change diff or existing project code.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum ReviewScope {
-    #[default]
-    Change,
-    Project,
-}
 
 pub struct Engine<'a, P, L> {
     pub router: Router<'a, P, L>,
@@ -192,6 +85,12 @@ pub struct Engine<'a, P, L> {
     pub security: bool,
     /// Earlier completed findings and dismissed rationales of this change (server runs).
     pub prior_revision: &'a PriorRevisionContext,
+    /// Trusted `.sych/config.yaml` business-invariant pass settings and limits.
+    pub invariants: InvariantSettings,
+    /// Server execution profile configuration for opt-in isolated verification (off by default).
+    pub execution: &'a Execution,
+    /// Whether the reviewed head comes from a fork (execution is always refused on forks).
+    pub fork: HeadFork,
 }
 
 fn needs_assessment(planned: &PlannedObligation) -> bool {
@@ -314,6 +213,8 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             audit_keeps,
         );
         self.searches(searching, &mut out).await;
+        self.run_business_invariants(&batches, audit_keeps, &mut out)
+            .await;
         out.findings = merge_overlapping(out.findings);
         out.record.candidates.clone_from(&out.candidates);
         out

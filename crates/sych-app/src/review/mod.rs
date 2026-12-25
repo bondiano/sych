@@ -8,7 +8,7 @@ use std::{fs, io, mem};
 use anyhow::Context;
 
 use sych_adapters::git::{LocalHead, LocalSnapshot};
-use sych_adapters::{error_contract, execution, rule_checks as adapter_checks, syntax};
+use sych_adapters::{error_contract, execution, invariants, rule_checks as adapter_checks, syntax};
 use sych_core::analysis::Discovered;
 use sych_core::analysis::intent::{clean_intent, strip_intent_controls};
 use sych_core::architecture::ArchitectureFacts;
@@ -17,6 +17,7 @@ use sych_core::config::{
     ArchitectureSettings, Budgets, EffectiveConfig, PolicyFiles, PolicyInput, ReviewProfile, Role,
     RuleException, ServerConfig, ServerInput, policy_diff,
 };
+use sych_core::invariants::InvariantFacts;
 use sych_core::model::{Limits as ModelLimits, PROJECT_REVIEW_ROLES, Purpose, REVIEW_ROLES};
 use sych_core::project_review::{ScipFileSignal, scip_signals};
 use sych_core::rule_checks::{RuleCheckFacts, RuleChecksInput, ScipProject, evaluate_rule_checks};
@@ -30,7 +31,7 @@ use sych_core::{deploy, effects};
 use sych_storage::{RunHandle, StoreConfig};
 use tokio::sync::watch;
 
-use crate::analysis::DiscoveryScope;
+use crate::analysis::{DiscoveryScope, HeadFork};
 use crate::args::{ExitPolicy, ModelSelection, Switch};
 use crate::backend::{self, ResolveError, Routing};
 use crate::errors::{EXIT_INCOMPLETE, EXIT_VIOLATION, Failure};
@@ -242,6 +243,30 @@ fn collect_remote_ci_checks(
     }
 }
 
+fn collect_invariants(
+    args: &Request,
+    snap: &LocalSnapshot,
+    effective: &EffectiveConfig,
+    routed: &routing::RoutedPlan,
+    facts: &RunFacts,
+) -> Option<Box<InvariantFacts>> {
+    if routed.facts.invariants != Switch::On || args.project.is_some() {
+        return None;
+    }
+
+    invariants::collect(&invariants::CollectInput {
+        snapshot: snap,
+        settings: &effective.repository.config.invariants,
+        syntax: &facts.syntax,
+        semantic: &facts.semantic,
+        ledger: &facts.ledger,
+        ci: &facts.ci,
+        ci_checks: &facts.ci_checks,
+        fixture_paths: &effective.repository.config.review.fixture_paths,
+    })
+    .map(Box::new)
+}
+
 /// Semantic (optional) and syntax facts of the snapshot with the evidence derived from them.
 /// Imported CI reports come back as external evidence.
 fn derived_facts(
@@ -320,7 +345,7 @@ fn derived_facts(
     } else {
         None
     };
-    let facts = RunFacts {
+    let mut facts = RunFacts {
         schema_version: SchemaVersion,
         semantic: facts,
         syntax,
@@ -332,8 +357,10 @@ fn derived_facts(
         db_schema,
         error_contracts,
         deploy_context,
+        invariants: None,
         schema_refs: schema::schema_refs(snap),
     };
+    facts.invariants = collect_invariants(args, snap, effective, routed, &facts);
     let (derived, external) =
         build_run_evidence(snap, effective, &facts, db_derived, db_external, now)?;
     Ok((
@@ -389,6 +416,12 @@ fn build_run_evidence(
                 .deploy_context
                 .as_ref()
                 .map(|dc| dc.to_evidence(&snap.snapshot, now)),
+        )
+        .chain(
+            facts
+                .invariants
+                .as_deref()
+                .map(|inv| inv.to_evidence(&snap.snapshot, now)),
         )
         // The MIG obligations cite it; they exist only when a migration path changed.
         .chain(snap.manifest.files.iter().any(migration_changed).then(|| {
@@ -1007,6 +1040,12 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         waivers: &args.waivers,
         schema_config: effective.repository.effective_schema_lint_config(),
         prior_revision: &args.prior_revision,
+        invariants: &effective.repository.config.invariants,
+        execution: args
+            .execution
+            .as_ref()
+            .unwrap_or(&effective.server.execution),
+        fork: HeadFork::from_bool(args.comparison.fork),
         now,
     };
     let saved =
@@ -1033,6 +1072,7 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         db_schema_facts: saved.facts.db_schema,
         error_contract_facts: saved.facts.error_contracts,
         deploy_context_facts: saved.facts.deploy_context,
+        invariant_facts: saved.facts.invariants,
         context_packets: saved.packets,
         review_result: saved.result,
     };

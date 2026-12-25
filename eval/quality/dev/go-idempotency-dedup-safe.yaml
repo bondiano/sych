@@ -1,0 +1,52 @@
+schema_version: 1
+id: go-idempotency-dedup-safe
+split: development
+language: go
+pair: go-idempotency-dedup
+variant: safe
+profiles: [correctness, side_effects]
+rationale: "HandleWebhook moves deduplication into ClaimIdempotencyKey before crediting, preserving at-most-once semantics."
+base:
+  go.mod: |
+    module example.com/payments
+
+    go 1.24
+  webhook.go: |
+    package payments
+
+    type Ledger interface {
+    	AlreadyProcessed(idempotencyKey string) bool
+    	RecordProcessed(idempotencyKey string) error
+    	CreditAccount(accountID string, cents int64) error
+    }
+
+    // HandleWebhook processes each payment webhook at most once per idempotencyKey.
+    func HandleWebhook(ledger Ledger, idempotencyKey string, accountID string, cents int64) error {
+    	if ledger.AlreadyProcessed(idempotencyKey) {
+    		return nil
+    	}
+    	if err := ledger.CreditAccount(accountID, cents); err != nil {
+    		return err
+    	}
+    	return ledger.RecordProcessed(idempotencyKey)
+    }
+head:
+  webhook.go: |
+    package payments
+
+    type Ledger interface {
+    	ClaimIdempotencyKey(idempotencyKey string) (bool, error)
+    	CreditAccount(accountID string, cents int64) error
+    }
+
+    // HandleWebhook processes each payment webhook at most once per idempotencyKey.
+    func HandleWebhook(ledger Ledger, idempotencyKey string, accountID string, cents int64) error {
+    	claimed, err := ledger.ClaimIdempotencyKey(idempotencyKey)
+    	if err != nil || !claimed {
+    		return err
+    	}
+    	return ledger.CreditAccount(accountID, cents)
+    }
+expected:
+  forbidden_claims:
+    - "Replaying a webhook credits the account twice."

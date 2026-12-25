@@ -88,7 +88,20 @@ rounds, error-contract extraction, semantic indexing, and execution profiles whi
    candidates verified by `verify@11`; missing evidence stays `UNKNOWN` and names the specific error-path test needed
    (preserved even when `CONTEXT_LIMIT` or `SEMANTIC_GAP` overrides the status).
 
-5. **Verify** (`verify@11`) — a verdict for each candidate of a pass, on the same packets plus the answers to context
+5. **Business-invariant pass** (`business_invariant@1`, schema `business_invariant_review`) — runs only on change
+   reviews (`ReviewScope::Change`, skipped in `fast_static` and `--project`) when modified production code triggers at
+   least one enabled domain (`state_transition`, `cache_consistency`, `idempotency`; zero calls on unrelated PRs).
+   Collects source-backed invariant spans (`DIFF_BASE` functions, state enums/types, doc contracts, sibling cache/state
+   operations, cross-file callee contracts) and correlates existing tests with matched head-bound `#288` CI test
+   results. Enforces explicit per-pass `max_attempts`, `max_cost_micro_usd`, and `timeout_seconds` caps
+   (`INVARIANT_LIMIT_REACHED`), rejects any candidate missing resolved `invariant_source_anchors` or
+   `affected_change_anchors`, preserves the default no-execution boundary (`verify_mode: static_only`), and supports
+   opt-in isolated Docker verification (`existing_tests` / `focused_test`, refused on forks or when execution is
+   disabled). Verified findings distinguish `EXECUTED_REGRESSION` from `STATIC_REGRESSION`, while unconfirmed
+   candidates remain `HYPOTHESIS` in `unresolved_candidates` and in Markdown reports
+   ([ADR 0005](adr/0005-business-invariant-review-and-focused-verification.md)).
+
+6. **Verify** (`verify@11`) — a verdict for each candidate of a pass, on the same packets plus the answers to context
    requests. Its rules keep severity separate from support and trigger rarity, require checking callers (`find_callers`
    or `search_source` on HEAD) before confirming any missing-guard or precondition claim when callers are not shown,
    deduplicate multi-reviewer confirmations of the same defect via `same_defect_as` (merging proposer provenance and
@@ -222,10 +235,11 @@ exactly these spans if no required span was excluded, otherwise `PARTIAL`. The p
 - **Verify** ([`analysis/verify.rs`](../crates/sych-core/src/analysis/verify.rs)): a candidate without exactly one
   verdict is `UNRESOLVED`; `CONFIRMED` with at least one unrecognized reference (`ref`, lines outside the span, `ev`) is
   also `UNRESOLVED`. `CONFIRMED` is accepted if there is an anchor and the basis is admissible:
-  `EXECUTED_COUNTEREXAMPLE` is impossible (nothing was executed), `PREFERENCE` does not support a defect,
+  `EXECUTED_COUNTEREXAMPLE` is accepted **only** when the run executed an isolated head-bound test (`TrustClass::DerivedLocal`, `BindingKind::Environment`, `Validity::Valid`) that observed a failing assertion or `BASE_DIFFERS` and the verdict explicitly cites that evidence id (otherwise rejected with `"nothing was executed"` or `EXECUTED_COUNTEREXAMPLE_UNGROUNDED`), `PREFERENCE` does not support a defect,
   nit/improvement is no higher than `LOW`, a candidate linked only to `pref-N` requires `NIT` or `IMPROVEMENT` at most
-  `LOW` with `PREFERENCE` support (setting `Finding.rule_id` to that preference), and `HIGH/CRITICAL` requires a
-  `STATIC_TRACE` of at least two anchors (`HIGH_RISK_WITHOUT_TRACE`). An anchor on a line that already has an imported diagnostic leaves the candidate
+  `LOW` with `PREFERENCE` support (setting `Finding.rule_id` to that preference), a business-invariant candidate requires
+  non-empty resolved `invariant_sources` and `affected_changes`, and `HIGH/CRITICAL` requires either an admissible
+  `EXECUTED_COUNTEREXAMPLE` or a `STATIC_TRACE` of at least two anchors (`HIGH_RISK_WITHOUT_TRACE`). An anchor on a line that already has an imported diagnostic leaves the candidate
   `UNRESOLVED` (`DUPLICATES_EXISTING_DIAGNOSTIC`): without a comparable baseline, novelty is not proven. A rejected
   nit goes to `rejected_candidates` and is not promoted.
 - **Findings**: severity, support and verification status are separate fields; every finding has the limitation

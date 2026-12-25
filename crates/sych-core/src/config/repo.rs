@@ -8,6 +8,7 @@ use crate::db_schema::SchemaLintSettings;
 use crate::deploy_context::DeployContextSettings;
 use crate::depth::ReviewDepthSettings;
 use crate::error_contract::ErrorContractSettings;
+use crate::invariants::InvariantSettings;
 use crate::{RepoPath, ReviewLanguage, SchemaVersion};
 
 /// Policy files live here; anything else in the directory is rejected.
@@ -325,6 +326,10 @@ pub struct RepoConfig {
     /// Left out of the policy snapshot while at its default, so existing configs keep their policy id.
     #[serde(default, skip_serializing_if = "DeployContextSettings::is_default")]
     pub deploy_context: DeployContextSettings,
+    /// Bounded business-invariant review (state transitions, cache consistency, idempotency)
+    /// and opt-in focused verification. Left out of the policy snapshot while at its default.
+    #[serde(default, skip_serializing_if = "InvariantSettings::is_default")]
+    pub invariants: InvariantSettings,
 }
 
 impl Default for RepoConfig {
@@ -342,6 +347,7 @@ impl Default for RepoConfig {
             error_contracts: ErrorContractSettings::default(),
             review_depth: ReviewDepthSettings::default(),
             deploy_context: DeployContextSettings::default(),
+            invariants: InvariantSettings::default(),
         }
     }
 }
@@ -427,6 +433,7 @@ impl RepoConfig {
         self.validate_ci(p);
         self.review_depth.validate(server, p);
         self.deploy_context.validate(p);
+        self.invariants.validate(server, p);
     }
 
     fn validate_ci(&self, p: &mut Problems<'_>) {

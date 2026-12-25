@@ -52,6 +52,7 @@ fn secret_finding(path: &str, line: u32, title: &str) -> Finding {
         suggested_change: None,
         also: Vec::new(),
         proposed_by: Vec::new(),
+        invariant: None,
     }
 }
 
@@ -80,6 +81,7 @@ fn model_finding(path: &str, line: u32, key: &str) -> Finding {
         suggested_change: None,
         also: Vec::new(),
         proposed_by: Vec::new(),
+        invariant: None,
     }
 }
 

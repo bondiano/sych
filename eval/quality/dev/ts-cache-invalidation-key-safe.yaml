@@ -1,0 +1,57 @@
+schema_version: 1
+id: ts-cache-invalidation-key-safe
+split: development
+language: typescript
+pair: ts-cache-invalidation-key
+variant: safe
+profiles: [correctness]
+rationale: "Both getCatalogItem and updateCatalogItem migrate together to the shared 'catalog-v2' key prefix."
+base:
+  package.json: |
+    {
+      "name": "catalog",
+      "private": true,
+      "packageManager": "pnpm@12.14.0"
+    }
+  tsconfig.json: |
+    {
+      "compilerOptions": { "strict": true, "module": "esnext", "moduleResolution": "bundler" }
+    }
+  src/reader.ts: |
+    export interface Cache {
+      get(key: string): string | undefined;
+      set(key: string, value: string): void;
+      delete(key: string): void;
+    }
+
+    export function getCatalogItem(cache: Cache, id: string): string | undefined {
+      return cache.get(`catalog-items:${id}`);
+    }
+  src/writer.ts: |
+    import type { Cache } from './reader';
+
+    export function updateCatalogItem(cache: Cache, id: string, title: string, save: (id: string, title: string) => void): void {
+      save(id, title);
+      cache.delete(`catalog-items:${id}`);
+    }
+head:
+  src/reader.ts: |
+    export interface Cache {
+      get(key: string): string | undefined;
+      set(key: string, value: string): void;
+      delete(key: string): void;
+    }
+
+    export function getCatalogItem(cache: Cache, id: string): string | undefined {
+      return cache.get(`catalog-v2:${id}`);
+    }
+  src/writer.ts: |
+    import type { Cache } from './reader';
+
+    export function updateCatalogItem(cache: Cache, id: string, title: string, save: (id: string, title: string) => void): void {
+      save(id, title);
+      cache.delete(`catalog-v2:${id}`);
+    }
+expected:
+  forbidden_claims:
+    - "updateCatalogItem leaves stale catalog entries in cache."
