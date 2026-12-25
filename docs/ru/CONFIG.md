@@ -250,6 +250,33 @@ deploy_context:
 [SEMANTIC.md](SEMANTIC.md#контекст-развёртывания-и-наблюдаемости), [DEPLOYMENT.md](DEPLOYMENT.md) и
 [ADR 0003](../adr/0003-deployment-and-observability-context.md).
 
+## Ожидания свидетельств CI
+
+Секция `ci.expected_checks` в `.sych/config.yaml` (наряду с `ci.expected_reports`, читается строго с вершины целевой
+ветки) задает проверки GitHub Check Runs или джобы пайплайнов GitLab, которые Sych нормализует и сопоставляет по
+тестируемой ревизии, окружению и команде/конфигурации ([SERVER.md](SERVER.md#свидетельства-ci),
+[ADR 0004](../adr/0004-ci-evidence-normalization-and-reuse.md)):
+
+```yaml
+ci:
+  wait_seconds: 180
+  expected_checks:
+    - name: unit-tests
+      applies_to: ["crates/**"]
+      workflow: .github/workflows/ci.yml
+      toolchain: "rustc 1.94.1"
+      target: x86_64-unknown-linux-gnu
+      environment: ubuntu-24.04
+      command: "cargo test --locked"
+      features: [default]
+      config_files: [Cargo.lock]
+      require_artifact: false
+```
+
+Если поле не задано или пусто, `ci.expected_checks` не сериализуется в `PolicySnapshot`, поэтому существующие хеши
+политики не меняются. Проверка с несовпадающей ревизией (`head` или `target_tip` у синтетического merge-коммита),
+окружением или хешем конфигурации не переиспользуется и становится явным пробелом `UNKNOWN` (`CI_*`).
+
 ## Маршрутизация глубины ревью
 
 Секция `review_depth` в `.sych/config.yaml` направляет каждое изменение в один из режимов — `fast_static`, `standard`

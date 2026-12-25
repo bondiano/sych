@@ -254,12 +254,24 @@ sych explain --run RUN_ID --obligation EFFECT-01 --format markdown
   (import paths of the root `go.mod` → repo paths), `go vet -json`, `db_schema_snapshot` and `db_model_manifest`. Absolute CI checkout paths are matched to the repo
   by suffix. Race and coverage confirm only executed paths. The format is detected from the content; files up to
   32 MiB. `--ci-manifest FILE` describes the job (YAML/JSON, `schema_version: 1`, `job`, `tested_oid` — hex from
-  `git rev-parse HEAD`, `toolchain`, `target`, `features`). The report becomes an external input
+  `git rev-parse HEAD`, `toolchain`, `target`, `features`, plus optional `target_tip_oid`, `command`, `config_sha256`,
+  `environment`, and `job_url`). The report becomes an external input
   (`ExternalInputManifest`) with binding `ci` and `trust_class: AUTHOR_CLAIM`: a local import does not prove
-  provenance. Without a manifest it is `UNBOUND`/`STALE`; if `tested_oid` is not equal to head — `STALE`, and its locations are not
-  carried over to head. Errors and warnings on changed head lines enter the context packet as
-  `REFUTING`, the rest as `SUPPORTING`. Skipped tests, `#[ignore]`, `it.skip` and `#[allow]/#[expect]`
+  provenance. Without a manifest it is `UNBOUND`/`STALE`; if `tested_oid` is not equal to head (or `target_tip_oid`
+  differs from the reviewed target tip) — `STALE`, and its locations are not carried over to head. On local re-reviews
+  (`--parent` or automatic latest branch parent, unless `--fresh`), prior CI evidence is reused (`CI_REUSED_FROM`)
+  only when tested revision, environment, and command/config identity match identically; any mismatch is recorded as a
+  concrete `UNKNOWN` (`CI_*`) gap rather than silently reused. Errors and warnings on changed head lines enter the
+  context packet as `REFUTING`, the rest as `SUPPORTING`. Skipped tests, `#[ignore]`, `it.skip` and `#[allow]/#[expect]`
   are recorded separately and are not counted as a fix.
+- `--ci-checks` fetches and normalizes read-only CI check runs or pipeline jobs for a remote GitHub or GitLab review
+  target (also collected automatically when target-tip `.sych/config.yaml` declares `ci.expected_checks`):
+  - GitHub: `GET /repos/{owner}/{repo}/commits/{sha}/check-runs`.
+  - GitLab: `GET /api/v4/projects/:id/merge_requests/:iid/pipelines` (or commit pipelines) and
+    `GET /api/v4/projects/:id/pipelines/:pid/jobs?include_retried=true`, verifying merged-results synthetic merge commits
+    against both `target_tip` and `head`, collapsing retries onto the latest job, separating infrastructure failures
+    (`CI_INFRA_FAILURE`), `allow_failure` failures (`CI_ALLOW_FAILURE_UNVERIFIED`), skipped/manual jobs, and expired
+    artifacts, and preserving clickable job links in the `## CI evidence` Markdown section.
 - Progress is written to stderr via `tracing`; verbosity is set by `SYCH_LOG` (`info` by default, `debug`,
   `warn`, or per crate: `SYCH_LOG=sych_adapters=debug`). An error is printed as a single chain
   `sych <command>: context: cause`.

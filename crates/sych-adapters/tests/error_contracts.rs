@@ -91,6 +91,11 @@ fn green_junit(snap: &LocalSnapshot) -> CiFacts {
         toolchain: "python 3.13".into(),
         target: "linux-x86_64".into(),
         features: Vec::new(),
+        command: None,
+        config_sha256: None,
+        environment: None,
+        job_url: None,
+        target_tip_oid: None,
     });
     ci.tests = vec![CiTest {
         name: "test_happy_path".into(),

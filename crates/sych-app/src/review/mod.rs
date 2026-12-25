@@ -39,6 +39,8 @@ use crate::render::{PolicyReview, Report};
 use crate::{ci, config, semantic, snapshot, storage};
 
 mod checkpoints;
+mod ci_remote;
+mod ci_reuse;
 mod db_schema;
 mod estimate;
 mod gaps;
@@ -53,7 +55,7 @@ mod session;
 mod usage;
 
 pub use estimate::{Estimate, EstimateScope, Gate, LeftOut, one_call, text as estimate_text};
-pub use request::{Parent, Request};
+pub use request::{Parent, RemoteCiContext, Request};
 use session::{Session, Stopped};
 
 /// Strict mode: a significant violation (10) outranks incomplete scope (11).
@@ -210,6 +212,36 @@ fn collect_architecture_facts(
     }
 }
 
+fn collect_remote_ci_checks(
+    args: &Request,
+    snap: &LocalSnapshot,
+    effective: &EffectiveConfig,
+    ci_checks: &mut Vec<sych_core::CiCheckRun>,
+    ci_gaps: &mut Vec<String>,
+    now: Timestamp,
+) {
+    let Some(remote_ci) = &args.remote_ci else {
+        return;
+    };
+    if args.project.is_some() || matches!(args.gate, Gate::Estimate) {
+        return;
+    }
+
+    if args.fetch_ci_checks == Switch::On
+        || !effective.repository.config.ci.expected_checks.is_empty()
+    {
+        let (remote_checks, remote_gaps) = ci_remote::collect_remote_checks(
+            remote_ci,
+            snap,
+            &args.comparison.repo,
+            &effective.repository.config.ci.expected_checks,
+            now,
+        );
+        ci_checks.extend(remote_checks);
+        ci_gaps.extend(remote_gaps.into_iter().map(|g| g.to_string()));
+    }
+}
+
 /// Semantic (optional) and syntax facts of the snapshot with the evidence derived from them.
 /// Imported CI reports come back as external evidence.
 fn derived_facts(
@@ -225,9 +257,12 @@ fn derived_facts(
     ci.extend(args.ci_imported.iter().cloned());
     // Off unless the server allows profiles and the routed depth requests execution;
     // a refused or failed check is a task gap (never launched during `--estimate`).
-    let (executed, ci_gaps) =
+    let (executed, mut ci_gaps) =
         collect_execution_ci(args, snap, effective, routed, options.allow_execution);
     ci.extend(executed);
+    let mut ci_checks = args.ci_checks.clone();
+    collect_remote_ci_checks(args, snap, effective, &mut ci_checks, &mut ci_gaps, now);
+
     let need_scip =
         adapter_checks::needs_scip(&effective.repository.rules) || options.need_project_scip;
     // Project reviews collect LSP facts only for the selected files, after selection and estimate.
@@ -290,6 +325,7 @@ fn derived_facts(
         semantic: facts,
         syntax,
         ci,
+        ci_checks,
         ledger,
         lint,
         architecture,
@@ -364,6 +400,12 @@ fn build_run_evidence(
         .ci
         .iter()
         .map(|f| f.to_evidence(&snap.snapshot, now))
+        .chain(
+            facts
+                .ci_checks
+                .iter()
+                .map(|c| c.to_evidence(&snap.snapshot, now)),
+        )
         .chain(db_external.into_iter().map(Ok))
         .collect::<Result<Vec<_>, _>>();
     let hashed = derived.and_then(|d| external.map(|e| (d, e)));
@@ -935,7 +977,7 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         policy_review: &policy_review,
         plan: &plan,
         script,
-        facts: &facts,
+        facts,
         derived,
         external,
         deterministic: &deterministic,
@@ -949,7 +991,8 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         intent: resolved_intent,
         target: target_meta,
         replay: args.replay.as_deref(),
-        ci_gaps: &ci_gaps,
+        ci_gaps,
+        expected_checks: &effective.repository.config.ci.expected_checks,
         routing: routed.routing,
         routing_gaps: &routed.gaps,
         parent,
@@ -980,15 +1023,16 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         external_input_manifest: saved.external,
         evidence_manifest: saved.evidence_manifest,
         evidence: saved.evidence,
-        semantic_facts: facts.semantic,
-        syntax_facts: facts.syntax,
-        ci_facts: facts.ci,
-        effect_ledger: facts.ledger,
-        lint_facts: facts.lint,
-        architecture_facts: facts.architecture,
-        db_schema_facts: facts.db_schema,
-        error_contract_facts: facts.error_contracts,
-        deploy_context_facts: facts.deploy_context,
+        semantic_facts: saved.facts.semantic,
+        syntax_facts: saved.facts.syntax,
+        ci_facts: saved.facts.ci,
+        ci_checks: saved.facts.ci_checks,
+        effect_ledger: saved.facts.ledger,
+        lint_facts: saved.facts.lint,
+        architecture_facts: saved.facts.architecture,
+        db_schema_facts: saved.facts.db_schema,
+        error_contract_facts: saved.facts.error_contracts,
+        deploy_context_facts: saved.facts.deploy_context,
         context_packets: saved.packets,
         review_result: saved.result,
     };

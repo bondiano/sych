@@ -139,16 +139,18 @@ fn terminal_summary(out: &ReportOutput, stdout_is_tty: bool) -> bool {
 
 /// What a local `sych review` asks of the pipeline: its flags, the rest at their defaults.
 fn request(args: &ReviewArguments, resolved: target::ResolvedTarget) -> review::Request {
-    let (intent, target_meta, remote_repository, target_ref, head_ref) = match resolved.remote {
-        Some(remote) => (
-            remote.intent,
-            Some(remote.target),
-            Some(remote.repository),
-            remote.target_ref,
-            remote.head_ref,
-        ),
-        None => (None, None, None, None, None),
-    };
+    let (intent, target_meta, remote_repository, target_ref, head_ref, remote_ci) =
+        match resolved.remote {
+            Some(remote) => (
+                remote.intent,
+                Some(remote.target),
+                Some(remote.repository),
+                remote.target_ref,
+                remote.head_ref,
+                Some(remote.ci),
+            ),
+            None => (None, None, None, None, None, None),
+        };
     review::Request {
         config: args.config.clone(),
         fake_responses: args.fake_responses.clone(),
@@ -156,6 +158,8 @@ fn request(args: &ReviewArguments, resolved: target::ResolvedTarget) -> review::
         semantic: args.semantic,
         ci_facts: args.ci_facts.clone(),
         ci_manifest: args.ci_manifest.clone(),
+        fetch_ci_checks: args.ci_checks,
+        remote_ci,
         checks: args.checks.clone(),
         intent_file: args.intent_file.clone(),
         intent,

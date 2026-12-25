@@ -2,9 +2,12 @@
 
 use std::path::PathBuf;
 
+use sych_adapters::github::Secret;
 use sych_core::analysis::{Discovered, PriorRevisionContext};
 use sych_core::config::{CheckRequest, Execution, RuleException, RunMode};
-use sych_core::{ReviewDepthMode, ReviewTarget, RoutingBudget, RunId, SnapshotHeadKind};
+use sych_core::{
+    CiCheckRun, ReviewDepthMode, ReviewTarget, RoutingBudget, RunId, SnapshotHeadKind,
+};
 
 use super::Gate;
 use crate::args::{Comparison, ContinueTarget, ModelSelection, Switch};
@@ -44,6 +47,12 @@ pub struct Request {
     pub verify: bool,
     /// Reports a server run fetched from authenticated CI, already normalized.
     pub ci_imported: Vec<sych_core::CiFacts>,
+    /// Normalized GitHub check runs and GitLab job results attached to this run.
+    pub ci_checks: Vec<CiCheckRun>,
+    /// Fetch and normalize remote GitHub check runs or GitLab jobs for a remote CLI target.
+    pub fetch_ci_checks: Switch,
+    /// Read-only remote provider metadata for fetching CI checks after pinning target-tip policy.
+    pub remote_ci: Option<RemoteCiContext>,
     /// Expected reports that are not evidence, as `CiGap` text; each keeps coverage partial.
     pub ci_gaps: Vec<String>,
     /// Scoped waivers recorded on the server, as `(rule id, exception)`; they lower the risk
@@ -113,6 +122,9 @@ impl Request {
             risk_audit: true,
             verify: true,
             ci_imported: Vec::new(),
+            ci_checks: Vec::new(),
+            fetch_ci_checks: Switch::Off,
+            remote_ci: None,
             ci_gaps: Vec::new(),
             waivers: Vec::new(),
             run_mode: RunMode::PersonalLocal,
@@ -135,6 +147,23 @@ impl Request {
             budget_override: None,
         }
     }
+}
+
+/// Read-only remote API coordinates used to fetch GitHub check runs or GitLab pipeline jobs
+/// for local remote targets (`#214`/`#215`) when `--ci-checks` or `ci.expected_checks` is set.
+#[derive(Clone)]
+pub struct RemoteCiContext {
+    pub provider: sych_core::CiProvider,
+    pub host: String,
+    pub api_base: String,
+    pub clone_url: String,
+    pub fetch_user: &'static str,
+    pub repository: String,
+    pub owner: String,
+    pub repo: String,
+    pub project_id: Option<u64>,
+    pub pull_number: Option<u64>,
+    pub token: Option<Secret>,
 }
 
 /// The earlier run whose model answers a review may reuse.

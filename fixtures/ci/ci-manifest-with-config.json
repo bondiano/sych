@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "job": "github:acme/shop/actions/runs/50/jobs/1002",
+  "tested_oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "toolchain": "rustc 1.94.1",
+  "target": "x86_64-unknown-linux-gnu",
+  "features": ["default", "ci"],
+  "command": "cargo test --workspace --locked",
+  "config_sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "environment": "ubuntu-24.04",
+  "job_url": "https://github.com/acme/shop/actions/runs/50/job/1002"
+}

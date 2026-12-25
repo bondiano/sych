@@ -2,18 +2,24 @@
 
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Parser, Subcommand};
+use sych_core::RunId;
 use sych_core::config::CheckRequest;
-use sych_core::{ReviewDepthMode, RunId};
 
 use crate::render::{Format, ReportFormat};
 
+mod common;
 mod config;
 mod eval;
 mod schema;
 mod server;
 mod setup;
 mod tour;
+
+pub use common::{
+    CliReviewDepth, ConfigInitArguments, ConfigValidateArguments, ExitPolicy, ExplainArguments,
+    ModelSelection, ShowArguments, Switch,
+};
 
 pub use config::{ConfigBootstrapArguments, ConfigLearnArguments};
 pub use eval::{
@@ -276,6 +282,19 @@ pub struct ReviewArguments {
     /// it they are unbound and their locations are not mapped
     #[arg(long, value_name = "FILE")]
     pub ci_manifest: Option<PathBuf>,
+    /// Fetch and normalize read-only GitHub check runs or GitLab pipeline job results for a
+    /// remote review target (`#214`/`#215`), preserving original job links and strict revision
+    /// and config matching
+    #[arg(
+        long,
+        value_enum,
+        default_value = "off",
+        default_missing_value = "on",
+        num_args = 0..=1,
+        require_equals = false,
+        conflicts_with_all = ["change", "project"]
+    )]
+    pub ci_checks: Switch,
     /// Run only this execution profile of `--config`, with its parameters, instead of every
     /// allowed one (repeatable); each value must be one of the profile's choices
     #[arg(long = "check", value_name = "PROFILE[:PARAM=VALUE,...]", value_parser = CheckRequest::parse)]
@@ -393,119 +412,6 @@ pub struct DoctorArguments {
     /// Pull request of the SCM smoke
     #[arg(long, requires = "scm_smoke")]
     pub pr: Option<u64>,
-}
-
-#[derive(clap::Args)]
-pub struct ShowArguments {
-    #[arg(long)]
-    pub run: String,
-    /// Repository containing the run's pinned source
-    #[arg(long, default_value = ".")]
-    pub repo: PathBuf,
-    #[arg(long)]
-    pub config: Option<PathBuf>,
-    #[command(flatten)]
-    pub out: ReportOutput,
-}
-
-#[derive(clap::Args)]
-pub struct ExplainArguments {
-    #[arg(long)]
-    pub run: String,
-    /// Obligation id or rule id
-    #[arg(long)]
-    pub obligation: String,
-    #[arg(long)]
-    pub config: Option<PathBuf>,
-    #[command(flatten)]
-    pub out: Output,
-}
-
-#[derive(clap::Args)]
-pub struct ConfigInitArguments {
-    /// Personal mode (the only mode available so far)
-    #[arg(long, required = true)]
-    pub personal: bool,
-    #[arg(long, default_value = "sych.yaml")]
-    pub output: PathBuf,
-}
-
-#[derive(clap::Args)]
-pub struct ConfigValidateArguments {
-    /// Server config; engine defaults when omitted
-    #[arg(long)]
-    pub config: Option<PathBuf>,
-    /// Repository whose working-tree `.sych/` is validated
-    #[arg(long)]
-    pub repo: Option<PathBuf>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ModelSelection {
-    Fake,
-    /// Each role starts at its `models.roles` profile and follows its fallback chain.
-    Roles,
-    Profile(String),
-}
-
-impl ModelSelection {
-    pub(super) fn parse(value: &str) -> Result<Self, String> {
-        match value {
-            "" => Err("expected `fake`, `roles` or a model profile name".into()),
-            "fake" => Ok(Self::Fake),
-            "roles" => Ok(Self::Roles),
-            name => Ok(Self::Profile(name.to_owned())),
-        }
-    }
-
-    /// Resolve an omitted CLI selector from the validated trusted config.
-    pub fn for_review(explicit: Option<&Self>, configured: Option<&str>) -> Self {
-        match (explicit, configured) {
-            (Some(models), _) => models.clone(),
-            (None, Some("roles")) => Self::Roles,
-            (None, Some(name)) if name != "fake" => Self::Profile(name.to_owned()),
-            (None, configured) => {
-                if configured.is_none() {
-                    eprintln!(
-                        "No model was selected or called. Set default_models in your user config or pass --config and --models to enable models."
-                    );
-                }
-
-                Self::Fake
-            }
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum Switch {
-    On,
-    Off,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-#[value(rename_all = "snake_case")]
-pub enum CliReviewDepth {
-    FastStatic,
-    Standard,
-    DeepVerification,
-}
-
-impl From<CliReviewDepth> for ReviewDepthMode {
-    fn from(value: CliReviewDepth) -> Self {
-        match value {
-            CliReviewDepth::FastStatic => Self::FastStatic,
-            CliReviewDepth::Standard => Self::Standard,
-            CliReviewDepth::DeepVerification => Self::DeepVerification,
-        }
-    }
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-pub enum ExitPolicy {
-    /// Advisory findings never fail the CLI
-    Operational,
-    Strict,
 }
 
 fn run_id(text: &str) -> Result<RunId, String> {

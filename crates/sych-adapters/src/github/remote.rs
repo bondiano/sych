@@ -6,6 +6,7 @@ use sych_core::PullRequestStatus;
 use sych_core::scm::{ScmError, ScmErrorKind};
 
 use super::Secret;
+use super::actions::CommitCheckRun;
 use crate::remote::{ApiReader, RemoteChange, change_intent, encode_segment, is_valid_oid};
 use target::encode_compare_side;
 
@@ -233,6 +234,7 @@ impl GithubReader {
             pull_number: Some(number),
             pull_status: Some(status),
             intent: change_intent(title, body),
+            project_id: None,
         })
     }
 
@@ -272,6 +274,7 @@ impl GithubReader {
             pull_number: None,
             pull_status: None,
             intent: None,
+            project_id: None,
         })
     }
 
@@ -335,6 +338,7 @@ impl GithubReader {
             pull_number: None,
             pull_status: None,
             intent: None,
+            project_id: None,
         })
     }
 
@@ -356,5 +360,24 @@ impl GithubReader {
                     .await
             }
         }
+    }
+
+    /// Read-only list of GitHub check runs attached to `ref_sha` (first 100).
+    pub async fn commit_check_runs(
+        &self,
+        owner: &str,
+        repo: &str,
+        ref_sha: &str,
+    ) -> Result<Vec<CommitCheckRun>, ScmError> {
+        let path = format!(
+            "/repos/{}/{}/commits/{}/check-runs?per_page=100",
+            encode_segment(owner),
+            encode_segment(repo),
+            encode_segment(ref_sha),
+        );
+        let v = self.get(&path).await?;
+        serde_json::from_value(v["check_runs"].clone()).map_err(|e| {
+            ScmError::new(ScmErrorKind::Transient, format!("github `check_runs`: {e}"))
+        })
     }
 }

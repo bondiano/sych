@@ -214,6 +214,9 @@ pub struct RunFacts {
     pub semantic: Vec<crate::SemanticFacts>,
     pub syntax: Vec<SyntaxFacts>,
     pub ci: Vec<crate::CiFacts>,
+    /// Normalized GitHub check runs and GitLab job results bound to exact revisions and configs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ci_checks: Vec<crate::CiCheckRun>,
     /// Effects of the changed code on both sides and the registry bound to its implementation.
     #[serde(default)]
     pub ledger: EffectLedger,

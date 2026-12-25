@@ -192,8 +192,11 @@ does not take checkpoints — it is a deliberate repeat inference. Limitation: a
 
 ## CI evidence
 
-Repository policy (the `.sych/config.yaml` of the target tip) lists the expected reports (`ci.expected_reports`: id,
-`applies_to`, format). Where each one comes from is decided only by the connection's trusted server config — not by the job name:
+Repository policy (the `.sych/config.yaml` of the target tip) lists expected artifact reports (`ci.expected_reports`: id,
+`applies_to`, format) and optional expected check runs or GitLab jobs (`ci.expected_checks`: `name`, `applies_to`, optional
+`workflow`, `stage`, `toolchain`, `target`, `environment`, `command`, `features`, `config_files`, `require_artifact`). Where
+each artifact report or trusted check comes from is decided only by the connection's trusted server config — not by an
+untrusted job name:
 
 ```yaml
 scm:
@@ -208,13 +211,28 @@ scm:
           artifact: reports                   # exact artifact name
           path: junit.xml                     # entry in the zip
           checkout_manifest: sych-ci.json     # CiManifest with tested_oid; without it the checkout is not proven
+          expected_toolchain: rustc 1.94.1    # optional environment check
+          expected_target: x86_64-unknown-linux-gnu
+          expected_environment: ubuntu-24.04
+          command: cargo test --locked        # optional command/config check
+          expected_features: [default]
+          config_files: [Cargo.lock]          # hashed with workflow file on HEAD
+      ci_checks:
+        - check_name: unit-tests              # normalized via GET /commits/{sha}/check-runs
+          app_slug: github-actions            # optional trusted GitHub App slug
+          config_files: [.github/workflows/ci.yml]
       artifact_hosts: ["*.blob.core.windows.net", "*.actions.githubusercontent.com"]  # default
 ```
 
-The worker looks up the run by the exact `head_sha` (`GET /actions/runs?head_sha=`), workflow and event; the job — among the jobs of that
-`run_attempt`; the artifact — among the artifacts of that run. Not "the latest green pipeline of the branch". Download:
+The worker looks up the run by the exact `head_sha` (`GET /actions/runs?head_sha=`), workflow and event, selecting the
+latest run and `run_attempt` (`(run.id, run.run_attempt)`). The job is chosen from that exact attempt, and the artifact is
+matched by name and attempt creation time (`artifact.created_at >= job.started_at`, highest artifact ID) so an earlier failed
+attempt's upload never masks a retried attempt. Download:
 `GET /actions/artifacts/{id}/zip` responds with a redirect to signed storage — the request goes there **without** a token, only
-over https to a host from `artifact_hosts`; no more than 64 MiB.
+over https to a host from `artifact_hosts`; no more than 64 MiB. When `ci.expected_checks` or `ci_checks` are configured,
+the worker also reads `GET /repos/{owner}/{repo}/commits/{sha}/check-runs`, collapses retries by `(name, app_slug)` onto the
+latest check run (`retried_count`), and normalizes each check into a provider-neutral `CiCheckRun` alongside GitLab job
+normalization ([ADR 0004](adr/0004-ci-evidence-normalization-and-reuse.md)).
 
 The zip is read in memory and nothing is written to disk: any name with `..`, an absolute path, `\`, `:` or a symlink
 rejects the whole archive; no more than 1000 entries; decompression of a single entry stops at 32 MiB (zip bomb);
@@ -223,17 +241,25 @@ Cobertura and the project JSON manifest (`{"schema_version": 1, "commands": [{"n
 no more than 2000 records, XML — depth 64, external entities are not resolved (quick-xml does not read DTDs); paths outside the
 repository are dropped.
 
-**Binding.** The checkout manifest's `tested_oid`: equal to head — `SOURCE_HEAD`; a merge commit whose second parent is
-head (it is fetched into the mirror and its parents are read) — `MERGE_RESULT` with the target commit; otherwise, or without a manifest —
-`UNVERIFIED` (evidence `STALE`, gap `CI_BINDING_UNVERIFIED`). `CiOrigin` stores the provider instance/repository,
-workflow, run/attempt/job, event, the job's status and conclusion, `allow_failure` (GitHub does not report it — `null`, not
-`false`), execution/source-head/target/tested SHAs, the digests of the checkout manifest and the zip, artifact id/name, report path and
-time. Evidence is `AUTHENTICATED_CI`: this is provenance, not oracle independence (a limitation in the evidence);
+**Binding, matching and reuse.** The checkout manifest's `tested_oid` (or a GitLab merged-results pipeline SHA) is verified
+against the bare mirror's Git commit graph: equal to `head` — `SOURCE_HEAD`; a two-parent synthetic merge commit whose first
+parent equals the reviewed `target_tip` and whose second parent equals `head` — `MERGE_RESULT`; a merge commit whose first
+parent drifted from `target_tip` — `CI_STALE_MERGE_RESULT` (`Validity::Stale`, never valid evidence); octopus merges, missing
+manifests, or unknown commits — `UNVERIFIED` (`Validity::Stale`, gap `CI_BINDING_UNVERIFIED`). `CiOrigin` and `CiCheckRun`
+preserve validated `http(s)` links (`job_url`) to the original job or check run across evidence records, gaps, prompts and
+Markdown reports. Optional environment (`toolchain`, `target`, `environment`) and command/config expectations (`command`,
+`features`, and SHA-256 of the workflow and `config_files`) are checked before evidence is accepted or reused: mismatches
+produce `CI_ENV_MISMATCH` / `CI_CONFIG_MISMATCH` (`Validity::Stale`). On successors and local re-reviews (`#219`), prior CI
+evidence is reused (`reused_from` / `CI_REUSED_FROM`) **only** when revision (`head` and, for `MERGE_RESULT`, `target_tip`),
+environment and command/config identity match identically; any drift or deletion becomes an explicit `UNKNOWN` (`CI_*`) gap.
+Evidence is `AUTHENTICATED_CI`: this is provenance, not oracle independence (a limitation in the evidence);
 coverage is execution, not correctness of assertions; a test changed in the reviewed diff is flagged `TEST_CHANGED`.
 The job conclusion and the test results are counted separately: a failed job neither hides nor replaces JUnit.
 
 **Gaps** (each is a task gap: coverage `PARTIAL`, text in `unresolved_questions`): `CI_NOT_MAPPED`,
-`CI_JOB_MISSING`, `CI_JOB_INCOMPLETE`, `CI_JOB_SKIPPED`, `CI_JOB_CANCELLED`,
+`CI_JOB_MISSING`, `CI_JOB_INCOMPLETE`, `CI_JOB_SKIPPED`, `CI_JOB_CANCELLED`, `CI_INFRA_FAILURE` (GitHub `timed_out` /
+`startup_failure` / `stale` / `action_required`, GitLab runner/timeout/scheduler/API infrastructure `failure_reason`s),
+`CI_ALLOW_FAILURE_UNVERIFIED`, `CI_STALE_RESULT`, `CI_STALE_MERGE_RESULT`, `CI_ENV_MISMATCH`, `CI_CONFIG_MISMATCH`,
 `CI_ARTIFACT_MISSING`, `CI_ARTIFACT_EXPIRED`, `CI_ARCHIVE_REJECTED`, `CI_REPORT_MISSING`, `CI_REPORT_MALFORMED`,
 `CI_BINDING_UNVERIFIED`, `CI_UNAVAILABLE`. Before the evidence deadline, `CI_JOB_MISSING`/`CI_JOB_INCOMPLETE` keep
 waiting; after it — freeze with gaps, and a late report yields a successor. Freeze records the expected, the imported

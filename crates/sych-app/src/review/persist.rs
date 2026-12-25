@@ -36,7 +36,7 @@ impl Session<'_> {
                 self.budgets,
                 self.parent.run(),
                 result,
-                self.facts,
+                &self.facts,
                 meta,
                 analysis.as_ref().and_then(|a| a.deadline),
             )
@@ -58,7 +58,7 @@ impl Session<'_> {
             scope,
             result,
             self.fixture_paths,
-            self.facts,
+            &self.facts,
             compared,
         ));
     }

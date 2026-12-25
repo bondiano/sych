@@ -10,9 +10,14 @@ use crate::github::Secret;
 use crate::remote::{ApiReader, RemoteChange, change_intent, encode_segment, is_valid_oid};
 
 mod auth;
+mod ci;
 mod target;
 
 pub use auth::resolve_gitlab_token;
+pub use ci::{
+    GitlabJob, GitlabJobArtifactFile, GitlabJobEnvironment, GitlabJobPipeline, GitlabPipeline,
+    GitlabRunner,
+};
 pub use target::{GitlabTarget, GitlabTargetKind, parse_gitlab_target};
 
 /// HTTP Basic user of a git fetch with an OAuth or personal access token.
@@ -172,6 +177,7 @@ impl GitlabReader {
                 v["title"].as_str().unwrap_or_default(),
                 v["description"].as_str(),
             ),
+            project_id: Some(project.id),
         })
     }
 
@@ -194,6 +200,7 @@ impl GitlabReader {
             pull_number: None,
             pull_status: None,
             intent: None,
+            project_id: Some(project.id),
         })
     }
 
@@ -217,6 +224,7 @@ impl GitlabReader {
             pull_number: None,
             pull_status: None,
             intent: None,
+            project_id: Some(project.id),
         })
     }
 
@@ -233,5 +241,64 @@ impl GitlabReader {
                 two_dot,
             } => self.resolve_compare(project, base, head, *two_dot).await,
         }
+    }
+
+    /// Pipelines associated with merge request `iid` (includes branch pipelines AND merged-results
+    /// pipelines whose `sha` is a synthetic merge commit).
+    pub async fn mr_pipelines(
+        &self,
+        project_id: u64,
+        iid: u64,
+    ) -> Result<Vec<GitlabPipeline>, ScmError> {
+        let v = self
+            .api
+            .get(&format!(
+                "/projects/{project_id}/merge_requests/{iid}/pipelines?per_page=50"
+            ))
+            .await?;
+        serde_json::from_value(v).map_err(|e| {
+            ScmError::new(ScmErrorKind::Transient, format!("gitlab MR pipelines: {e}"))
+        })
+    }
+
+    /// Pipelines triggered directly on commit `sha` (for branch/compare targets without an MR).
+    pub async fn commit_pipelines(
+        &self,
+        project_id: u64,
+        sha: &str,
+    ) -> Result<Vec<GitlabPipeline>, ScmError> {
+        let v = self
+            .api
+            .get(&format!(
+                "/projects/{project_id}/pipelines?sha={}&per_page=20",
+                encode_segment(sha)
+            ))
+            .await?;
+        serde_json::from_value(v).map_err(|e| {
+            ScmError::new(
+                ScmErrorKind::Transient,
+                format!("gitlab commit pipelines: {e}"),
+            )
+        })
+    }
+
+    /// All jobs of `pipeline_id`, including retried instances so retry counts are exact.
+    pub async fn pipeline_jobs(
+        &self,
+        project_id: u64,
+        pipeline_id: u64,
+    ) -> Result<Vec<GitlabJob>, ScmError> {
+        let v = self
+            .api
+            .get(&format!(
+                "/projects/{project_id}/pipelines/{pipeline_id}/jobs?include_retried=true&per_page=100"
+            ))
+            .await?;
+        serde_json::from_value(v).map_err(|e| {
+            ScmError::new(
+                ScmErrorKind::Transient,
+                format!("gitlab pipeline jobs: {e}"),
+            )
+        })
     }
 }

@@ -246,3 +246,270 @@ async fn a_late_ci_successor_derives_its_own_evidence_and_leaves_the_parent_froz
         "the parent's frozen manifest does not change"
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_stale_merge_result_when_target_tip_advances_is_unmatched_and_stale() {
+    let w = world(Some(POLICY)).await;
+    let head = w.branch("src/b.rs");
+    // Merge commit built against the old target tip (`w.base`).
+    git(&w.origin, &["checkout", "-q", "-B", "merge", &w.base]);
+    git(
+        &w.origin,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "merge",
+            "-q",
+            "--no-ff",
+            "-m",
+            "stale merge",
+            &head,
+        ],
+    );
+    let old_merge = git(&w.origin, &["rev-parse", "HEAD"]);
+
+    // Advance main so target_tip moves ahead of the merge commit's parent 1.
+    git(&w.origin, &["checkout", "-q", "main"]);
+    let new_base = world::commit(&w.origin, "README.md", "target moved\n");
+
+    w.publish_ci(7, &head, "success", Some(&old_merge), JUNIT);
+    lock(&w.fake).jobs.get_mut(&7).expect("jobs")[0]["html_url"] =
+        json!("https://github.com/o/r/actions/runs/7/job/70");
+
+    w.open_pull(&head, &new_base, false);
+    w.pr_event("d-1", "opened", &head).await;
+    w.schedule(6).await;
+    assert!(w.engine.work_once().await.expect("work"));
+    let result = w.result(0).await;
+    assert_eq!(result.coverage, Coverage::Partial);
+    let gaps: Vec<_> = result
+        .unresolved_questions
+        .iter()
+        .filter(|q| q.starts_with("CI_"))
+        .collect();
+    assert!(
+        gaps.iter().any(|g| g.starts_with("CI_STALE_MERGE_RESULT")
+            && g.contains("https://github.com/o/r/actions/runs/7/job/70")),
+        "expected CI_STALE_MERGE_RESULT with job link, got: {gaps:?}"
+    );
+
+    let run = RunId(w.run_ids().await[0].parse().expect("uuid"));
+    let manifest: EvidenceManifest = w
+        .app
+        .storage
+        .load_artifact("local", run, "evidence_manifest")
+        .await
+        .expect("manifest");
+    let ext: Vec<Validity> = {
+        let mut out = Vec::new();
+        for r in manifest
+            .evidence
+            .iter()
+            .filter(|r| r.origin == EvidenceOrigin::ExternalInput)
+        {
+            let ev: Evidence = w
+                .app
+                .storage
+                .load_artifact("local", run, &format!("evidence/{}", r.evidence_id))
+                .await
+                .expect("evidence");
+            out.push(ev.validity);
+        }
+        out
+    };
+    assert_eq!(ext, [Validity::Stale]);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn retried_workflow_attempt_selects_latest_attempt_and_matching_artifact() {
+    let w = world(Some(POLICY)).await;
+    let head = w.branch("src/b.rs");
+    let manifest = json!({
+        "schema_version": 1,
+        "job": "ci/test",
+        "tested_oid": head,
+        "toolchain": "stable",
+        "target": "x86_64-unknown-linux-gnu",
+    })
+    .to_string();
+    let failing_junit = br#"<testsuites><testsuite name="s"><testcase name="flaky"><failure/></testcase></testsuite></testsuites>"#;
+    let passing_junit =
+        br#"<testsuites><testsuite name="s"><testcase name="flaky"/></testsuite></testsuites>"#;
+
+    {
+        let mut f = lock(&w.fake);
+        // Attempt 1 failed; attempt 2 succeeded on the same workflow run ID.
+        f.runs.push(json!({
+            "id": 9, "run_attempt": 1, "name": "CI", "path": ".github/workflows/ci.yml",
+            "event": "pull_request", "status": "completed", "conclusion": "failure", "head_sha": head,
+            "html_url": "https://github.com/o/r/actions/runs/9"
+        }));
+        f.runs.push(json!({
+            "id": 9, "run_attempt": 2, "name": "CI", "path": ".github/workflows/ci.yml",
+            "event": "pull_request", "status": "completed", "conclusion": "success", "head_sha": head,
+            "html_url": "https://github.com/o/r/actions/runs/9"
+        }));
+        f.jobs.insert(
+            9,
+            vec![
+                json!({
+                    "id": 91, "run_attempt": 1, "name": "test", "status": "completed",
+                    "conclusion": "failure", "head_sha": head,
+                    "started_at": "2026-01-01T00:00:00Z", "completed_at": "2026-01-01T00:02:00Z",
+                    "html_url": "https://github.com/o/r/actions/runs/9/job/91"
+                }),
+                json!({
+                    "id": 92, "run_attempt": 2, "name": "test", "status": "completed",
+                    "conclusion": "success", "head_sha": head,
+                    "started_at": "2026-01-01T00:05:00Z", "completed_at": "2026-01-01T00:07:00Z",
+                    "html_url": "https://github.com/o/r/actions/runs/9/job/92"
+                }),
+            ],
+        );
+        f.artifacts.insert(
+            9,
+            vec![
+                json!({
+                    "id": 901, "name": "reports", "expired": false, "size_in_bytes": 1,
+                    "created_at": "2026-01-01T00:02:00Z"
+                }),
+                json!({
+                    "id": 902, "name": "reports", "expired": false, "size_in_bytes": 1,
+                    "created_at": "2026-01-01T00:06:30Z"
+                }),
+            ],
+        );
+        f.blobs.insert(
+            901,
+            stored_zip(&[
+                ("junit.xml", failing_junit),
+                ("sych-ci.json", manifest.as_bytes()),
+            ]),
+        );
+        f.blobs.insert(
+            902,
+            stored_zip(&[
+                ("junit.xml", passing_junit),
+                ("sych-ci.json", manifest.as_bytes()),
+            ]),
+        );
+    }
+
+    let (_, gaps, ci) = review(&w, &head).await;
+    assert!(gaps.is_empty(), "{gaps:?}");
+    assert_eq!(ci, [(TrustClass::AuthenticatedCi, Validity::Valid)]);
+
+    let run = RunId(w.run_ids().await[0].parse().expect("uuid"));
+    let facts: sych_core::RunFacts = w
+        .app
+        .storage
+        .load_artifact("local", run, "facts")
+        .await
+        .expect("facts");
+    assert_eq!(facts.ci.len(), 1);
+    let origin = facts.ci[0].origin.as_ref().expect("origin");
+    assert_eq!(origin.run_attempt, 2);
+    assert_eq!(origin.job_id, 92);
+    assert_eq!(origin.artifact_id, 902);
+    assert!(origin.retried_count >= 1);
+    assert_eq!(
+        origin.job_url.as_deref(),
+        Some("https://github.com/o/r/actions/runs/9/job/92")
+    );
+    assert_eq!(facts.ci[0].tests[0].status, sych_core::TestStatus::Passed);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn github_infrastructure_failure_is_a_distinct_gap_with_job_link() {
+    let w = world(Some(POLICY)).await;
+    let head = w.branch("src/b.rs");
+    w.publish_ci(7, &head, "timed_out", Some(&head), JUNIT);
+    lock(&w.fake).jobs.get_mut(&7).expect("jobs")[0]["html_url"] =
+        json!("https://github.com/o/r/actions/runs/7/job/70");
+
+    let (coverage, gaps, ci) = review(&w, &head).await;
+    assert_eq!(coverage, Coverage::Partial);
+    assert!(
+        gaps.iter().any(|g| g.starts_with("CI_INFRA_FAILURE")
+            && g.contains("timed_out")
+            && g.contains("https://github.com/o/r/actions/runs/7/job/70")),
+        "{gaps:?}"
+    );
+    assert!(
+        ci.is_empty(),
+        "infrastructure failure must not yield valid evidence"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn expected_checks_normalize_github_check_runs_with_retries_and_skipped_gaps() {
+    let policy = "schema_version: 1\nci:\n  wait_seconds: 180\n  expected_checks:\n    \
+        - name: unit-tests\n      applies_to: [\"src/**\"]\n    \
+        - name: lint\n      applies_to: [\"src/**\"]\n";
+    let w = world(Some(policy)).await;
+    let head = w.branch("src/b.rs");
+    {
+        let mut f = lock(&w.fake);
+        f.check_runs.push(json!({
+            "id": 501, "name": "unit-tests", "head_sha": head,
+            "status": "completed", "conclusion": "failure",
+            "html_url": "https://github.com/o/r/actions/runs/5/job/501",
+            "app": {"id": 15368, "slug": "github-actions", "name": "GitHub Actions"}
+        }));
+        f.check_runs.push(json!({
+            "id": 502, "name": "unit-tests", "head_sha": head,
+            "status": "completed", "conclusion": "success",
+            "html_url": "https://github.com/o/r/actions/runs/5/job/502",
+            "app": {"id": 15368, "slug": "github-actions", "name": "GitHub Actions"}
+        }));
+        f.check_runs.push(json!({
+            "id": 503, "name": "lint", "head_sha": head,
+            "status": "completed", "conclusion": "skipped",
+            "html_url": "https://github.com/o/r/actions/runs/5/job/503",
+            "app": {"id": 15368, "slug": "github-actions", "name": "GitHub Actions"}
+        }));
+    }
+
+    let (coverage, gaps, ci) = review(&w, &head).await;
+    assert_eq!(
+        coverage,
+        Coverage::Partial,
+        "skipped check makes coverage partial"
+    );
+    assert!(
+        gaps.iter()
+            .any(|g| g.starts_with("CI_JOB_SKIPPED for report `lint`")
+                && g.contains("https://github.com/o/r/actions/runs/5/job/503")),
+        "{gaps:?}"
+    );
+    assert!(
+        ci.contains(&(TrustClass::AuthenticatedCi, Validity::Valid)),
+        "matched check run becomes valid external evidence: {ci:?}"
+    );
+    assert!(
+        ci.contains(&(TrustClass::AuthenticatedCi, Validity::Unavailable)),
+        "skipped check run becomes unavailable external evidence: {ci:?}"
+    );
+
+    let run = RunId(w.run_ids().await[0].parse().expect("uuid"));
+    let facts: sych_core::RunFacts = w
+        .app
+        .storage
+        .load_artifact("local", run, "facts")
+        .await
+        .expect("facts");
+    assert_eq!(facts.ci_checks.len(), 2);
+    let unit = facts
+        .ci_checks
+        .iter()
+        .find(|c| c.name == "unit-tests")
+        .expect("unit-tests");
+    assert!(unit.is_matched());
+    assert_eq!(unit.retried_count, 1);
+    assert_eq!(
+        unit.safe_job_url().as_deref(),
+        Some("https://github.com/o/r/actions/runs/5/job/502")
+    );
+}

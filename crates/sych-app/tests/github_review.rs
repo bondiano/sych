@@ -28,6 +28,8 @@ use server::{
 mod fixture;
 #[path = "github_review/gitlab.rs"]
 mod gitlab;
+#[path = "github_review/gitlab_ci.rs"]
+mod gitlab_ci;
 #[path = "github_review/regressions.rs"]
 mod regressions;
 #[path = "github_review/server.rs"]

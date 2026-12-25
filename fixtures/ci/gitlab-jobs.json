@@ -1,0 +1,86 @@
+{
+  "pipelines": [
+    {
+      "id": 700,
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ref": "refs/merge-requests/7/head",
+      "status": "failed",
+      "source": "merge_request_event",
+      "web_url": "https://gitlab.example/acme/shop/-/pipelines/700"
+    }
+  ],
+  "jobs": [
+    {
+      "id": 7001,
+      "name": "unit",
+      "stage": "test",
+      "status": "failed",
+      "allow_failure": false,
+      "failure_reason": "runner_system_failure",
+      "web_url": "https://gitlab.example/acme/shop/-/jobs/7001",
+      "ref": "refs/merge-requests/7/head",
+      "pipeline": { "id": 700, "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ref": "refs/merge-requests/7/head", "source": "merge_request_event" }
+    },
+    {
+      "id": 7002,
+      "name": "unit",
+      "stage": "test",
+      "status": "success",
+      "allow_failure": false,
+      "failure_reason": null,
+      "web_url": "https://gitlab.example/acme/shop/-/jobs/7002",
+      "ref": "refs/merge-requests/7/head",
+      "artifacts_file": { "filename": "artifacts.zip", "size": 1024 },
+      "artifacts_expire_at": "2030-01-01T00:00:00Z",
+      "runner": { "description": "shared-linux-1", "tag_list": ["docker", "linux"] },
+      "environment": { "name": "ci" },
+      "pipeline": { "id": 700, "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ref": "refs/merge-requests/7/head", "source": "merge_request_event" }
+    },
+    {
+      "id": 7003,
+      "name": "infra-flaky",
+      "stage": "test",
+      "status": "failed",
+      "allow_failure": false,
+      "failure_reason": "runner_system_failure",
+      "web_url": "https://gitlab.example/acme/shop/-/jobs/7003",
+      "ref": "refs/merge-requests/7/head",
+      "pipeline": { "id": 700, "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ref": "refs/merge-requests/7/head", "source": "merge_request_event" }
+    },
+    {
+      "id": 7004,
+      "name": "soft-lint",
+      "stage": "lint",
+      "status": "failed",
+      "allow_failure": true,
+      "failure_reason": "script_failure",
+      "web_url": "https://gitlab.example/acme/shop/-/jobs/7004",
+      "ref": "refs/merge-requests/7/head",
+      "pipeline": { "id": 700, "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ref": "refs/merge-requests/7/head", "source": "merge_request_event" }
+    },
+    {
+      "id": 7005,
+      "name": "e2e-manual",
+      "stage": "verify",
+      "status": "manual",
+      "allow_failure": true,
+      "failure_reason": null,
+      "web_url": "https://gitlab.example/acme/shop/-/jobs/7005",
+      "ref": "refs/merge-requests/7/head",
+      "pipeline": { "id": 700, "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ref": "refs/merge-requests/7/head", "source": "merge_request_event" }
+    },
+    {
+      "id": 7006,
+      "name": "expired-report",
+      "stage": "test",
+      "status": "success",
+      "allow_failure": false,
+      "failure_reason": null,
+      "web_url": "https://gitlab.example/acme/shop/-/jobs/7006",
+      "ref": "refs/merge-requests/7/head",
+      "artifacts_file": { "filename": "junit.zip", "size": 512 },
+      "artifacts_expire_at": "2020-01-01T00:00:00Z",
+      "pipeline": { "id": 700, "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ref": "refs/merge-requests/7/head", "source": "merge_request_event" }
+    }
+  ]
+}

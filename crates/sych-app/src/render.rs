@@ -14,7 +14,7 @@ use sych_core::deploy_context::DeployContextFacts;
 use sych_core::effects::EffectLedger;
 use sych_core::error_contract::ErrorContractFacts;
 use sych_core::{
-    CiFacts, CodeRef, DiffManifest, Evidence, EvidenceManifest, ExternalInputManifest,
+    CiCheckRun, CiFacts, CodeRef, DiffManifest, Evidence, EvidenceManifest, ExternalInputManifest,
     HistoryFinding, LintFacts, Obligation, ObligationStatus, PolicySnapshot, PolicySource,
     ProjectHistory, PullRequestStatus, ReportCodeLinks, ReportFinding, ReportView, ReviewResult,
     ReviewTarget, SchemaVersion, SemanticFacts, Severity, SnapshotHeadKind, SourceSnapshot,
@@ -45,6 +45,9 @@ pub struct Report {
     pub semantic_facts: Vec<SemanticFacts>,
     pub syntax_facts: Vec<SyntaxFacts>,
     pub ci_facts: Vec<CiFacts>,
+    /// Normalized GitHub check runs and GitLab job results bound to exact revisions and configs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ci_checks: Vec<CiCheckRun>,
     /// Effects of the changed code, matched base to head, and the bound registry.
     #[serde(default)]
     pub effect_ledger: EffectLedger,
@@ -87,12 +90,14 @@ pub enum ReportFormat {
 }
 
 mod architecture;
+mod ci;
 mod db_schema;
 mod deploy_context;
 mod error_contract;
 mod project;
 
 use architecture::{architecture, explanation};
+use ci::ci_evidence;
 use db_schema::db_schema;
 use deploy_context::deploy_context;
 use error_contract::error_contracts;
@@ -873,6 +878,7 @@ pub fn markdown(report: &Report, view: &ReportView) -> String {
     db_schema(&mut out, &report.db_schema_facts);
     error_contracts(&mut out, report.error_contract_facts.as_ref());
     deploy_context(&mut out, report.deploy_context_facts.as_ref());
+    ci_evidence(&mut out, &report.ci_facts, &report.ci_checks);
     out.push_str("\n## Gaps\n\n");
     list(
         &mut out,

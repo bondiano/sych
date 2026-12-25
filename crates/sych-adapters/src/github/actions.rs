@@ -20,6 +20,7 @@ pub struct WorkflowRun {
     pub status: Option<String>,
     pub conclusion: Option<String>,
     pub head_sha: String,
+    pub html_url: Option<String>,
     pub created_at: Option<String>,
     pub updated_at: Option<String>,
 }
@@ -31,6 +32,8 @@ pub struct Job {
     pub status: String,
     pub conclusion: Option<String>,
     pub head_sha: String,
+    pub html_url: Option<String>,
+    pub runner_name: Option<String>,
     pub started_at: Option<String>,
     pub completed_at: Option<String>,
 }
@@ -41,6 +44,44 @@ pub struct Artifact {
     pub name: String,
     pub expired: bool,
     pub size_in_bytes: u64,
+    pub created_at: Option<String>,
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CheckRunApp {
+    pub id: Option<u64>,
+    pub slug: Option<String>,
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CheckRunSuite {
+    pub id: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CheckRunOutput {
+    pub title: Option<String>,
+    pub summary: Option<String>,
+}
+
+/// Full GitHub Check Run returned by `GET /repos/{owner}/{repo}/commits/{ref}/check-runs`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CommitCheckRun {
+    pub id: u64,
+    pub name: String,
+    pub head_sha: String,
+    pub status: String,
+    pub conclusion: Option<String>,
+    pub html_url: Option<String>,
+    pub details_url: Option<String>,
+    pub external_id: Option<String>,
+    pub started_at: Option<String>,
+    pub completed_at: Option<String>,
+    pub app: Option<CheckRunApp>,
+    pub check_suite: Option<CheckRunSuite>,
+    pub output: Option<CheckRunOutput>,
 }
 
 fn field<T: for<'de> Deserialize<'de>>(v: &Value, key: &str) -> Result<Vec<T>, ScmError> {
@@ -104,6 +145,22 @@ impl Github {
             )
             .await?;
         field(&v, "artifacts")
+    }
+
+    /// Check runs recorded on `ref_sha` (first 100), for normalizing CI check status and job links.
+    pub async fn commit_check_runs(
+        &self,
+        repo: &str,
+        ref_sha: &str,
+        token: &Secret,
+    ) -> Result<Vec<CommitCheckRun>, ScmError> {
+        let v: Value = self
+            .get(
+                &format!("/repos/{repo}/commits/{ref_sha}/check-runs?per_page=100"),
+                token,
+            )
+            .await?;
+        field(&v, "check_runs")
     }
 
     /// The artifact zip, at most `max_bytes`. GitHub answers with a redirect to signed storage:

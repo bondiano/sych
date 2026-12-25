@@ -22,14 +22,14 @@ use super::server::{CANARY_TOKEN, INLINE_BODY_SECRET, MockState, SharedState, sp
 use super::{verify_no_secret_leaks_anywhere, verify_prompt_intent_isolation};
 
 /// Clears every ambient GitLab credential, so only the fake `glab` can supply one.
-const NO_GITLAB_ENV: [(&str, Option<&str>); 3] = [
+pub(super) const NO_GITLAB_ENV: [(&str, Option<&str>); 3] = [
     ("GITLAB_TOKEN", None),
     ("GITLAB_HOST", None),
     ("GL_HOST", None),
 ];
 
 #[cfg(unix)]
-fn install_fake_glab(dir: &Path, token: &str) -> (PathBuf, String) {
+pub(super) fn install_fake_glab(dir: &Path, token: &str) -> (PathBuf, String) {
     use std::os::unix::fs::PermissionsExt;
 
     let bin = dir.join("fake-glab-bin");
@@ -46,7 +46,11 @@ fn install_fake_glab(dir: &Path, token: &str) -> (PathBuf, String) {
     (log, format!("{}:{orig_path}", bin.display()))
 }
 
-fn merge_request(fixture: &RepoFixture, state: &str, source_project: Option<u64>) -> Value {
+pub(super) fn merge_request(
+    fixture: &RepoFixture,
+    state: &str,
+    source_project: Option<u64>,
+) -> Value {
     json!({
         "iid": 7,
         "state": state,

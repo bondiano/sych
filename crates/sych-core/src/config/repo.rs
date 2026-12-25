@@ -163,11 +163,47 @@ pub struct ExpectedReport {
     pub required_for: Vec<String>,
 }
 
+/// An expected CI check run (GitHub) or job (GitLab) with optional environment and command/config
+/// identity requirements; omitted from policy snapshots when `expected_checks` is empty.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExpectedCheck {
+    /// Exact check run name (GitHub) or job name (GitLab).
+    pub name: String,
+    #[serde(default)]
+    pub applies_to: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toolchain: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
+    /// Repository-relative CI config paths (e.g. `.github/workflows/ci.yml`, `.gitlab-ci.yml`)
+    /// hashed from the pinned snapshot to detect configuration drift on reuse.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub config_files: Vec<String>,
+    /// Require the job to have uploaded an active artifact; missing/expired artifacts become UNKNOWN.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub require_artifact: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct CiSettings {
     pub wait_seconds: u32,
     pub expected_reports: Vec<ExpectedReport>,
+    /// Normalized GitHub check runs or GitLab jobs expected for matching revisions and configs.
+    /// Skipped when empty so existing policy hashes remain unchanged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expected_checks: Vec<ExpectedCheck>,
 }
 
 impl Default for CiSettings {
@@ -175,6 +211,7 @@ impl Default for CiSettings {
         Self {
             wait_seconds: 180,
             expected_reports: Vec::new(),
+            expected_checks: Vec::new(),
         }
     }
 }
@@ -387,6 +424,12 @@ impl RepoConfig {
             );
         }
 
+        self.validate_ci(p);
+        self.review_depth.validate(server, p);
+        self.deploy_context.validate(p);
+    }
+
+    fn validate_ci(&self, p: &mut Problems<'_>) {
         for (i, report) in self.ci.expected_reports.iter().enumerate() {
             p.check(
                 !report.id.is_empty() && !report.applies_to.is_empty(),
@@ -395,7 +438,29 @@ impl RepoConfig {
             );
         }
 
-        self.review_depth.validate(server, p);
-        self.deploy_context.validate(p);
+        for (i, check) in self.ci.expected_checks.iter().enumerate() {
+            p.check(
+                !check.name.trim().is_empty(),
+                format!("ci.expected_checks[{i}].name"),
+                "must be a non-empty check or job name",
+            );
+            p.check(
+                self.ci
+                    .expected_checks
+                    .iter()
+                    .filter(|o| o.name == check.name)
+                    .count()
+                    == 1,
+                format!("ci.expected_checks[{i}].name"),
+                "duplicate expected check name",
+            );
+            for (j, file) in check.config_files.iter().enumerate() {
+                p.check(
+                    file.parse::<RepoPath>().is_ok(),
+                    format!("ci.expected_checks[{i}].config_files[{j}]"),
+                    "must be a valid repository-relative path",
+                );
+            }
+        }
     }
 }

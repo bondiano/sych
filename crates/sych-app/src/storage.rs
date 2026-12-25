@@ -244,6 +244,7 @@ pub async fn report_of(
         semantic_facts: facts.semantic,
         syntax_facts: facts.syntax,
         ci_facts: facts.ci,
+        ci_checks: facts.ci_checks,
         effect_ledger: facts.ledger,
         lint_facts: facts.lint,
         architecture_facts: facts.architecture,

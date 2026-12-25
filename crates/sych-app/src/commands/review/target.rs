@@ -15,11 +15,12 @@ use sych_adapters::gitlab::{
 };
 use sych_adapters::remote::RemoteChange;
 use sych_core::scm::{ScmError, ScmErrorKind};
-use sych_core::{ReportCodeProvider, ReviewTarget, Timestamp};
+use sych_core::{CiProvider, ReportCodeProvider, ReviewTarget, Timestamp};
 use sych_storage::StoreConfig;
 
 use crate::args::{Comparison, ReviewArguments};
 use crate::errors::Failure;
+use crate::review::RemoteCiContext;
 use crate::server::mirrors;
 use crate::storage::{block_on, load_local_store_config};
 
@@ -31,6 +32,7 @@ pub(super) struct RemoteReview {
     pub target_ref: Option<String>,
     pub head_ref: Option<String>,
     pub intent: Option<String>,
+    pub ci: RemoteCiContext,
 }
 
 pub(super) struct ResolvedTarget {
@@ -45,6 +47,7 @@ struct Source<'a> {
     http_port: Option<u16>,
     connection: &'a str,
     base_url: &'a str,
+    api_base: &'a str,
     clone_url: &'a str,
     /// The owner (or group path) and the repository (or project), as a local clone's remote
     /// names them.
@@ -66,6 +69,7 @@ impl<'a> Source<'a> {
             http_port: t.http_port,
             connection: &t.connection,
             base_url: &t.base_url,
+            api_base: &t.api_base,
             clone_url: &t.clone_url,
             owner: &t.owner,
             repo: &t.repo,
@@ -86,6 +90,7 @@ impl<'a> Source<'a> {
             http_port: t.http_port,
             connection: &t.connection,
             base_url: &t.base_url,
+            api_base: &t.api_base,
             clone_url: &t.clone_url,
             owner,
             repo,
@@ -296,7 +301,7 @@ fn fetch_remote(
         target: ReviewTarget {
             provider: source.provider,
             base_url: source.base_url.to_owned(),
-            repository: resolved.full_name,
+            repository: resolved.full_name.clone(),
             url: source.url.to_owned(),
             pull_request: resolved.pull_number,
             pull_request_status: resolved.pull_status,
@@ -307,6 +312,22 @@ fn fetch_remote(
         target_ref: resolved.base_ref,
         head_ref: resolved.head_ref,
         intent: resolved.intent,
+        ci: RemoteCiContext {
+            provider: match source.provider {
+                ReportCodeProvider::Github => CiProvider::Github,
+                ReportCodeProvider::Gitlab => CiProvider::Gitlab,
+            },
+            host: source.host.to_owned(),
+            api_base: source.api_base.to_owned(),
+            clone_url: source.clone_url.to_owned(),
+            fetch_user: source.fetch_user,
+            repository: resolved.full_name,
+            owner: source.owner.to_owned(),
+            repo: source.repo.to_owned(),
+            project_id: resolved.project_id,
+            pull_number: resolved.pull_number,
+            token: token.cloned(),
+        },
     };
 
     Ok(ResolvedTarget {

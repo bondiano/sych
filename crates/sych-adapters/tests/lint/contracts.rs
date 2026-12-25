@@ -118,6 +118,7 @@ pub fn empty_facts(lint: Vec<LintFacts>) -> RunFacts {
         semantic: Vec::new(),
         syntax: Vec::new(),
         ci: Vec::new(),
+        ci_checks: Vec::new(),
         ledger: EffectLedger::default(),
         lint,
         architecture: Vec::new(),
