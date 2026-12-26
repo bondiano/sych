@@ -329,6 +329,8 @@ pub async fn run_invariants_engine(
         fork: HeadFork::from_bool(opts.fork),
         isolated_runner: None,
         cancel_flag: None,
+        requirements: None,
+        redactor: sych_core::Redactor::builtin(),
     };
     let outcome = engine.run().await;
     drop(engine);

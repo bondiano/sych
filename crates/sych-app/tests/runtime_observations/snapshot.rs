@@ -109,6 +109,7 @@ fn empty_report_with_comparison(cmp: ObservationComparison) -> render::Report {
         project_history: None,
         project_review: None,
         kept_check_results: Vec::new(),
+        requirements_check: None,
     };
     render::Report {
         snapshot: None,

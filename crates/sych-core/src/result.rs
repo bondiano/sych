@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{BillingKind, Enforcement};
 use crate::kept_checks::KeptCheckReplayResult;
+use crate::requirements::RequirementsReport;
 use crate::{
     Candidate, Coverage, EvidenceManifestId, ExecutionOutcome, Finding, FindingId, MicroUsd,
     Obligation, ObligationId, PolicySnapshotId, ProjectHistory, ProjectReviewMeta, Recommendation,
@@ -216,4 +217,7 @@ pub struct ReviewResult {
     /// Outcomes of replaying active kept regression checks on this revision (`#362`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept_check_results: Vec<KeptCheckReplayResult>,
+    /// Advisory per-criterion task requirements verification (`#363`), when `--requirements-file` was provided.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requirements_check: Option<RequirementsReport>,
 }

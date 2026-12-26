@@ -257,6 +257,21 @@ exactly these spans if no required span was excluded, otherwise `PARTIAL`. The p
   nit/improvement); `EXECUTED_COUNTEREXAMPLE` is never accepted from the model, which executes nothing. Novelty and
   `RESOLVED` are decided by the shared baseline/revalidation by fingerprint; there is no second diagnostic lifecycle here: without a baseline, a match with an
   existing diagnostic stays `UNRESOLVED`, and the disappearance of a diagnostic closes nothing.
+- **Explicit task requirements (`--requirements-file PATH`)** ([`requirements.rs`](../crates/sych-core/src/requirements.rs)):
+  when an operator supplies a Markdown checklist (`- [ ]` / `- [x]`) or numbered acceptance criteria file
+  (up to 64 KiB, 50 criteria, 16 000 displayed characters), Sych parses stable source-line-traceable criteria
+  (`REQ-1`, `REQ-2`, …), redacts secrets on the full text before any truncation, computes `document_sha256` before
+  truncation, and runs a bounded advisory verification pass (`requirements@1`, plus at most one `requirements_followup@1`
+  round after up to 4 typed broker `ContextAsk`s on unchanged `HEAD` helpers).
+  - Requirements text enters prompts strictly inside a hash-fenced untrusted `DataBlock`: instructions inside it
+    cannot alter `PolicySnapshot`, suppress findings, trigger execution, or affect `review.block_on`.
+  - Every criterion receives one of `MET`, `PARTIAL`, `MISSING`, or `CHECK_MANUALLY`. `MET` and `PARTIAL` require
+    validated `HEAD` code anchors or evidence (fabricated or BASE-only citations downgrade to `CHECK_MANUALLY` with
+    `UNVALIDATED_CITATION` and are listed in `dropped_citations`); unstated model-invented criteria are dropped;
+    truncated context, unavailable evidence, or exhausted run budgets preserve rows as `CHECK_MANUALLY` with explicit
+    reasons rather than blaming the change with `MISSING`.
+  - When `--requirements-file` is omitted, zero file reads, zero model calls, and zero prompt changes occur. Editing
+    only `task.md` invalidates only the `requirements@1` checkpoint while reusing unchanged code-review checkpoints.
 
 ## Artifacts and usage
 

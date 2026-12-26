@@ -79,6 +79,17 @@
         }
       ]
     },
+    "requirements_check": {
+      "description": "Advisory per-criterion task requirements verification (`#363`), when `--requirements-file` was provided.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RequirementsReport"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "runtime_comparisons": {
       "description": "Bounded structured runtime observation comparisons (`DIFF_BASE` vs `HEAD`), when collected.",
       "type": "array",
@@ -1386,6 +1397,26 @@
       },
       "additionalProperties": false
     },
+    "LineRange": {
+      "description": "1-based inclusive source line range inside the requirements Markdown file.",
+      "type": "object",
+      "properties": {
+        "end": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ]
+    },
     "MaskedFieldAudit": {
       "description": "Audit entry recording every volatile-field masking decision (applied or refused).",
       "type": "object",
@@ -2653,6 +2684,123 @@
         "id",
         "verification_status",
         "limitations"
+      ]
+    },
+    "RequirementAssessmentRow": {
+      "description": "Evidence-backed assessment of one parsed task requirement criterion.",
+      "type": "object",
+      "properties": {
+        "anchors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CodeRef"
+          }
+        },
+        "criterion_id": {
+          "type": "string"
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "manual_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rationale": {
+          "type": "string"
+        },
+        "remaining_question": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_lines": {
+          "$ref": "#/$defs/LineRange"
+        },
+        "status": {
+          "$ref": "#/$defs/RequirementStatus"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "criterion_id",
+        "source_lines",
+        "text",
+        "status",
+        "rationale"
+      ]
+    },
+    "RequirementStatus": {
+      "description": "Machine-readable assessment status of one explicit task requirement.",
+      "type": "string",
+      "enum": [
+        "MET",
+        "PARTIAL",
+        "MISSING",
+        "CHECK_MANUALLY"
+      ]
+    },
+    "RequirementsReport": {
+      "description": "Advisory per-criterion task requirements verification report attached to [`crate::ReviewResult`].",
+      "type": "object",
+      "properties": {
+        "criteria_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "document_sha256": {
+          "$ref": "#/$defs/Sha256Digest"
+        },
+        "dropped_citations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RequirementAssessmentRow"
+          }
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "source_label": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "truncation_note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "document_sha256",
+        "source_label",
+        "criteria_count",
+        "rows"
       ]
     },
     "ReviewDepthMode": {

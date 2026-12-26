@@ -200,6 +200,8 @@ pub async fn run_engine(
         fork: HeadFork::SameRepo,
         isolated_runner: None,
         cancel_flag: None,
+        requirements: None,
+        redactor: sych_core::Redactor::builtin(),
     };
     let outcome = engine.run().await;
     let calls = provider.calls.borrow().clone();

@@ -411,6 +411,8 @@ pub async fn run_reusing(
         fork: HeadFork::SameRepo,
         isolated_runner: None,
         cancel_flag: None,
+        requirements: None,
+        redactor: sych_core::Redactor::builtin(),
     };
     let outcome = match replay {
         Some(frozen) => Box::pin(engine.replay(frozen)).await,

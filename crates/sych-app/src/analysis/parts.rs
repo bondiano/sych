@@ -107,6 +107,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             extra_evidence: Vec::new(),
             extra_decisions: Vec::new(),
             extra_comparisons: Vec::new(),
+            requirements_check: None,
         }
     }
 
@@ -468,6 +469,10 @@ impl Outcome {
                 self.extra_evidence.push(ev);
             }
         }
+        if part.requirements_check.is_some() {
+            self.requirements_check = part.requirements_check;
+        }
+
         self.extra_decisions.extend(part.extra_decisions);
         self.extra_comparisons.extend(part.extra_comparisons);
     }
