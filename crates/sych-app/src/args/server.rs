@@ -86,3 +86,64 @@ pub struct CachePruneArguments {
     #[arg(long)]
     pub config: Option<PathBuf>,
 }
+
+#[derive(clap::Subcommand)]
+pub enum KeptChecksCommands {
+    /// List kept regression checks of a repository
+    List(KeptChecksListArguments),
+    /// Persist a confirmed executed regression finding as a kept check
+    Keep(KeptChecksKeepArguments),
+    /// Retire an active kept check with an audit reason
+    Retire(KeptChecksRetireArguments),
+}
+
+#[derive(clap::Args)]
+pub struct KeptChecksListArguments {
+    #[arg(long)]
+    pub config: PathBuf,
+    /// Numeric repository id
+    #[arg(long)]
+    pub repository: i64,
+    /// Configured API client this action is taken as
+    #[arg(long = "as", value_name = "CLIENT")]
+    pub actor: String,
+    /// Optional state filter (`ACTIVE` or `RETIRED`)
+    #[arg(long, value_parser = ["ACTIVE", "RETIRED"])]
+    pub state: Option<String>,
+}
+
+#[derive(clap::Args)]
+pub struct KeptChecksKeepArguments {
+    #[arg(long)]
+    pub config: PathBuf,
+    /// Numeric repository id
+    #[arg(long)]
+    pub repository: i64,
+    /// Completed review run UUID containing the confirmed executed regression
+    #[arg(long)]
+    pub run: String,
+    /// Stable finding UUID within `--run`
+    #[arg(long)]
+    pub finding: String,
+    /// Optional scope glob overrides (repeatable)
+    #[arg(long = "scope")]
+    pub scope_paths: Vec<String>,
+    /// Configured API client with maintainer role
+    #[arg(long = "as", value_name = "CLIENT")]
+    pub actor: String,
+}
+
+#[derive(clap::Args)]
+pub struct KeptChecksRetireArguments {
+    #[arg(long)]
+    pub config: PathBuf,
+    /// Kept check UUID to retire
+    #[arg(long)]
+    pub check: String,
+    /// Audit reason recorded when retiring the check
+    #[arg(long)]
+    pub reason: String,
+    /// Configured API client with maintainer role
+    #[arg(long = "as", value_name = "CLIENT")]
+    pub actor: String,
+}

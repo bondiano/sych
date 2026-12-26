@@ -16,6 +16,7 @@ pub mod eval_run;
 pub mod eval_validate;
 pub mod explain;
 pub mod handoff;
+pub mod kept_checks;
 pub mod prompt;
 pub mod reconcile;
 pub mod review;

@@ -90,6 +90,8 @@ pub enum IntentKind {
     Stop,
     /// Marks findings dismissed; never a run.
     Dismiss,
+    /// Persists a confirmed executed regression scenario for replay; never a run.
+    Keep,
 }
 
 impl IntentKind {
@@ -103,6 +105,8 @@ impl IntentKind {
             "COMMAND_STOP" => Self::Stop,
             // One intent per comment (`COMMAND_DISMISS:<inbox id>`), so none coalesce.
             k if k.starts_with("COMMAND_DISMISS") => Self::Dismiss,
+            // One intent per comment (`COMMAND_KEEP:<inbox id>`), so none coalesce.
+            k if k.starts_with("COMMAND_KEEP") => Self::Keep,
             _ => return None,
         })
     }
@@ -155,7 +159,7 @@ pub fn decide(
 
     match kind {
         IntentKind::Close => skip("REOPENED_BEFORE_CLOSE_WAS_HANDLED"),
-        IntentKind::Dismiss => skip("NOT_A_RUN"),
+        IntentKind::Dismiss | IntentKind::Keep => skip("NOT_A_RUN"),
         IntentKind::Stop => match actor {
             Some(_) if latest.is_some_and(|l| l.active) => Decision::Cancel {
                 reason: "STOP_COMMAND".into(),

@@ -1108,6 +1108,56 @@
           }
         ]
       },
+      "ComparisonPolicy": {
+        "additionalProperties": false,
+        "description": "Versioned policy bounding repeated `DIFF_BASE` / `HEAD` runtime rounds and volatile masking.",
+        "properties": {
+          "confirm_head_rounds": {
+            "default": 2,
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "eligible_volatile_fields": {
+            "description": "Scalar field names (or `observation_id.field`) eligible for audited volatile masking.\nFields referenced by an explicit [`RuntimeExpectation`] are never masked.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "initial_base_rounds": {
+            "default": 2,
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "initial_head_rounds": {
+            "default": 1,
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_rounds_per_side": {
+            "default": 4,
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_total_elapsed_ms": {
+            "default": 120000,
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "schema_version": {
+            "$ref": "#/components/schemas/SchemaVersion"
+          }
+        },
+        "required": [
+          "schema_version"
+        ],
+        "type": "object"
+      },
       "Completeness": {
         "enum": [
           "COMPLETE_FOR_QUERY",
@@ -1370,6 +1420,49 @@
           "day",
           "runs",
           "partial"
+        ],
+        "type": "object"
+      },
+      "CreateKeptCheckRequest": {
+        "additionalProperties": false,
+        "description": "`POST /v1/repositories/{id}/kept-checks`: persist an eligible confirmed regression finding.",
+        "properties": {
+          "finding_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "scope_paths": {
+            "description": "Optional explicit scope globs overriding the finding's changed anchor paths.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id",
+          "finding_id"
+        ],
+        "type": "object"
+      },
+      "CreateKeptCheckResponse": {
+        "description": "Response of `POST /v1/repositories/{id}/kept-checks`.",
+        "properties": {
+          "check": {
+            "$ref": "#/components/schemas/KeptCheck"
+          },
+          "deduplicated": {
+            "description": "`true` when an equivalent active check already existed and was returned without creating a duplicate.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "check",
+          "deduplicated"
         ],
         "type": "object"
       },
@@ -2954,6 +3047,17 @@
             ],
             "description": "Source-backed business-invariant linkage when confirmed from the invariant pass."
           },
+          "kept_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeptCheckOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kept regression check provenance when emitted by replaying a saved regression scenario."
+          },
           "lifecycle": {
             "$ref": "#/components/schemas/Lifecycle"
           },
@@ -4056,6 +4160,414 @@
           "category",
           "judgement",
           "count"
+        ],
+        "type": "object"
+      },
+      "KeptCheck": {
+        "additionalProperties": false,
+        "description": "Persisted kept regression check scoped strictly to one tenant, repository, and access scope.",
+        "properties": {
+          "access_scope": {
+            "type": "string"
+          },
+          "check_id": {
+            "$ref": "#/components/schemas/KeptCheckId"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "dedup_key": {
+            "$ref": "#/components/schemas/Sha256Digest"
+          },
+          "profile_image_digest": {
+            "type": "string"
+          },
+          "profile_name": {
+            "type": "string"
+          },
+          "repository_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "retired_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retired_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retired_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scenario": {
+            "$ref": "#/components/schemas/KeptScenario"
+          },
+          "schema_version": {
+            "$ref": "#/components/schemas/SchemaVersion"
+          },
+          "scope_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source_base_oid": {
+            "type": "string"
+          },
+          "source_change_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source_change_number": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source_finding_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "source_fingerprint": {
+            "$ref": "#/components/schemas/Sha256Digest"
+          },
+          "source_head_oid": {
+            "type": "string"
+          },
+          "source_result_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "source_run_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/KeptCheckState"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "check_id",
+          "repository_id",
+          "access_scope",
+          "dedup_key",
+          "state",
+          "title",
+          "profile_name",
+          "profile_image_digest",
+          "scenario",
+          "scope_paths",
+          "source_head_oid",
+          "source_base_oid",
+          "source_run_id",
+          "source_result_id",
+          "source_finding_id",
+          "source_fingerprint",
+          "created_by",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "KeptCheckId": {
+        "description": "Persistent kept regression scenario check (`#362`).",
+        "format": "uuid",
+        "type": "string"
+      },
+      "KeptCheckInconclusiveReason": {
+        "description": "Concrete reason a kept check replay could not reach a definitive pass/regression/stale outcome.",
+        "enum": [
+          "FLAKY_BASE",
+          "FLAKY_HEAD",
+          "MISSING_ROUNDS",
+          "RESET_FAILED",
+          "INCOMPATIBLE_ENVIRONMENT",
+          "INFRASTRUCTURE_FAILURE",
+          "PARSE_FAILED",
+          "BUDGET_EXHAUSTED",
+          "TIME_LIMIT_REACHED",
+          "CANCELLED",
+          "SUPERSEDED",
+          "COMPARISON_GAP"
+        ],
+        "type": "string"
+      },
+      "KeptCheckListResponse": {
+        "description": "Response of `GET /v1/repositories/{id}/kept-checks`.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/KeptCheck"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "KeptCheckOrigin": {
+        "additionalProperties": false,
+        "description": "Provenance attached to a [`crate::Finding`] emitted when replaying a kept regression scenario.",
+        "properties": {
+          "check_id": {
+            "$ref": "#/components/schemas/KeptCheckId"
+          },
+          "source_change_number": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source_finding_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "source_head_oid": {
+            "type": "string"
+          },
+          "source_result_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "source_run_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check_id",
+          "source_finding_id",
+          "source_head_oid",
+          "source_run_id",
+          "source_result_id"
+        ],
+        "type": "object"
+      },
+      "KeptCheckReplayResult": {
+        "additionalProperties": false,
+        "description": "Outcome recorded on `ReviewResult.kept_check_results` and rendered in reports and summaries.",
+        "properties": {
+          "check_id": {
+            "$ref": "#/components/schemas/KeptCheckId"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "evidence_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source_change_number": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source_finding_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "source_head_oid": {
+            "type": "string"
+          },
+          "source_run_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/KeptCheckReplayStatus"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "check_id",
+          "title",
+          "status",
+          "source_finding_id",
+          "source_head_oid",
+          "source_run_id",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "KeptCheckReplayStatus": {
+        "description": "Terminal classification of replaying one kept check on a later pull request.",
+        "oneOf": [
+          {
+            "description": "Baseline and head passed the kept regression scenario.",
+            "properties": {
+              "status": {
+                "const": "PASSED",
+                "type": "string"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Stable passing baseline vs reproducibly failing head: regression was reintroduced.",
+            "properties": {
+              "status": {
+                "const": "REINTRODUCED_REGRESSION",
+                "type": "string"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The baseline itself now fails the kept expectation; never reported as a new regression.",
+            "properties": {
+              "status": {
+                "const": "STALE_BASELINE",
+                "type": "string"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Flaky, timed-out, reset-failed, cancelled, or otherwise non-definitive replay.",
+            "properties": {
+              "reason": {
+                "$ref": "#/components/schemas/KeptCheckInconclusiveReason"
+              },
+              "status": {
+                "const": "INCONCLUSIVE",
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "reason"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Replay did not launch due to execution controls, budget, or scope.",
+            "properties": {
+              "reason": {
+                "$ref": "#/components/schemas/KeptCheckSkipReason"
+              },
+              "status": {
+                "const": "SKIPPED",
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "KeptCheckSkipReason": {
+        "description": "Concrete reason a relevant kept check was not executed on a pull request.",
+        "enum": [
+          "FORK_REFUSED",
+          "EXECUTION_DISABLED",
+          "PROFILE_REVOKED",
+          "BUDGET_EXHAUSTED",
+          "UNRELATED_SCOPE",
+          "CANCELLED",
+          "SUPERSEDED"
+        ],
+        "type": "string"
+      },
+      "KeptCheckState": {
+        "description": "Lifecycle state of a persisted kept check.",
+        "enum": [
+          "ACTIVE",
+          "RETIRED"
+        ],
+        "type": "string"
+      },
+      "KeptScenario": {
+        "additionalProperties": false,
+        "description": "Self-contained declarative regression scenario stored strictly as data (never shell code).",
+        "properties": {
+          "expectations": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeExpectation"
+            },
+            "type": "array"
+          },
+          "focused_test": {
+            "$ref": "#/components/schemas/FocusedTestSpec"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/ComparisonPolicy",
+            "default": {
+              "confirm_head_rounds": 2,
+              "initial_base_rounds": 2,
+              "initial_head_rounds": 1,
+              "max_rounds_per_side": 4,
+              "max_total_elapsed_ms": 120000,
+              "schema_version": 1
+            }
+          },
+          "schema_version": {
+            "$ref": "#/components/schemas/SchemaVersion"
+          },
+          "seed": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "schema_version",
+          "focused_test"
         ],
         "type": "object"
       },
@@ -5636,6 +6148,17 @@
             ],
             "description": "Source-backed business-invariant linkage for findings produced by the invariant pass."
           },
+          "kept_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeptCheckOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kept regression check provenance when emitted by replaying a saved regression scenario."
+          },
           "lifecycle": {
             "$ref": "#/components/schemas/Lifecycle"
           },
@@ -6015,6 +6538,13 @@
           "header": {
             "$ref": "#/components/schemas/ReportHeader"
           },
+          "kept_check_results": {
+            "description": "Outcomes of replaying active kept regression checks (`#362`), when any ran or were skipped.",
+            "items": {
+              "$ref": "#/components/schemas/KeptCheckReplayResult"
+            },
+            "type": "array"
+          },
           "obligations": {
             "items": {
               "$ref": "#/components/schemas/Obligation"
@@ -6244,6 +6774,40 @@
         },
         "type": "object"
       },
+      "RetireKeptCheckRequest": {
+        "additionalProperties": false,
+        "description": "`POST /v1/kept-checks/{check_id}/retire`: retire an active kept check with an audit reason.",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "RetireKeptCheckResponse": {
+        "description": "Response of `POST /v1/kept-checks/{check_id}/retire`.",
+        "properties": {
+          "already_retired": {
+            "description": "`true` when the check was already retired before this request.",
+            "type": "boolean"
+          },
+          "check_id": {
+            "$ref": "#/components/schemas/KeptCheckId"
+          },
+          "state": {
+            "$ref": "#/components/schemas/KeptCheckState"
+          }
+        },
+        "required": [
+          "check_id",
+          "state",
+          "already_retired"
+        ],
+        "type": "object"
+      },
       "RevealRequest": {
         "additionalProperties": false,
         "description": "`POST /v1/runs/:id/tours/:tour/reveal`.",
@@ -6354,6 +6918,13 @@
           "findings": {
             "items": {
               "$ref": "#/components/schemas/Finding"
+            },
+            "type": "array"
+          },
+          "kept_check_results": {
+            "description": "Outcomes of replaying active kept regression checks on this revision (`#362`).",
+            "items": {
+              "$ref": "#/components/schemas/KeptCheckReplayResult"
             },
             "type": "array"
           },
@@ -7092,6 +7663,109 @@
           "total_elapsed_ms"
         ],
         "type": "object"
+      },
+      "RuntimeExpectation": {
+        "description": "Explicit assertion that distinguishes a confirmed regression from a plain behavioral change.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "expected": {
+                "$ref": "#/components/schemas/ScalarValue"
+              },
+              "field": {
+                "type": "string"
+              },
+              "kind": {
+                "const": "scalar_equals",
+                "type": "string"
+              },
+              "observation_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "observation_id",
+              "field",
+              "expected"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "expected": {
+                "items": {
+                  "$ref": "#/components/schemas/ObservedEvent"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "const": "events_equal",
+                "type": "string"
+              },
+              "observation_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "observation_id",
+              "expected"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "event_name": {
+                "type": "string"
+              },
+              "expected_count": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "const": "event_count_equals",
+                "type": "string"
+              },
+              "observation_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "observation_id",
+              "event_name",
+              "expected_count"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "expected": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "kind": {
+                "const": "exit_code_equals",
+                "type": "string"
+              },
+              "observation_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "observation_id",
+              "expected"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "RuntimeVerdict": {
         "description": "Final classification emitted by [`decide_runtime_rounds`].",
@@ -10754,6 +11428,130 @@
         "summary": "Jobs newest first, with the run each serves"
       }
     },
+    "/v1/kept-checks/{check_id}/retire": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireKeptCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetireKeptCheckResponse"
+                }
+              }
+            },
+            "description": "Retire an active kept regression check with an audit reason (maintainer)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Retire an active kept regression check with an audit reason (maintainer)"
+      }
+    },
     "/v1/me": {
       "get": {
         "responses": {
@@ -11364,6 +12162,228 @@
           }
         ],
         "summary": "Repositories the caller may read"
+      }
+    },
+    "/v1/repositories/{id}/kept-checks": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "optional state filter: ACTIVE or RETIRED",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ACTIVE",
+                "RETIRED"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptCheckListResponse"
+                }
+              }
+            },
+            "description": "List kept regression checks of this repository (strictly tenant and access-scope isolated)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "List kept regression checks of this repository (strictly tenant and access-scope isolated)"
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateKeptCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateKeptCheckResponse"
+                }
+              }
+            },
+            "description": "Persist a confirmed executed regression scenario as a repository kept check (maintainer)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Persist a confirmed executed regression scenario as a repository kept check (maintainer)"
       }
     },
     "/v1/repositories/{id}/policy": {

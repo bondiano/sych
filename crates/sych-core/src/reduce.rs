@@ -191,6 +191,7 @@ fn rule_violation(
         also: Vec::new(),
         proposed_by: Vec::new(),
         invariant: None,
+        kept_check: None,
     }
 }
 
@@ -435,5 +436,6 @@ pub fn finalize(
         routing: run.routing,
         project_history: None,
         project_review: None,
+        kept_check_results: Vec::new(),
     }
 }

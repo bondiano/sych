@@ -4,13 +4,18 @@
 
 use std::fmt::Write;
 
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
 use super::body::{agent_prompt, badge, category, details, lines, task};
 use super::prose::prose;
 use super::{Placement, Planned, reason_text, tr};
+use crate::kept_checks::{KeptCheckReplayResult, KeptCheckReplayStatus};
 use crate::model::MODEL_QUOTA_EXHAUSTED;
 use crate::{
-    Candidate, Coverage, ExecutionOutcome, Finding, FindingCategory, Lifecycle, ReviewLanguage,
-    ReviewResult, ReviewRouting, Severity, SourceSide,
+    Candidate, Coverage, ExecutionOutcome, Finding, FindingCategory, FindingId, Lifecycle,
+    ResultId, ReviewLanguage, ReviewResult, ReviewRouting, RunId, Severity, Sha256Digest,
+    SourceSide,
 };
 
 mod lists;
@@ -75,6 +80,33 @@ pub fn render_summary(result: &ReviewResult, plan: &[Planned], ctx: &SummaryCont
     render(result, plan, ctx, Detail::Brief)
 }
 
+/// Immutable mapping from a 1-based displayed problem number in a published summary to its
+/// underlying finding and run identifiers, persisted on `publication_operations.summary_items`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SummaryItemRef {
+    pub index: u32,
+    pub run_id: RunId,
+    pub result_id: ResultId,
+    pub finding_id: FindingId,
+    pub fingerprint: Sha256Digest,
+}
+
+/// Returns the exact 1-based numbering mapping displayed by `render_summary` / `render_summary_parts`.
+#[must_use]
+pub fn summary_item_refs(result: &ReviewResult) -> Vec<SummaryItemRef> {
+    problems(result)
+        .into_iter()
+        .enumerate()
+        .map(|(i, f)| SummaryItemRef {
+            index: u32::try_from(i + 1).unwrap_or(u32::MAX),
+            run_id: result.run_id,
+            result_id: result.result_id,
+            finding_id: f.id,
+            fingerprint: f.fingerprint.clone(),
+        })
+        .collect()
+}
+
 /// The open defects and rule violations as the summary numbers them, from 1: the plan's order,
 /// severity then fingerprint, so the ones over the inline limit come last.
 pub fn problems(result: &ReviewResult) -> Vec<&Finding> {
@@ -110,6 +142,8 @@ fn render(
     for (i, f) in problems.iter().enumerate() {
         problem(&mut out, result, plan, ctx, (i + 1, f), detail);
     }
+
+    kept_checks_section(&mut out, &result.kept_check_results, l);
 
     if quota_exhausted(result) {
         let _ = writeln!(
@@ -186,6 +220,47 @@ fn code_span(text: &str) -> String {
         format!("{ticks} {cleaned} {ticks}")
     } else {
         format!("{ticks}{cleaned}{ticks}")
+    }
+}
+
+fn kept_checks_section(
+    out: &mut String,
+    results: &[KeptCheckReplayResult],
+    language: ReviewLanguage,
+) {
+    if results.is_empty() {
+        return;
+    }
+
+    let _ = writeln!(
+        out,
+        "\n#### {} ({})\n",
+        tr(
+            language,
+            "Kept regression checks",
+            "Сохранённые регрессионные проверки"
+        ),
+        results.len()
+    );
+    for item in results {
+        let status = match item.status {
+            KeptCheckReplayStatus::Passed => "PASSED".to_owned(),
+            KeptCheckReplayStatus::ReintroducedRegression => "REINTRODUCED_REGRESSION".to_owned(),
+            KeptCheckReplayStatus::StaleBaseline => "STALE_BASELINE".to_owned(),
+            KeptCheckReplayStatus::Inconclusive { reason } => format!("INCONCLUSIVE ({reason:?})"),
+            KeptCheckReplayStatus::Skipped { reason } => format!("SKIPPED ({reason:?})"),
+        };
+        let origin = match item.source_change_number {
+            Some(pr) => format!("PR #{pr}, finding `{}`", item.source_finding_id),
+            None => format!("finding `{}`", item.source_finding_id),
+        };
+        let _ = writeln!(
+            out,
+            "- **{status}** `{}` ({origin}): {} — {}",
+            item.check_id,
+            prose(&item.title),
+            prose(&item.detail)
+        );
     }
 }
 

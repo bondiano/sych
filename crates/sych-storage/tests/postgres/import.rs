@@ -54,11 +54,11 @@ async fn imports_all_tables_files_predecessors_nulls_states_and_identities() {
     let before_file = fs::read(source.result_path()).expect("saved result bytes");
     let expected = snapshot(&sqlite, false).await;
     sqlite.close().await;
-    assert_eq!(TABLES.len(), 26);
-    assert_eq!(IDENTITY_TABLES.len(), 14);
+    assert_eq!(TABLES.len(), 27);
+    assert_eq!(IDENTITY_TABLES.len(), 15);
     assert!(
         expected.iter().all(|rows| !rows.is_empty()),
-        "all 26 source tables are populated"
+        "all 27 source tables are populated"
     );
 
     Storage::import_sqlite(source.path(), &pg.config)
@@ -419,7 +419,7 @@ async fn late_copy_failure_rolls_back_all_rows_and_all_identity_state() {
     assert_eq!(
         identities(&pg.pool).await,
         before_ids,
-        "all 14 identities roll back exactly"
+        "all 15 identities roll back exactly"
     );
     assert_eq!(
         fs::read(source.path()).expect("source after failure"),

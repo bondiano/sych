@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{BillingKind, Enforcement};
+use crate::kept_checks::KeptCheckReplayResult;
 use crate::{
     Candidate, Coverage, EvidenceManifestId, ExecutionOutcome, Finding, FindingId, MicroUsd,
     Obligation, ObligationId, PolicySnapshotId, ProjectHistory, ProjectReviewMeta, Recommendation,
@@ -212,4 +213,7 @@ pub struct ReviewResult {
     /// Selection provenance, continuation state, and advisory synthesis of a `--project` model run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_review: Option<ProjectReviewMeta>,
+    /// Outcomes of replaying active kept regression checks on this revision (`#362`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_check_results: Vec<KeptCheckReplayResult>,
 }

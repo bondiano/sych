@@ -20,6 +20,7 @@ use crate::{
 mod admin;
 mod analytics;
 mod csv;
+mod kept_checks;
 mod playground;
 mod queue;
 mod report;
@@ -32,6 +33,10 @@ pub use analytics::{
     SeverityCount, Spread, month_forecast,
 };
 pub use csv::{audit_csv, findings_csv, usage_csv};
+pub use kept_checks::{
+    CreateKeptCheckRequest, CreateKeptCheckResponse, KeptCheckListResponse, RetireKeptCheckRequest,
+    RetireKeptCheckResponse,
+};
 pub use playground::PlaygroundRequest;
 pub use queue::{JobEntry, ReconcileRequest, UnresolvedPublication};
 pub use report::WeeklyReport;
@@ -457,6 +462,7 @@ pub fn openapi() -> Value {
     extra.extend(queue::paths(&mut c, &simple));
     extra.extend(admin::paths(&mut c, &simple));
     extra.extend(schema_paths(&mut c, &op));
+    extra.extend(kept_checks::paths(&mut c, &op));
     let mut doc = json!({
         "openapi": "3.1.0",
         "info": {"title": "Sych", "version": env!("CARGO_PKG_VERSION")},

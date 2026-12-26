@@ -54,6 +54,7 @@ fn intent(signal: Option<&ChangeSignal>) -> Result<(String, i64), &'static str> 
                 ScmCommand::Deep => "COMMAND_DEEP",
                 ScmCommand::Stop => "COMMAND_STOP",
                 ScmCommand::Dismiss => "COMMAND_DISMISS",
+                ScmCommand::Keep => "COMMAND_KEEP",
             };
             Ok((name.into(), 0))
         }
@@ -118,8 +119,8 @@ impl Storage {
         let inbox_id: i64 = row.get(0);
         let mut intents = Vec::new();
         if let (Some(repo), true, Ok((mut kind, debounce))) = (&event.repository, allowed, wanted) {
-            // Each dismiss is its own intent: coalesced, an earlier comment's lines would be lost.
-            if kind == "COMMAND_DISMISS" {
+            // Each dismiss/keep is its own intent: coalesced, an earlier comment's lines would be lost.
+            if matches!(kind.as_str(), "COMMAND_DISMISS" | "COMMAND_KEEP") {
                 kind = format!("{kind}:{inbox_id}");
             }
 

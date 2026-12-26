@@ -124,6 +124,11 @@ impl CheckRequest {
     }
 }
 
+/// Default maximum relevant kept checks replayed per review when unset.
+pub const DEFAULT_MAX_KEPT_CHECKS_PER_REVIEW: u32 = 5;
+/// Default wall-clock budget in seconds across all kept checks in one review when unset.
+pub const DEFAULT_MAX_KEPT_CHECK_SECONDS: u32 = 180;
+
 /// Repository code execution; off unless the server explicitly allows profiles.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -133,6 +138,28 @@ pub struct Execution {
     /// Skipped when empty, so configs without profiles keep their hash.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub profiles: BTreeMap<String, ExecutionProfile>,
+    /// Optional cap on relevant kept regression checks replayed per review (`#362`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_kept_checks_per_review: Option<u32>,
+    /// Optional total wall-clock budget in seconds across kept checks in one review (`#362`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_kept_check_seconds: Option<u32>,
+}
+
+impl Execution {
+    /// Effective per-review cap on replayed kept checks.
+    #[must_use]
+    pub fn effective_max_kept_checks(&self) -> u32 {
+        self.max_kept_checks_per_review
+            .unwrap_or(DEFAULT_MAX_KEPT_CHECKS_PER_REVIEW)
+    }
+
+    /// Effective total kept-check wall-clock budget in seconds.
+    #[must_use]
+    pub fn effective_max_kept_check_seconds(&self) -> u32 {
+        self.max_kept_check_seconds
+            .unwrap_or(DEFAULT_MAX_KEPT_CHECK_SECONDS)
+    }
 }
 
 /// Why a targeted check did not run; recorded as such, never as a passed check.
@@ -205,6 +232,20 @@ impl Execution {
             out.push((
                 "execution.allowed_profiles".to_owned(),
                 "enabled execution needs at least one admin-approved profile",
+            ));
+        }
+
+        if self.max_kept_checks_per_review == Some(0) {
+            out.push((
+                "execution.max_kept_checks_per_review".to_owned(),
+                "must be greater than zero when set",
+            ));
+        }
+
+        if self.max_kept_check_seconds == Some(0) {
+            out.push((
+                "execution.max_kept_check_seconds".to_owned(),
+                "must be greater than zero when set",
             ));
         }
 

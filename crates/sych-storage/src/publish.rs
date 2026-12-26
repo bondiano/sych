@@ -397,7 +397,7 @@ impl Storage {
 
 /// A claim from the columns `claimed` and `delivered_summary` select, in their order. The
 /// outbox stores an empty result id for the check of a failed run.
-fn claim_row(r: &AnyRow) -> Result<PublishClaim, StorageError> {
+pub(crate) fn claim_row(r: &AnyRow) -> Result<PublishClaim, StorageError> {
     let result_id: String = r.get(9);
     Ok(PublishClaim {
         op_id: r.get(0),

@@ -108,6 +108,7 @@ fn empty_report_with_comparison(cmp: ObservationComparison) -> render::Report {
         routing: None,
         project_history: None,
         project_review: None,
+        kept_check_results: Vec::new(),
     };
     render::Report {
         snapshot: None,

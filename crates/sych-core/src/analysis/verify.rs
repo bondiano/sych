@@ -515,5 +515,6 @@ fn finding(
             };
             link
         }),
+        kept_check: None,
     }
 }

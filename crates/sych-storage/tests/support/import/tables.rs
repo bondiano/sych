@@ -419,6 +419,7 @@ pub const TABLES: &[Table] = &[
             I("next_action_at"),
             I("created_at"),
             I("finished_at"),
+            T("summary_items"),
         ],
     },
     Table {
@@ -465,6 +466,37 @@ pub const TABLES: &[Table] = &[
             I("updated_at"),
         ],
     },
+    Table {
+        name: "kept_checks",
+        primary_key: &["id"],
+        columns: &[
+            I("id"),
+            T("check_id"),
+            T("tenant_id"),
+            I("repository_id"),
+            T("access_scope"),
+            T("dedup_key"),
+            T("state"),
+            T("title"),
+            T("profile_name"),
+            T("profile_image_digest"),
+            T("scenario_json"),
+            T("scope_paths_json"),
+            I("source_change_id"),
+            I("source_change_number"),
+            T("source_head_oid"),
+            T("source_base_oid"),
+            T("source_run_id"),
+            T("source_result_id"),
+            T("source_finding_id"),
+            T("source_fingerprint"),
+            T("created_by"),
+            I("created_at"),
+            T("retired_by"),
+            T("retired_reason"),
+            I("retired_at"),
+        ],
+    },
 ];
 
 pub const IDENTITY_TABLES: &[&str] = &[
@@ -482,6 +514,7 @@ pub const IDENTITY_TABLES: &[&str] = &[
     "feedback",
     "waivers",
     "idempotency_keys",
+    "kept_checks",
 ];
 
 pub async fn rows(pool: &AnyPool, postgres: bool, table: &Table) -> Vec<Vec<Value>> {

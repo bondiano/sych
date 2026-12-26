@@ -81,6 +81,8 @@ fn execution(args: Vec<ProfileArg>) -> Execution {
         enabled: true,
         allowed_profiles: vec!["outcomes".into()],
         profiles: BTreeMap::from([("outcomes".into(), profile)]),
+        max_kept_checks_per_review: None,
+        max_kept_check_seconds: None,
     }
 }
 

@@ -6,6 +6,7 @@ use std::fmt::Write;
 
 use ring::hmac;
 use serde_json::Value;
+use sych_core::Timestamp;
 use sych_core::scm::{ChangeSignal, RepositoryRef, ScmCommand, WebhookEvent};
 
 /// Event types the server accepts; anything else is refused before parsing.
@@ -95,6 +96,15 @@ fn command(body: &str) -> Option<(ScmCommand, String)> {
         return Some((ScmCommand::Dismiss, dismissed.join("\n")));
     }
 
+    let kept: Vec<&str> = lines
+        .iter()
+        .filter(|(word, rest)| *word == "keep" && !rest.trim().is_empty())
+        .map(|(_, rest)| rest.trim())
+        .collect();
+    if !kept.is_empty() {
+        return Some((ScmCommand::Keep, kept.join("\n")));
+    }
+
     lines.iter().find_map(|line| match *line {
         ("rerun", "") => Some((ScmCommand::Rerun, String::new())),
         ("deep", "") => Some((ScmCommand::Deep, String::new())),
@@ -145,6 +155,8 @@ pub fn parse(event: &str, body: &[u8], bot_login: &str) -> Result<WebhookEvent, 
         fork: false,
         sender: sender.clone(),
         signal: None,
+        comment_id: None,
+        comment_created_at: None,
     };
     match event {
         "pull_request" => {
@@ -157,6 +169,9 @@ pub fn parse(event: &str, body: &[u8], bot_login: &str) -> Result<WebhookEvent, 
         "issue_comment" if action == "created" && v.pointer("/issue/pull_request").is_some() => {
             out.change_numbers
                 .extend(v.pointer("/issue/number").and_then(Value::as_u64));
+            out.comment_id = v.pointer("/comment/id").and_then(Value::as_u64);
+            out.comment_created_at =
+                str_at(&v, "/comment/created_at").and_then(|s| s.parse::<Timestamp>().ok());
             let body = str_at(&v, "/comment/body").unwrap_or_default();
             out.signal = match sender {
                 Some(login) if login.eq_ignore_ascii_case(bot_login) => {
@@ -349,6 +364,35 @@ mod tests {
             "sych[bot]",
         );
         assert_eq!(prose.expect("ok").signal, None);
+    }
+
+    #[test]
+    fn keep_command_parses_argument_and_comment_metadata() {
+        let keep_body = json!({
+            "action": "created",
+            "sender": {"login": "maintainer"},
+            "issue": {"number": 7, "pull_request": {}},
+            "comment": {
+                "id": 9988,
+                "created_at": "2026-12-26T05:00:00Z",
+                "body": "Keep this regression:\n/sych keep 1\n"
+            }
+        })
+        .to_string();
+        let kept = parse("issue_comment", keep_body.as_bytes(), "sych[bot]").expect("keep");
+        assert_eq!(kept.comment_id, Some(9988));
+        assert_eq!(
+            kept.comment_created_at,
+            Some("2026-12-26T05:00:00Z".parse().expect("ts"))
+        );
+        assert_eq!(
+            kept.signal,
+            Some(ChangeSignal::Command {
+                actor: "maintainer".into(),
+                command: ScmCommand::Keep,
+                argument: "1".into(),
+            })
+        );
     }
 
     #[test]

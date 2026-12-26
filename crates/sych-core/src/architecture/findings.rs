@@ -171,6 +171,7 @@ fn finding(
         also: Vec::new(),
         proposed_by: Vec::new(),
         invariant: None,
+        kept_check: None,
     }
 }
 

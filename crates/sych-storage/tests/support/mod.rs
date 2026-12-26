@@ -44,6 +44,8 @@ pub async fn change(s: &Storage) -> i64 {
         change_numbers: vec![7],
         fork: false,
         sender: Some("dev".into()),
+        comment_id: None,
+        comment_created_at: None,
         signal: Some(ChangeSignal::Opened),
     };
     let conn = Connection {

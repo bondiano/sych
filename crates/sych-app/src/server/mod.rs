@@ -15,6 +15,7 @@ pub mod findings;
 mod handoff;
 mod hooks;
 mod inline_review;
+pub(crate) mod kept_checks;
 pub mod metrics;
 pub mod mirrors;
 mod playground;
@@ -52,7 +53,7 @@ use serde_json::json;
 use sych_adapters::github::Secret;
 use sych_core::Timestamp;
 use sych_core::config::{
-    ApiClient, Budgets, GithubConnection, Instance, ServerConfig, SlackCommands,
+    ApiClient, Budgets, Execution, GithubConnection, Instance, ServerConfig, SlackCommands,
 };
 use sych_storage::Storage;
 use tokio::net::TcpListener;
@@ -88,6 +89,8 @@ pub struct App {
     pub config: Option<serde_json::Value>,
     /// The tenant's budgets, for the spend the analytics and metrics set against them.
     pub budgets: Budgets,
+    /// Trusted server execution profiles, used to validate kept regression checks (`#362`).
+    pub execution: Execution,
     /// `http.instances`, for the dashboard's switcher.
     pub instances: Vec<Instance>,
     /// `slack` with its signing secret, for `/slack/commands`.
@@ -176,6 +179,7 @@ impl App {
             ui_dir: config.http.ui_dir.clone(),
             config: None,
             budgets: config.budgets.clone(),
+            execution: config.execution.clone(),
             instances: config.http.instances.clone(),
             slack,
         })
@@ -228,6 +232,11 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/waivers/{id}/revoke", post(views::revoke))
         .route("/v1/repositories", get(views::repositories))
         .route("/v1/repositories/{id}/policy", get(policy::policy))
+        .route(
+            "/v1/repositories/{id}/kept-checks",
+            get(kept_checks::list).post(kept_checks::create),
+        )
+        .route("/v1/kept-checks/{check_id}/retire", post(kept_checks::retire))
         .route("/v1/repositories/{id}/suggestions", get(suggestions::list))
         .route(
             "/v1/repositories/{id}/suggestions/{fingerprint}/decision",

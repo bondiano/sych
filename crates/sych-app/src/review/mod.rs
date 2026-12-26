@@ -21,6 +21,7 @@ use sych_core::config::{
     RuleException, ServerConfig, ServerInput, policy_diff,
 };
 use sych_core::invariants::InvariantFacts;
+use sych_core::kept_checks::KeptCheckReplayResult;
 use sych_core::model::{
     AttemptRecord, Limits as ModelLimits, PROJECT_REVIEW_ROLES, Purpose, REVIEW_ROLES,
 };
@@ -53,6 +54,7 @@ mod ci_reuse;
 mod db_schema;
 mod estimate;
 mod gaps;
+mod kept_checks;
 mod outcome;
 mod persist;
 mod project;
@@ -133,7 +135,8 @@ fn migration_changed(file: &FileChange) -> bool {
         .any(|side| is_migration_path(side.path.as_str()))
 }
 
-/// Facts, rule-check facts, SCIP selection signals, derived and external evidence, and CI gaps.
+/// Facts, rule-check facts, SCIP selection signals, derived and external evidence, CI gaps,
+/// and kept-check replay outputs.
 type Collected = (
     RunFacts,
     RuleCheckFacts,
@@ -141,6 +144,8 @@ type Collected = (
     Vec<Evidence>,
     Vec<Evidence>,
     Vec<String>,
+    Vec<KeptCheckReplayResult>,
+    Vec<sych_core::Finding>,
 );
 
 fn collect_execution_ci(
@@ -297,6 +302,32 @@ fn collect_invariants(
     .map(Box::new)
 }
 
+fn collect_kept_checks(
+    args: &Request,
+    snap: &LocalSnapshot,
+    effective: &EffectiveConfig,
+    options: FactOptions<'_>,
+) -> kept_checks::KeptReplayOutput {
+    if !options.allow_execution || args.project.is_some() || args.kept_checks.is_empty() {
+        return kept_checks::KeptReplayOutput::default();
+    }
+
+    let profiles = args
+        .execution
+        .as_ref()
+        .unwrap_or(&effective.server.execution);
+    let runner = args.isolated_runner.as_deref().unwrap_or(&DockerRunner);
+    kept_checks::run_relevant(&kept_checks::KeptReplayInput {
+        snapshot: snap,
+        execution: profiles,
+        fork: args.comparison.fork,
+        checks: &args.kept_checks,
+        redactor: options.redactor,
+        runner,
+        cancel: Some(options.cancel_flag),
+    })
+}
+
 /// Semantic (optional) and syntax facts of the snapshot with the evidence derived from them.
 /// Imported CI reports come back as external evidence.
 fn derived_facts(
@@ -312,9 +343,14 @@ fn derived_facts(
     ci.extend(args.ci_imported.iter().cloned());
     // Off unless the server allows profiles and the routed depth requests execution;
     // a refused or failed check is a task gap (never launched during `--estimate`).
-    let (executed, runtime_comparisons, runtime_decisions, mut ci_gaps) =
+    let (executed, mut runtime_comparisons, mut runtime_decisions, mut ci_gaps) =
         collect_execution_ci(args, snap, effective, routed, options);
     ci.extend(executed);
+    let kept_out = collect_kept_checks(args, snap, effective, options);
+    ci.extend(kept_out.ci_facts);
+    runtime_comparisons.extend(kept_out.comparisons);
+    runtime_decisions.extend(kept_out.decisions);
+    ci_gaps.extend(kept_out.gaps);
     let mut ci_checks = args.ci_checks.clone();
     collect_remote_ci_checks(args, snap, effective, &mut ci_checks, &mut ci_gaps, now);
 
@@ -402,6 +438,8 @@ fn derived_facts(
         derived,
         external,
         ci_gaps,
+        kept_out.results,
+        kept_out.findings,
     ))
 }
 
@@ -871,7 +909,16 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
 
     let deep_before_facts = routed.passes.deep_roles;
     let need_project_scip = args.project.is_some() && model.is_some();
-    let (mut facts, rule_check_facts, scip_map, mut derived, external, ci_gaps) = derived_facts(
+    let (
+        mut facts,
+        rule_check_facts,
+        scip_map,
+        mut derived,
+        external,
+        ci_gaps,
+        kept_check_results,
+        kept_check_findings,
+    ) = derived_facts(
         args,
         &snap,
         &effective,
@@ -1107,6 +1154,8 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         fork: HeadFork::from_bool(args.comparison.fork),
         isolated_runner: args.isolated_runner.clone(),
         cancel_flag,
+        kept_check_results,
+        kept_check_findings,
         now,
     };
     let saved =

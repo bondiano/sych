@@ -194,14 +194,23 @@ pub async fn seed_rows(pool: &AnyPool, run: &RunHandle, result: &ReviewResult, n
             INSERT INTO publication_operations VALUES (61, 51, '{run_id}', '{result_id}', 1,
                 'PUBLISHING', 'attempt-publishing', 'request-digest', '{{"text":"π"}}', 2,
                 'worker', 9007199254740993, 1800000060, NULL, NULL, NULL, 1800003600,
-                {T0}, {T0}, NULL);
+                {T0}, {T0}, NULL, '[]');
             INSERT INTO publication_operations VALUES (62, 51, '{run_id}', '{result_id}', 2,
                 'UNCERTAIN', 'attempt-uncertain', NULL, NULL, 1, NULL, 0, NULL, NULL,
-                '{{"status":502}}', 'response lost', 1800003600, {T0}, {T0}, NULL);
+                '{{"status":502}}', 'response lost', 1800003600, {T0}, {T0}, NULL, NULL);
             INSERT INTO finding_events VALUES (111, 101, '{run_id}', NULL, 'OPEN', 'introduced',
                 NULL, '[{{"path":"src/π.rs"}}]', {T0});
             INSERT INTO feedback VALUES (91, 'import-tenant', 1, 101, 'dev', 'USEFUL',
                 'finding', 'kept exactly, including π and trailing space ', NULL, {T0});
+            INSERT INTO kept_checks VALUES (131, '01950000-0000-7000-8000-000000000131',
+                'import-tenant', 41, 'repo:o/r', 'sha256:0000000000000000000000000000000000000000000000000000000000000001',
+                'ACTIVE', 'duplicate event π', 'idempotency-obs',
+                'alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000',
+                '{{}}', '["src/π.rs"]', 1, 7, 'sha1:2222222222222222222222222222222222222222',
+                'sha1:1111111111111111111111111111111111111111', '{run_id}', '{result_id}',
+                '01950000-0000-7000-8000-000000000101',
+                'sha256:0000000000000000000000000000000000000000000000000000000000000002',
+                'maintainer', {T0}, NULL, NULL, NULL);
         "#, run_id = run.id, result_id = result.result_id, pruned = sha256(b"pruned"), T0 = now)))
-            .execute(pool).await.expect("seed all 26 current-schema tables");
+            .execute(pool).await.expect("seed all 27 current-schema tables");
 }

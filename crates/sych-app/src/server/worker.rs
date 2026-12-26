@@ -301,6 +301,13 @@ impl Engine {
         args.ci_imported = collected.facts;
         args.ci_checks = collected.checks;
         args.waivers = self.waivers(change.id, now).await?;
+        args.kept_checks = storage
+            .active_kept_checks_for_repo(
+                &change.partition.tenant_id,
+                change.repository_id,
+                &change.partition.access_scope,
+            )
+            .await?;
         args.prior_revision = self
             .prior_revision(&change.partition.tenant_id, change.id)
             .await?;

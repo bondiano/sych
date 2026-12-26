@@ -227,6 +227,7 @@ fn sample_finding() -> Finding {
         also: Vec::new(),
         proposed_by: Vec::new(),
         invariant: None,
+        kept_check: None,
     }
 }
 
@@ -268,6 +269,7 @@ fn sample_result(finding: Finding) -> ReviewResult {
         routing: None,
         project_history: None,
         project_review: None,
+        kept_check_results: Vec::new(),
     }
 }
 

@@ -6,6 +6,8 @@ mod consumers;
 mod import;
 #[path = "support/import.rs"]
 mod import_support;
+#[path = "postgres/kept_checks.rs"]
+mod kept_checks;
 #[path = "postgres/races.rs"]
 mod races;
 mod support;

@@ -158,6 +158,8 @@ impl CaseExecution {
             enabled: true,
             allowed_profiles: self.profiles.keys().cloned().collect(),
             profiles: self.profiles.clone(),
+            max_kept_checks_per_review: None,
+            max_kept_check_seconds: None,
         }
     }
 }

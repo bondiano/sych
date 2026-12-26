@@ -117,7 +117,7 @@ use deploy_context::deploy_context;
 use error_contract::error_contracts;
 use invariants::business_invariants;
 use project::{write_markdown_project, write_summary_project};
-use runtime_obs::runtime_observations;
+use runtime_obs::{kept_checks_markdown, runtime_observations};
 
 /// Bidi overrides and isolates can make reviewed text read differently than it runs.
 fn is_bidi_control(c: char) -> bool {
@@ -900,6 +900,7 @@ pub fn markdown(report: &Report, view: &ReportView) -> String {
         &report.runtime_comparisons,
         &report.runtime_decisions,
     );
+    kept_checks_markdown(&mut out, &r.kept_check_results);
     ci_evidence(&mut out, &report.ci_facts, &report.ci_checks);
     out.push_str("\n## Gaps\n\n");
     list(

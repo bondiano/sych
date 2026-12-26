@@ -9,15 +9,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::architecture::ArchitectureFacts;
 use crate::invariants::InvariantLink;
+use crate::kept_checks::{KeptCheckOrigin, KeptCheckReplayResult};
 use crate::runtime_decision::RuntimeDecision;
 use crate::runtime_obs::ObservationComparison;
 use crate::{
     AlsoFinding, CandidateId, CodeRef, Coverage, Evidence, ExecutionOutcome, Finding,
     FindingCategory, FindingId, HistoryStatus, Lifecycle, Obligation, ObligationId,
     ObligationStatus, PathGap, PolicySnapshot, ProjectHistory, ProjectReviewMeta, Provenance,
-    Recommendation, ResultId, ReviewLanguage, ReviewResult, ReviewRouting, RunId, SchemaVersion,
-    ScopeManifest, Severity, Sha256Digest, SourceSnapshot, Support, Timestamp, UsageSummary,
-    VerificationStatus, redact,
+    Recommendation, Redactor, ResultId, ReviewLanguage, ReviewResult, ReviewRouting, RunId,
+    SchemaVersion, ScopeManifest, Severity, Sha256Digest, SourceSnapshot, Support, Timestamp,
+    UsageSummary, VerificationStatus, redact,
 };
 
 mod clean;
@@ -55,6 +56,9 @@ pub struct ReportView {
     /// Multi-round runtime stability decisions (`#368`), when collected.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runtime_decisions: Vec<RuntimeDecision>,
+    /// Outcomes of replaying active kept regression checks (`#362`), when any ran or were skipped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_check_results: Vec<KeptCheckReplayResult>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -209,6 +213,9 @@ pub struct ReportFinding {
     /// Source-backed business-invariant linkage for findings produced by the invariant pass.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invariant: Option<InvariantLink>,
+    /// Kept regression check provenance when emitted by replaying a saved regression scenario.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_check: Option<KeptCheckOrigin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -361,6 +368,7 @@ impl From<&Finding> for ReportFinding {
             fix_note: None,
             history_status: None,
             invariant: finding.invariant.as_ref().map(InvariantLink::clean),
+            kept_check: finding.kept_check.as_ref().map(KeptCheckOrigin::clean),
         }
     }
 }
@@ -468,6 +476,11 @@ impl ReportView {
             project_review: result.project_review.as_ref().map(ProjectReviewMeta::clean),
             runtime_comparisons: Vec::new(),
             runtime_decisions: Vec::new(),
+            kept_check_results: result
+                .kept_check_results
+                .iter()
+                .map(|r| r.clean(Redactor::builtin()))
+                .collect(),
         }
     }
 }
