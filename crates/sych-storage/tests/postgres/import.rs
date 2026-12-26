@@ -419,7 +419,7 @@ async fn late_copy_failure_rolls_back_all_rows_and_all_identity_state() {
     assert_eq!(
         identities(&pg.pool).await,
         before_ids,
-        "all 14 identities roll back exactly"
+        "all 15 identities roll back exactly"
     );
     assert_eq!(
         fs::read(source.path()).expect("source after failure"),

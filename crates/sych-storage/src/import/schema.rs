@@ -34,8 +34,8 @@ const TABLES: [&str; 27] = [
     "findings",
     "publication_operations",
     "finding_events",
-    "feedback",
     "kept_checks",
+    "feedback",
 ];
 
 #[derive(PartialEq, Eq)]
