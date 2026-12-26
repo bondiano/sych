@@ -12,6 +12,7 @@ use thiserror::Error;
 
 use crate::CiFormat;
 use crate::runtime_decision::{ComparisonPolicy, RuntimeExpectation};
+use crate::typed_checks::TypedChecksProfile;
 
 /// One argument of a profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,6 +65,9 @@ pub struct ExecutionProfile {
     /// Optional explicit assertions evaluated across stable rounds to prove regressions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expectations: Vec<RuntimeExpectation>,
+    /// Optional closed policy and checks for typed HTTP, read-only SQL, and functional checks (`#369`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed_checks: Option<TypedChecksProfile>,
 }
 
 const fn memory_mb() -> u32 {
@@ -226,26 +230,26 @@ impl Execution {
     }
 
     /// Config problems as `(field, message)`.
-    pub fn problems(&self) -> Vec<(String, &'static str)> {
+    pub fn problems(&self) -> Vec<(String, String)> {
         let mut out = Vec::new();
         if self.enabled && self.allowed_profiles.is_empty() {
             out.push((
                 "execution.allowed_profiles".to_owned(),
-                "enabled execution needs at least one admin-approved profile",
+                "enabled execution needs at least one admin-approved profile".into(),
             ));
         }
 
         if self.max_kept_checks_per_review == Some(0) {
             out.push((
                 "execution.max_kept_checks_per_review".to_owned(),
-                "must be greater than zero when set",
+                "must be greater than zero when set".into(),
             ));
         }
 
         if self.max_kept_check_seconds == Some(0) {
             out.push((
                 "execution.max_kept_check_seconds".to_owned(),
-                "must be greater than zero when set",
+                "must be greater than zero when set".into(),
             ));
         }
 
@@ -253,80 +257,111 @@ impl Execution {
             if !self.profiles.contains_key(name) {
                 out.push((
                     format!("execution.allowed_profiles.{name}"),
-                    "names a profile that is not defined",
+                    "names a profile that is not defined".into(),
                 ));
             }
         }
         for (name, p) in &self.profiles {
-            if !pinned(&p.image) {
-                out.push((
-                    format!("execution.profiles.{name}.image"),
-                    "must be pinned by digest (image@sha256:…)",
-                ));
-            }
-
-            if !p.executable.starts_with('/') {
-                out.push((
-                    format!("execution.profiles.{name}.executable"),
-                    "must be an absolute path",
-                ));
-            }
-
-            // Docker reads a zero limit as no limit at all.
-            if [p.memory_mb, p.cpu_millis, p.pids].contains(&0) {
-                out.push((
-                    format!("execution.profiles.{name}"),
-                    "memory_mb, cpu_millis and pids must be greater than zero",
-                ));
-            }
-
-            if p.compare_base && p.report.is_none() {
-                out.push((
-                    format!("execution.profiles.{name}.compare_base"),
-                    "needs a report to compare",
-                ));
-            }
-
-            if p.structured_observations
-                && !matches!(
-                    p.report,
-                    Some(CiFormat::SychManifest | CiFormat::RuntimeObservation)
-                )
-            {
-                out.push((
-                    format!("execution.profiles.{name}.structured_observations"),
-                    "requires report to be sych_manifest or runtime_observation",
-                ));
-            }
-
-            if p.seed.as_deref().is_some_and(|s| s.trim().is_empty()) {
-                out.push((
-                    format!("execution.profiles.{name}.seed"),
-                    "must not be empty when set",
-                ));
-            }
-
-            if let Some(stability) = &p.stability {
-                if !p.compare_base || !p.structured_observations {
-                    out.push((
-                        format!("execution.profiles.{name}.stability"),
-                        "requires compare_base: true and structured_observations: true",
-                    ));
-                }
-
-                for (field, msg) in stability.problems() {
-                    out.push((format!("execution.profiles.{name}.stability.{field}"), msg));
-                }
-            }
-
-            if p.timeout_seconds == 0 {
-                out.push((
-                    format!("execution.profiles.{name}.timeout_seconds"),
-                    "must be greater than zero",
-                ));
-            }
+            profile_problems(name, p, &mut out);
         }
         out
+    }
+}
+
+fn profile_problems(name: &str, p: &ExecutionProfile, out: &mut Vec<(String, String)>) {
+    if !pinned(&p.image) {
+        out.push((
+            format!("execution.profiles.{name}.image"),
+            "must be pinned by digest (image@sha256:…)".into(),
+        ));
+    }
+
+    if !p.executable.starts_with('/') {
+        out.push((
+            format!("execution.profiles.{name}.executable"),
+            "must be an absolute path".into(),
+        ));
+    }
+
+    // Docker reads a zero limit as no limit at all.
+    if [p.memory_mb, p.cpu_millis, p.pids].contains(&0) {
+        out.push((
+            format!("execution.profiles.{name}"),
+            "memory_mb, cpu_millis and pids must be greater than zero".into(),
+        ));
+    }
+
+    if p.compare_base && p.report.is_none() {
+        out.push((
+            format!("execution.profiles.{name}.compare_base"),
+            "needs a report to compare".into(),
+        ));
+    }
+
+    if p.structured_observations
+        && !matches!(
+            p.report,
+            Some(CiFormat::SychManifest | CiFormat::RuntimeObservation)
+        )
+    {
+        out.push((
+            format!("execution.profiles.{name}.structured_observations"),
+            "requires report to be sych_manifest or runtime_observation".into(),
+        ));
+    }
+
+    if p.seed.as_deref().is_some_and(|s| s.trim().is_empty()) {
+        out.push((
+            format!("execution.profiles.{name}.seed"),
+            "must not be empty when set".into(),
+        ));
+    }
+
+    if let Some(stability) = &p.stability {
+        if !p.compare_base || !p.structured_observations {
+            out.push((
+                format!("execution.profiles.{name}.stability"),
+                "requires compare_base: true and structured_observations: true".into(),
+            ));
+        }
+
+        for (field, msg) in stability.problems() {
+            out.push((
+                format!("execution.profiles.{name}.stability.{field}"),
+                msg.into(),
+            ));
+        }
+    }
+
+    if let Some(typed) = &p.typed_checks {
+        if !p.structured_observations
+            || !matches!(
+                p.report,
+                Some(CiFormat::SychManifest | CiFormat::RuntimeObservation)
+            )
+        {
+            out.push((
+                format!("execution.profiles.{name}.typed_checks"),
+                "requires structured_observations: true and report: runtime_observation or sych_manifest"
+                    .into(),
+            ));
+        }
+
+        for (sub, msg) in typed.problems(p.timeout_seconds) {
+            let path = if sub.is_empty() {
+                format!("execution.profiles.{name}.typed_checks")
+            } else {
+                format!("execution.profiles.{name}.typed_checks.{sub}")
+            };
+            out.push((path, msg));
+        }
+    }
+
+    if p.timeout_seconds == 0 {
+        out.push((
+            format!("execution.profiles.{name}.timeout_seconds"),
+            "must be greater than zero".into(),
+        ));
     }
 }
 

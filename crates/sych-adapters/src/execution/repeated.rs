@@ -13,6 +13,7 @@ use sych_core::runtime_decision::{
     ComparisonPolicy, DecisionStep, RoundOutcome, RoundRecord, RunBudgetState, RuntimeDecision,
     RuntimeExpectation, SavedRoundSequence, decide_runtime_rounds,
 };
+use sych_core::typed_checks::{TypedCheckPlan, TypedChecksProfile};
 use sych_core::{
     CiFacts, CiFormat, CiGap, Redactor, SchemaVersion, SourceSide, canonical_sha256, sha256,
 };
@@ -21,6 +22,7 @@ use crate::git::LocalSnapshot;
 
 use super::run::{RunContext, SideError};
 use super::runner::{CANCELLED_PREFIX, IsolatedRunner, RESET_FAILED_PREFIX};
+use super::typed_checks::validate_profile_and_plan;
 
 /// Inputs to [`run_repeated_scenario`] (shared by profile stability checks and `#362` replay).
 pub struct RepeatedScenarioInput<'a> {
@@ -28,6 +30,7 @@ pub struct RepeatedScenarioInput<'a> {
     pub execution: &'a Execution,
     pub check: &'a CheckRequest,
     pub spec: Option<&'a FocusedTestSpec>,
+    pub typed_checks: Option<&'a TypedCheckPlan>,
     pub policy: &'a ComparisonPolicy,
     pub expectations: &'a [RuntimeExpectation],
     pub redactor: &'a Redactor,
@@ -78,8 +81,31 @@ pub fn run_repeated_scenario(
             "repeated runtime scenario requires a structured report format".into(),
         )
     })?;
-    let input_digest = canonical_sha256(&(name, &argv, &input.check.params, input.spec))
-        .unwrap_or_else(|_| sha256(label.as_bytes()));
+    let static_plan = profile
+        .typed_checks
+        .as_ref()
+        .and_then(TypedChecksProfile::static_plan);
+    let effective_typed = input.typed_checks.or(static_plan.as_ref());
+    if let Some(plan) = effective_typed {
+        let policy = profile.typed_checks.as_ref().ok_or_else(|| {
+            make_gap(
+                "TYPED_CHECK_REFUSED",
+                "profile has no typed_checks policy".into(),
+            )
+        })?;
+        if let Err(errors) = validate_profile_and_plan(policy, plan) {
+            return Err(make_gap("TYPED_CHECK_REFUSED", errors.join("; ")));
+        }
+    }
+
+    let input_digest = canonical_sha256(&(
+        name,
+        &argv,
+        &input.check.params,
+        input.spec,
+        effective_typed,
+    ))
+    .unwrap_or_else(|_| sha256(label.as_bytes()));
     let environment_digest = canonical_sha256(&(
         &profile.image,
         profile.memory_mb,
@@ -88,6 +114,7 @@ pub fn run_repeated_scenario(
         profile.timeout_seconds,
         "isolated-docker",
         &profile.seed,
+        &profile.typed_checks,
     ))
     .unwrap_or_else(|_| sha256(profile.image.as_bytes()));
 
@@ -102,6 +129,7 @@ pub fn run_repeated_scenario(
         input_digest,
         environment_digest,
         spec: input.spec,
+        typed_checks: effective_typed,
         redactor: input.redactor,
         runner: input.runner,
         cancel: input.cancel,

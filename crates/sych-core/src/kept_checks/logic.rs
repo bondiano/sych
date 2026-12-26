@@ -114,6 +114,7 @@ pub fn eligibility(
         expectations: ctx.expectations.to_vec(),
         policy: ctx.policy.cloned().unwrap_or_default(),
         seed,
+        typed_checks: ctx.typed_checks.cloned(),
     };
     let dedup_key = canonical_dedup_key(&profile_name, &scenario, &scope_paths);
     Ok(EligibleKeptScenario {

@@ -12,7 +12,7 @@ pub(super) fn callable(text: &str) -> Option<Url> {
     ok.then_some(url)
 }
 
-pub(super) fn is_loopback_http(text: &str) -> bool {
+pub(crate) fn is_loopback_http(text: &str) -> bool {
     callable(text).is_some_and(|url| url.scheme() == "http")
 }
 

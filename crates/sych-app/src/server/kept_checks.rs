@@ -9,6 +9,7 @@ use sych_core::kept_checks::{
 };
 use sych_core::runtime_decision::{RuntimeDecision, RuntimeVerdict};
 use sych_core::scm::{ChangeSignal, WebhookEvent};
+use sych_core::typed_checks::TypedChecksProfile;
 use sych_core::{
     Evidence, EvidenceManifest, FindingId, KeptCheckId, ReviewResult, RunFacts, RunId,
     SchemaVersion, SourceSnapshot, Timestamp,
@@ -76,6 +77,9 @@ pub(crate) async fn persist_kept_finding(
         .unwrap_or_default();
     let policy = profile_cfg.and_then(|p| p.stability.as_ref());
     let fallback_seed = profile_cfg.and_then(|p| p.seed.as_deref());
+    let static_typed = profile_cfg
+        .and_then(|p| p.typed_checks.as_ref())
+        .and_then(TypedChecksProfile::static_plan);
 
     let mut eligible = eligibility(
         finding,
@@ -86,6 +90,7 @@ pub(crate) async fn persist_kept_finding(
             policy,
             fallback_profile,
             fallback_seed,
+            typed_checks: static_typed.as_ref(),
         },
     )
     .map_err(|reason| reason.to_string())?;

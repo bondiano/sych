@@ -172,6 +172,34 @@ policy (`schemas/runtime-decision.schema.json`) and optional explicit `expectati
 
 Working example: [`examples/personal/runtime-observations.yaml`](../examples/personal/runtime-observations.yaml).
 
+### Typed HTTP, read-only SQL, and functional checks
+
+An approved execution profile with `structured_observations: true` and `report: runtime_observation` (or
+`sych_manifest`) may opt into a closed `typed_checks` policy (`schemas/typed-check-plan.schema.json`) covering three
+machine-checkable operation types:
+
+- **`http`**: bounded loopback-only (`http://127.0.0.1` / `http://localhost`, no userinfo, redirects disabled) requests
+  restricted to `allowed_methods`, `allowed_path_prefixes`, `allowed_request_headers`, `max_request_body_bytes` (default
+  `65536`, hard ceiling `262144`), `max_response_body_bytes` (default `262144`, hard ceiling `1048576`), and
+  `timeout_ms`. Credential headers (`Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`) and relative `..` traversal are
+  refused. Extracts `http.status`, allowlisted response headers, and RFC 6901 JSON Pointer scalars; missing pointers,
+  non-JSON bodies, truncation, or timeouts emit explicit evidence gaps rather than empty values.
+- **`read_only_sql`**: references only admin-approved `query_id`s from `typed_checks.sql.queries` with typed bind
+  parameters (`null`, `bool`, `integer`, `decimal`, `text`) and `max_rows` (default `64`, hard ceiling `256`). Every
+  approved query is verified statically via `sqlparser` to be a single read-only `SELECT`/`WITH` query and executed on a
+  strict `read_only(true)` connection with no raw SQL or credentials accepted from scenarios.
+- **`functional`**: invokes only admin-approved `action_id`s from `typed_checks.functional.actions` with typed inputs
+  and collects ordered events (`ObservedEvent`); a missing event trace produces a `MISSING_EVENT_TRACE` gap rather than
+  an empty list.
+
+When a profile runs in Docker (`--network none --cap-drop ALL --read-only`), Sych mounts the validated plan read-only
+and sets `SYCH_TYPED_CHECKS_SPEC` to its path, resets workspace and disposable fixture data between rounds, and feeds
+the emitted `runtime_observation` report into the multi-round stability classifier.
+
+Working example and offline reproduction:
+[`examples/personal/typed-checks.yaml`](../examples/personal/typed-checks.yaml) (verified offline without Docker by
+`cargo test --locked -p sych-app --test typed_checks`).
+
 ### Kept regression check limits
 
 Server-level `execution` accepts two optional bounds governing discovery-independent replay of kept regression checks

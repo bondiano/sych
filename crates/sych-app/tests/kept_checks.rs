@@ -111,6 +111,7 @@ fn payment_execution(enabled: bool, allowed: bool, max_kept: Option<u32>) -> Exe
                 seed: Some("default-seed".into()),
                 stability: Some(ComparisonPolicy::default()),
                 expectations: payment_expectations(),
+                typed_checks: None,
             },
         )]),
         max_kept_checks_per_review: max_kept,
@@ -142,6 +143,7 @@ fn sample_check(name: &str, action: &str, state: KeptCheckState) -> KeptCheck {
         expectations: payment_expectations(),
         policy: ComparisonPolicy::default(),
         seed: Some("kept-seed-42".into()),
+        typed_checks: None,
     };
     let scope_paths = vec!["src/payments/webhook.rs".into()];
     KeptCheck {

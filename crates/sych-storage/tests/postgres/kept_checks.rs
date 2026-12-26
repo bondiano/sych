@@ -34,6 +34,7 @@ fn sample_pg_check(repo_id: i64, access_scope: &str, run_id: RunId, now: Timesta
         }],
         policy: ComparisonPolicy::default(),
         seed: Some("seed-pg".into()),
+        typed_checks: None,
     };
     let scope_paths = vec!["src/orders.rs".into()];
     KeptCheck {

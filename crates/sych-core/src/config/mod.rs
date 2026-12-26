@@ -2,7 +2,7 @@
 //!. YAML enums are lowercase `snake_case`; unknown keys are errors.
 
 mod effective;
-mod endpoint;
+pub(crate) mod endpoint;
 mod execution;
 mod http;
 mod models;
