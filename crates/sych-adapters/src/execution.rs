@@ -9,6 +9,7 @@ mod run;
 mod runner;
 #[cfg(test)]
 mod tests;
+pub mod typed_checks;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
@@ -26,6 +27,10 @@ use run::run_one_with_spec;
 pub use runner::{
     CANCELLED_PREFIX, DockerRunner, IsolatedRunner, ProfileRunOutcome, RESET_FAILED_PREFIX,
     SideRunOutput, SideRunRequest, materialize_fresh_workspace,
+};
+pub use typed_checks::{
+    FunctionalActionHandler, FunctionalActionOutput, TypedCheckRuntime, execute_typed_plan,
+    validate_profile_and_plan, validate_read_only_sql,
 };
 
 /// Facts of the profiles that ran and gaps of those that did not. Without requested `checks`

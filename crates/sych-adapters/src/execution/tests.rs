@@ -76,6 +76,7 @@ fn execution(args: Vec<ProfileArg>) -> Execution {
         seed: None,
         stability: None,
         expectations: Vec::new(),
+        typed_checks: None,
     };
     Execution {
         enabled: true,

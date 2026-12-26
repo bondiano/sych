@@ -12,6 +12,7 @@ use sych_core::config::ExecutionProfile;
 use sych_core::invariants::FocusedTestSpec;
 use sych_core::runtime_decision::{RuntimeDecision, SavedRoundSequence};
 use sych_core::runtime_obs::ObservationComparison;
+use sych_core::typed_checks::TypedCheckPlan;
 use sych_core::{CiFacts, CiGap, GitObjectId, SourceSide};
 use tempfile::TempDir;
 
@@ -59,6 +60,7 @@ pub struct SideRunRequest<'a> {
     pub commit_oid: &'a GitObjectId,
     pub env: &'a [(String, String)],
     pub spec: Option<&'a FocusedTestSpec>,
+    pub typed_checks: Option<&'a TypedCheckPlan>,
     pub cancel: Option<&'a AtomicBool>,
 }
 
@@ -112,6 +114,20 @@ impl IsolatedRunner for DockerRunner {
             ));
             mounts.push(Mount {
                 path: spec_path,
+                writable: false,
+            });
+        }
+
+        if let Some(typed_checks) = req.typed_checks {
+            let typed_path = root.join("sych-typed-checks.json");
+            let body = serde_json::to_vec_pretty(typed_checks).map_err(|e| e.to_string())?;
+            fs::write(&typed_path, body).map_err(io)?;
+            env.push((
+                "SYCH_TYPED_CHECKS_SPEC".into(),
+                typed_path.display().to_string(),
+            ));
+            mounts.push(Mount {
+                path: typed_path,
                 writable: false,
             });
         }

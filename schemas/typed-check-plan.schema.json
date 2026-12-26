@@ -1,0 +1,259 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TypedCheckPlan",
+  "description": "Ordered sequence of typed checks executed inside one clean isolated round.",
+  "type": "object",
+  "properties": {
+    "checks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TypedCheckSpec"
+      }
+    },
+    "schema_version": {
+      "$ref": "#/$defs/SchemaVersion"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "checks"
+  ],
+  "$defs": {
+    "HttpMethod": {
+      "description": "Closed set of HTTP methods permitted for typed HTTP checks.",
+      "type": "string",
+      "enum": [
+        "GET",
+        "HEAD",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE"
+      ]
+    },
+    "ScalarValue": {
+      "description": "Typed scalar value captured by a structured runtime fixture.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "null"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "bool"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "integer"
+            },
+            "value": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "description": "Validated finite decimal representation (string-encoded for exact cross-language equality).",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "decimal"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "description": "Bounded, redacted UTF-8 text.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "text"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        }
+      ]
+    },
+    "SchemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "TypedCheckSpec": {
+      "description": "One machine-checkable runtime check inside a [`TypedCheckPlan`].",
+      "oneOf": [
+        {
+          "description": "Bounded HTTP request and structured observation extractor against an approved loopback fixture.",
+          "type": "object",
+          "properties": {
+            "body": true,
+            "extract_headers": {
+              "description": "Explicitly allowlisted response headers to emit as `header.<lowercase-name>`.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "extract_json": {
+              "description": "Output scalar name -> RFC 6901 JSON Pointer (`/field/sub`) extracted from a JSON response.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "headers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "id": {
+              "description": "Stable observation ID emitted into `ScenarioObservation.id`.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "http"
+            },
+            "method": {
+              "$ref": "#/$defs/HttpMethod"
+            },
+            "path": {
+              "description": "Relative route starting with `/` (never a full URL, host, userinfo, or `..` traversal).",
+              "type": "string"
+            },
+            "query": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "method",
+            "path"
+          ]
+        },
+        {
+          "description": "Read-only parameterized SQL observation referencing an admin-approved query ID (never raw SQL).",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "Stable observation ID emitted into `ScenarioObservation.id`.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "read_only_sql"
+            },
+            "max_rows": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/ScalarValue"
+              }
+            },
+            "query_id": {
+              "description": "Identifier of a pre-approved parameterized read-only query in `ReadOnlySqlPolicy.queries`.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "query_id"
+          ]
+        },
+        {
+          "description": "Named functional fixture action with typed inputs and ordered event trace expectations.",
+          "type": "object",
+          "properties": {
+            "action_id": {
+              "description": "Identifier of a pre-approved fixture action in `FunctionalCheckPolicy.actions`.",
+              "type": "string"
+            },
+            "expected_events": {
+              "description": "Optional ordered event names expected to appear in the action's event trace.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "id": {
+              "description": "Stable observation ID emitted into `ScenarioObservation.id`.",
+              "type": "string"
+            },
+            "inputs": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/ScalarValue"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "functional"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "action_id"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -414,7 +414,7 @@ impl ServerConfig {
             "GitHub sign-in needs the https address people open (http only to loopback)",
         );
         for (field, problem) in self.execution.problems() {
-            p.check(false, field, problem);
+            p.check(false, field, &problem);
         }
         for (field, problem) in self.tooling.problems() {
             p.check(false, field, problem);

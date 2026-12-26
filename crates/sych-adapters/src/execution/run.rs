@@ -9,6 +9,7 @@ use sych_core::runtime_obs::{
     CompareInput, ComparisonGap, ComparisonGapCode, DiffBounds, RuntimeObservationReport,
     compare_observations,
 };
+use sych_core::typed_checks::TypedCheckPlan;
 use sych_core::{
     CiFacts, CiFormat, CiGap, CiManifest, CiTest, GitObjectId, Redactor, SchemaVersion,
     Sha256Digest, SourceSide, canonical_sha256, neutralize_prose, sha256,
@@ -19,6 +20,7 @@ use crate::git::LocalSnapshot;
 
 use super::repeated::{drive_rounds, uses_repeated_stability};
 use super::runner::{IsolatedRunner, ProfileRunOutcome, SideRunOutput, SideRunRequest};
+use super::typed_checks::validate_profile_and_plan;
 
 pub(super) struct RunContext<'a> {
     pub(super) snapshot: &'a LocalSnapshot,
@@ -31,6 +33,7 @@ pub(super) struct RunContext<'a> {
     pub(super) input_digest: Sha256Digest,
     pub(super) environment_digest: Sha256Digest,
     pub(super) spec: Option<&'a FocusedTestSpec>,
+    pub(super) typed_checks: Option<&'a TypedCheckPlan>,
     pub(super) redactor: &'a Redactor,
     pub(super) runner: &'a dyn IsolatedRunner,
     pub(super) cancel: Option<&'a AtomicBool>,
@@ -139,6 +142,7 @@ impl RunContext<'_> {
             commit_oid,
             env: &env,
             spec: self.spec,
+            typed_checks: self.typed_checks,
             cancel: self.cancel,
         };
         let ran = self.runner.run_side(&req).map_err(SideError::Execution)?;
@@ -295,6 +299,14 @@ pub(super) fn run_one_with_spec(
         return out;
     };
 
+    let static_plan = match validated_static_plan(profile) {
+        Ok(plan) => plan,
+        Err(why) => {
+            out.gaps.push(make_gap("TYPED_CHECK_REFUSED", why));
+            return out;
+        }
+    };
+
     let Some(format) = profile.report else {
         let req = SideRunRequest {
             snapshot,
@@ -306,6 +318,7 @@ pub(super) fn run_one_with_spec(
             commit_oid: &snapshot.snapshot.head,
             env: &[],
             spec,
+            typed_checks: static_plan.as_ref(),
             cancel,
         };
         if let Err(e) = runner.run_side(&req) {
@@ -316,7 +329,7 @@ pub(super) fn run_one_with_spec(
     };
 
     let structured = profile.structured_observations || format == CiFormat::RuntimeObservation;
-    let input_digest = canonical_sha256(&(name, &argv, &check.params, spec))
+    let input_digest = canonical_sha256(&(name, &argv, &check.params, spec, static_plan.as_ref()))
         .unwrap_or_else(|_| sha256(label.as_bytes()));
     let environment_digest = canonical_sha256(&(
         &profile.image,
@@ -326,6 +339,7 @@ pub(super) fn run_one_with_spec(
         profile.timeout_seconds,
         "isolated-docker",
         &profile.seed,
+        &profile.typed_checks,
     ))
     .unwrap_or_else(|_| sha256(profile.image.as_bytes()));
 
@@ -340,6 +354,7 @@ pub(super) fn run_one_with_spec(
         input_digest,
         environment_digest,
         spec,
+        typed_checks: static_plan.as_ref(),
         redactor,
         runner,
         cancel,
@@ -364,6 +379,17 @@ pub(super) fn run_one_with_spec(
     }
 
     out
+}
+
+fn validated_static_plan(profile: &ExecutionProfile) -> Result<Option<TypedCheckPlan>, String> {
+    let Some(policy) = profile.typed_checks.as_ref() else {
+        return Ok(None);
+    };
+    let Some(plan) = policy.static_plan() else {
+        return Ok(None);
+    };
+    validate_profile_and_plan(policy, &plan).map_err(|errs| errs.join("; "))?;
+    Ok(Some(plan))
 }
 
 fn run_legacy(ctx: &RunContext<'_>, out: &mut ProfileRunOutcome) {

@@ -34,6 +34,7 @@ pub fn enabled_docker_execution() -> Execution {
                 seed: None,
                 stability: None,
                 expectations: Vec::new(),
+                typed_checks: None,
             },
         )]),
         max_kept_checks_per_review: None,
