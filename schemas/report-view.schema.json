@@ -34,6 +34,13 @@
     "header": {
       "$ref": "#/$defs/ReportHeader"
     },
+    "kept_check_results": {
+      "description": "Outcomes of replaying active kept regression checks (`#362`), when any ran or were skipped.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/KeptCheckReplayResult"
+      }
+    },
     "obligations": {
       "type": "array",
       "items": {
@@ -1100,6 +1107,224 @@
         }
       ]
     },
+    "KeptCheckId": {
+      "description": "Persistent kept regression scenario check (`#362`).",
+      "type": "string",
+      "format": "uuid"
+    },
+    "KeptCheckInconclusiveReason": {
+      "description": "Concrete reason a kept check replay could not reach a definitive pass/regression/stale outcome.",
+      "type": "string",
+      "enum": [
+        "FLAKY_BASE",
+        "FLAKY_HEAD",
+        "MISSING_ROUNDS",
+        "RESET_FAILED",
+        "INCOMPATIBLE_ENVIRONMENT",
+        "INFRASTRUCTURE_FAILURE",
+        "PARSE_FAILED",
+        "BUDGET_EXHAUSTED",
+        "TIME_LIMIT_REACHED",
+        "CANCELLED",
+        "SUPERSEDED",
+        "COMPARISON_GAP"
+      ]
+    },
+    "KeptCheckOrigin": {
+      "description": "Provenance attached to a [`crate::Finding`] emitted when replaying a kept regression scenario.",
+      "type": "object",
+      "properties": {
+        "check_id": {
+          "$ref": "#/$defs/KeptCheckId"
+        },
+        "source_change_number": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "source_finding_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "source_head_oid": {
+          "type": "string"
+        },
+        "source_result_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "source_run_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "check_id",
+        "source_finding_id",
+        "source_head_oid",
+        "source_run_id",
+        "source_result_id"
+      ]
+    },
+    "KeptCheckReplayResult": {
+      "description": "Outcome recorded on `ReviewResult.kept_check_results` and rendered in reports and summaries.",
+      "type": "object",
+      "properties": {
+        "check_id": {
+          "$ref": "#/$defs/KeptCheckId"
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RuntimeDecision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "source_change_number": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "source_finding_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "source_head_oid": {
+          "type": "string"
+        },
+        "source_run_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "status": {
+          "$ref": "#/$defs/KeptCheckReplayStatus"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "check_id",
+        "title",
+        "status",
+        "source_finding_id",
+        "source_head_oid",
+        "source_run_id",
+        "detail"
+      ]
+    },
+    "KeptCheckReplayStatus": {
+      "description": "Terminal classification of replaying one kept check on a later pull request.",
+      "oneOf": [
+        {
+          "description": "Baseline and head passed the kept regression scenario.",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "PASSED"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "Stable passing baseline vs reproducibly failing head: regression was reintroduced.",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "REINTRODUCED_REGRESSION"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "The baseline itself now fails the kept expectation; never reported as a new regression.",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "STALE_BASELINE"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "Flaky, timed-out, reset-failed, cancelled, or otherwise non-definitive replay.",
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/KeptCheckInconclusiveReason"
+            },
+            "status": {
+              "type": "string",
+              "const": "INCONCLUSIVE"
+            }
+          },
+          "required": [
+            "status",
+            "reason"
+          ]
+        },
+        {
+          "description": "Replay did not launch due to execution controls, budget, or scope.",
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/KeptCheckSkipReason"
+            },
+            "status": {
+              "type": "string",
+              "const": "SKIPPED"
+            }
+          },
+          "required": [
+            "status",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "KeptCheckSkipReason": {
+      "description": "Concrete reason a relevant kept check was not executed on a pull request.",
+      "type": "string",
+      "enum": [
+        "FORK_REFUSED",
+        "EXECUTION_DISABLED",
+        "PROFILE_REVOKED",
+        "BUDGET_EXHAUSTED",
+        "UNRELATED_SCOPE",
+        "CANCELLED",
+        "SUPERSEDED"
+      ]
+    },
     "Language": {
       "oneOf": [
         {
@@ -2068,6 +2293,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/InvariantLink"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kept_check": {
+          "description": "Kept regression check provenance when emitted by replaying a saved regression scenario.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KeptCheckOrigin"
             },
             {
               "type": "null"

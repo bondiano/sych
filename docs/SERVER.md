@@ -87,6 +87,7 @@ intent. The raw payload is not stored: PR text is untrusted and is re-read from 
 | `workflow_run`/`check_suite` completed | `CI_COMPLETED` | `CI`, 10 s |
 | `issue_comment` `/sych rerun|deep|stop` | `COMMAND` | `COMMAND_*`, immediately; the scheduler checks permissions |
 | `issue_comment` `/sych dismiss N reason` lines | `COMMAND` (`argument`: the lines) | `COMMAND_DISMISS:<inbox id>`, one per comment, immediately |
+| `issue_comment` `/sych keep <N\|finding_id>` lines | `COMMAND` (`argument`: the lines) | `COMMAND_KEEP:<inbox id>`, one per comment, immediately |
 | comment from `bot_login` | `BOT_COMMENT` | none |
 
 Debounce: one open intent per change and kind; each new event moves the deadline, but no further than
@@ -444,10 +445,57 @@ block. `WONT_FIX` stays with its change. A unit with nothing on its files keeps 
 binding; the worker passes the active ones into the review as rule exceptions: they lower the risk decision, while
 `VIOLATED`/`UNKNOWN` stay as assessed.
 
+### Kept regression checks
+
+Maintainers (`maintain` or `admin`) can retain a confirmed, reproducibly executed regression scenario so Sych replays
+it on later pull requests of the same repository independently of model discovery:
+
+- **Commands:**
+  - PR comment: `/sych keep N` resolves problem `N` strictly from the current, non-stale published summary's persisted
+    `summary_items` numbering (refusing stale generations or comments older than the latest summary edit) to immutable
+    `(run_id, finding_id)`. `/sych keep <finding_uuid>` resolves a stable finding ID across all completed revisions of
+    the pull request — even after a fix removes the finding from the latest summary.
+  - Operator CLI:
+    - `sych kept-checks list --config sych.yaml --repository <id> --as <client> [--state ACTIVE|RETIRED]`
+    - `sych kept-checks keep --config sych.yaml --repository <id> --run <run_id> --finding <finding_id> --as <client>`
+    - `sych kept-checks retire --config sych.yaml --check <check_id> --reason "<why>" --as <client>`
+  - HTTP API: `GET/POST /v1/repositories/:id/kept-checks` and `POST /v1/kept-checks/:check_id/retire` (with
+    `Idempotency-Key` and `KEPT_CHECK_CREATED` / `KEPT_CHECK_RETIRED` audit events).
+- **Eligibility and deduplication:** Only `Support::ExecutedCounterexample` findings with
+  `InvariantVerificationKind::ExecutedRegression`, a declarative `FocusedTestSpec`, and a reproducible passing-base /
+  failing-head counterexample can be kept. Static-only findings and unverified hypotheses are refused (`KEEP_REFUSED`).
+  Duplicate saves with the same `(profile_name, scenario, normalized scope_paths)` deduplicate to one `ACTIVE` check.
+- **Scope selection and execution controls:** Only `ACTIVE` checks whose `scope_paths` match a changed file (`old` or
+  `new` path via `glob_match`) are selected. Retired checks and unrelated diffs launch zero runners. Replays obey the
+  current server's `execution.enabled`, `allowed_profiles`, fork refusal (`ForkRefused`), and per-review bounds
+  (`execution.max_kept_checks_per_review` default `5`, `execution.max_kept_check_seconds` default `180`; see
+  [CONFIG.md](CONFIG.md#kept-regression-check-limits)). Stored scenarios are passed strictly as read-only JSON
+  (`SYCH_FOCUSED_TEST_SPEC`), never shell-interpolated, and can never grant execution permission or cross repository /
+  access-scope boundaries.
+- **Outcome classification and sample report:**
+  - `PASSED` — stable baseline and head both satisfy the kept scenario.
+  - `REINTRODUCED_REGRESSION` — stable passing baseline vs reproducibly failing head; emits a confirmed `HIGH`
+    `ExecutedCounterexample` finding linking the original PR and `source_finding_id` even when discovery proposes zero
+    candidates.
+  - `STALE_BASELINE` — the baseline itself now fails the kept expectation (reported explicitly, never as a pass or a new
+    regression).
+  - `INCONCLUSIVE` (`FLAKY_BASE`, `FLAKY_HEAD`, `TIME_LIMIT_REACHED`, `RESET_FAILED`, `CANCELLED`, etc.) or `SKIPPED`
+    (`FORK_REFUSED`, `EXECUTION_DISABLED`, `PROFILE_REVOKED`, `BUDGET_EXHAUSTED`) — recorded with explicit reason and
+    partial coverage, never as a pass or regression.
+
+```markdown
+## Kept regression checks
+
+- **REINTRODUCED_REGRESSION** `01950000-0000-7000-8000-000000000042` (PR \#12, finding `01950000-0000-7000-8000-000000000007`): Duplicate webhook creates two charges
+  - detail: stable passing baseline vs reproducibly failing head (1 expectation(s) violated)
+  - evidence: 01950000-0000-7000-8000-000000000091, 01950000-0000-7000-8000-000000000092
+```
+
 | Action | Who | Check |
 |---|---|---|
 | `/sych rerun`, `/sych deep`, `/sych stop` in a PR | `write`, `maintain`, `admin` | permission API at scheduler time; otherwise `SKIPPED:UNAUTHORIZED_COMMAND`, no reply |
 | `/sych dismiss N reason` in a PR | `write`, `maintain`, `admin` | as above (`SKIPPED:UNAUTHORIZED_COMMAND`), then feedback's own check per line; a line refused there is `DISMISS_REFUSED`, no reply |
+| `/sych keep <N\|finding_id>` in a PR | `maintain`, `admin` | permission API at scheduler time (`SKIPPED:UNAUTHORIZED_COMMAND` below maintainer); stale/ambiguous numbering or ineligible findings log `KEEP_REFUSED`, no reply |
 | the bot's own comment | nobody | `BOT_COMMENT`, no work |
 | feedback on a finding | `triage` and above | permission API (a person in the UI as well); otherwise a `Permission` refusal |
 | waiver | `maintain`, `admin` | permission API; otherwise a `Permission` refusal |
@@ -508,6 +556,9 @@ as `before`, gives the next one. Times are Unix seconds, money micro-USD.
 | `GET /v1/jobs[?repository_id=&state=&before=&limit=]` | writer | jobs, newest first, with the run each serves (state, failure) and the pull request; only repositories the caller writes to; finished jobs while retention keeps them (30 days) |
 | `GET /v1/repositories` | reader | repositories the caller may read |
 | `GET /v1/repositories/:id/policy` | reader | read only, `{repository, run_id, snapshot, matches_snapshot, effective}`: the `PolicySnapshot` of the repository's newest run that pinned one and, since a snapshot keeps only its source and hashes, `.sych/` read again from the mirror at that source, as `sych config validate --repo` prints it without the server layer (an operator's `GET /v1/admin/config`); the server config as it is now, so `matches_snapshot` is `false` once it or the engine changed since that run; no such run — 404 `NO_RUN`; the mirror pruned or without the commit, or the snapshot deleted by retention — 409 `POLICY_UNAVAILABLE` until the next run fetches it; a policy the current server config refuses — 409 `POLICY_INVALID` |
+| `GET /v1/repositories/:id/kept-checks[?state=ACTIVE\|RETIRED]` | reader | persistent kept regression checks of this repository (`{items}`), strictly isolated by tenant and access scope; foreign repository — 404 |
+| `POST /v1/repositories/:id/kept-checks` | maintainer | 201 `{check, deduplicated}`: persists an eligible executed regression (`{run_id, finding_id, scope_paths?}`), deduplicating equivalent active checks (`KEPT_CHECK_CREATED` audit); ineligible findings — 422 `KEEP_REFUSED`; foreign repo — 404 |
+| `POST /v1/kept-checks/:check_id/retire` | maintainer | 200 `{check_id, state, already_retired}`: idempotently retires an active kept check (`{reason}`, `KEPT_CHECK_RETIRED` audit); foreign tenant/repo — 404 |
 | `GET /v1/repositories/:id/suggestions` | reader | rule suggestions computed on every read, without a model, against the repository's current policy (as `GET …/policy` reads it) from the outcomes of the last 90 days of the findings of each rule's current version: each person's latest judgement, and for a finding of a merged pull request nobody judged, how it settled — `RESOLVED` counts for the rule, `OPEN` half against it. A run records the version of the rule behind each finding, so bumping `version` starts the count afresh; findings recorded before the versions were count only for a rule still at version 1. `EXCEPTION` — an expiring exception for `dir/**` where at least 5 outcomes and 60% of a rule's findings there were `FALSE_POSITIVE`, `WONT_FIX` or left open; `DEMOTE` — `required: false` with a version bump for a required rule with at least 10 outcomes and 50% `FALSE_POSITIVE` or left open; `PROMOTE` — `required: true` with a version bump for an optional invariant that declares `severity_on_violation`, with at least 10 outcomes, 85% `USEFUL` or `RESOLVED` and at most 10% `FALSE_POSITIVE`; `RETIRE` — removing a preference with at least 10 outcomes and 70% `FALSE_POSITIVE`, `WONT_FIX`, `NOT_USEFUL` or left open. Exceptions are found first: `DEMOTE` and `RETIRE` count only the outcomes outside the suggested exceptions and those in force, so one noisy directory gets an exception, not a repository-wide edit. Each has a stable `fingerprint`, counts, the findings and `yaml` to put into `.sych/rules.yaml`, built only from the policy, counts and dates — never from feedback text; `state` `PENDING`, `DISMISSED` or `DONE`. Sych never edits `.sych/` |
 | `POST /v1/repositories/:id/suggestions/:fingerprint/decision` | maintainer | `{state: DISMISSED\|DONE, pull_request?}`: records what a maintainer did with a current suggestion, in the audit log (`SUGGESTION_DISMISSED`/`SUGGESTION_DONE`); `pull_request` only with `DONE` and only `https://…/<owner>/<name>/pull/<n>` of this repository; a fingerprint that is not a current suggestion — 404. A new rule version gives new fingerprints |
 | `GET /v1/changes[?repository_id=&state=&before=&limit=]` | reader | pull requests, newest first, with the latest run and open findings |

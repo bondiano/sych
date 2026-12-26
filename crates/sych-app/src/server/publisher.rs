@@ -4,7 +4,7 @@
 use sych_adapters::github::{CheckOutput, Comment, MAX_PR_FILES, Secret, TokenScope};
 use sych_core::publication::{
     InlineAnchor, Placement, Planned, SummaryContext, dismiss, gone_body, inline_body, plan,
-    render_summary, render_summary_parts, revisit, summary_part_gone,
+    render_summary, render_summary_parts, revisit, summary_item_refs, summary_part_gone,
 };
 use sych_core::scm::{ScmError, ScmErrorKind};
 use sych_core::{Candidate, DiffManifest, Lifecycle, ReviewResult, RunFacts, RunId, Timestamp};
@@ -276,6 +276,9 @@ impl Engine {
             let Some(result_id) = c.result_id.as_deref() else {
                 anyhow::bail!("summary operation {} has no result", c.op_id);
             };
+            storage
+                .record_summary_items(c.op_id, &summary_item_refs(&result))
+                .await?;
             storage
                 .enqueue_summary_parts(
                     c.change_id,

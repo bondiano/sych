@@ -9,6 +9,7 @@ use sych_adapters::github::Secret;
 use sych_core::analysis::{Discovered, PriorRevisionContext};
 use sych_core::config::{CheckRequest, Execution, RuleException, RunMode};
 use sych_core::eval_quality::VerificationStageCase;
+use sych_core::kept_checks::KeptCheck;
 use sych_core::{
     CiCheckRun, ReviewDepthMode, ReviewTarget, RoutingBudget, RunId, SnapshotHeadKind,
 };
@@ -50,6 +51,8 @@ pub struct Request {
     pub isolated_runner: Option<Arc<dyn IsolatedRunner>>,
     /// Cooperative cancellation flag checked between and during isolated execution rounds.
     pub cancel_flag: Option<Arc<AtomicBool>>,
+    /// Active repository kept regression checks eligible for discovery-independent replay (`#362`).
+    pub kept_checks: Vec<KeptCheck>,
     /// The extra high-risk search; only `eval measure` turns it off, for baseline B.
     pub risk_audit: bool,
     /// Candidate verification; only `eval measure` turns it off, for baseline A.
@@ -136,6 +139,7 @@ impl Request {
             execution: None,
             isolated_runner: None,
             cancel_flag: None,
+            kept_checks: Vec::new(),
             risk_audit: true,
             verify: true,
             ci_imported: Vec::new(),

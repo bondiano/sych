@@ -1,0 +1,500 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "KeptCheck",
+  "description": "Persisted kept regression check scoped strictly to one tenant, repository, and access scope.",
+  "type": "object",
+  "properties": {
+    "access_scope": {
+      "type": "string"
+    },
+    "check_id": {
+      "$ref": "#/$defs/KeptCheckId"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "dedup_key": {
+      "$ref": "#/$defs/Sha256Digest"
+    },
+    "profile_image_digest": {
+      "type": "string"
+    },
+    "profile_name": {
+      "type": "string"
+    },
+    "repository_id": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "retired_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "retired_by": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "retired_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "scenario": {
+      "$ref": "#/$defs/KeptScenario"
+    },
+    "schema_version": {
+      "$ref": "#/$defs/SchemaVersion"
+    },
+    "scope_paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source_base_oid": {
+      "type": "string"
+    },
+    "source_change_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
+    "source_change_number": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "source_finding_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "source_fingerprint": {
+      "$ref": "#/$defs/Sha256Digest"
+    },
+    "source_head_oid": {
+      "type": "string"
+    },
+    "source_result_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "source_run_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "state": {
+      "$ref": "#/$defs/KeptCheckState"
+    },
+    "title": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "check_id",
+    "repository_id",
+    "access_scope",
+    "dedup_key",
+    "state",
+    "title",
+    "profile_name",
+    "profile_image_digest",
+    "scenario",
+    "scope_paths",
+    "source_head_oid",
+    "source_base_oid",
+    "source_run_id",
+    "source_result_id",
+    "source_finding_id",
+    "source_fingerprint",
+    "created_by",
+    "created_at"
+  ],
+  "$defs": {
+    "ComparisonPolicy": {
+      "description": "Versioned policy bounding repeated `DIFF_BASE` / `HEAD` runtime rounds and volatile masking.",
+      "type": "object",
+      "properties": {
+        "confirm_head_rounds": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 2,
+          "minimum": 0
+        },
+        "eligible_volatile_fields": {
+          "description": "Scalar field names (or `observation_id.field`) eligible for audited volatile masking.\nFields referenced by an explicit [`RuntimeExpectation`] are never masked.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "initial_base_rounds": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 2,
+          "minimum": 0
+        },
+        "initial_head_rounds": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 1,
+          "minimum": 0
+        },
+        "max_rounds_per_side": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 4,
+          "minimum": 0
+        },
+        "max_total_elapsed_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "default": 120000,
+          "minimum": 0
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "schema_version"
+      ]
+    },
+    "FocusedTestSpec": {
+      "description": "Structured, declarative description of a focused functional test for an invariant candidate.\nPassed strictly as read-only JSON data to an admin-approved isolated profile, never as a shell\ncommand.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "domain": {
+          "$ref": "#/$defs/InvariantDomain"
+        },
+        "expected_events": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "invariant_statement": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "setup": {
+          "type": "string"
+        },
+        "target_tests": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "domain",
+        "invariant_statement",
+        "setup",
+        "action",
+        "expected_events"
+      ]
+    },
+    "InvariantDomain": {
+      "description": "Prototype business-invariant review domains.",
+      "type": "string",
+      "enum": [
+        "state_transition",
+        "cache_consistency",
+        "idempotency"
+      ]
+    },
+    "KeptCheckId": {
+      "description": "Persistent kept regression scenario check (`#362`).",
+      "type": "string",
+      "format": "uuid"
+    },
+    "KeptCheckState": {
+      "description": "Lifecycle state of a persisted kept check.",
+      "type": "string",
+      "enum": [
+        "ACTIVE",
+        "RETIRED"
+      ]
+    },
+    "KeptScenario": {
+      "description": "Self-contained declarative regression scenario stored strictly as data (never shell code).",
+      "type": "object",
+      "properties": {
+        "expectations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuntimeExpectation"
+          }
+        },
+        "focused_test": {
+          "$ref": "#/$defs/FocusedTestSpec"
+        },
+        "policy": {
+          "$ref": "#/$defs/ComparisonPolicy",
+          "default": {
+            "confirm_head_rounds": 2,
+            "initial_base_rounds": 2,
+            "initial_head_rounds": 1,
+            "max_rounds_per_side": 4,
+            "max_total_elapsed_ms": 120000,
+            "schema_version": 1
+          }
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "seed": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "focused_test"
+      ]
+    },
+    "ObservedEvent": {
+      "description": "One ordered event emitted by a runtime fixture.",
+      "type": "object",
+      "properties": {
+        "attributes": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ScalarValue"
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "RuntimeExpectation": {
+      "description": "Explicit assertion that distinguishes a confirmed regression from a plain behavioral change.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "expected": {
+              "$ref": "#/$defs/ScalarValue"
+            },
+            "field": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "scalar_equals"
+            },
+            "observation_id": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "observation_id",
+            "field",
+            "expected"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "expected": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ObservedEvent"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "events_equal"
+            },
+            "observation_id": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "observation_id",
+            "expected"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "event_name": {
+              "type": "string"
+            },
+            "expected_count": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "event_count_equals"
+            },
+            "observation_id": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "observation_id",
+            "event_name",
+            "expected_count"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "expected": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "kind": {
+              "type": "string",
+              "const": "exit_code_equals"
+            },
+            "observation_id": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "observation_id",
+            "expected"
+          ]
+        }
+      ]
+    },
+    "ScalarValue": {
+      "description": "Typed scalar value captured by a structured runtime fixture.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "null"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "bool"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "integer"
+            },
+            "value": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "description": "Validated finite decimal representation (string-encoded for exact cross-language equality).",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "decimal"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "description": "Bounded, redacted UTF-8 text.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "text"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        }
+      ]
+    },
+    "SchemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "Sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  }
+}

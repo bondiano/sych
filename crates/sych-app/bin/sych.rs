@@ -4,12 +4,12 @@ use std::process::ExitCode;
 use clap::Parser;
 use sych_app::args::{
     AuthCommands, CacheCommands, Cli, Commands, ConfigCommands, DbCommands, EvalCommands,
-    SchemaCommands,
+    KeptChecksCommands, SchemaCommands,
 };
 use sych_app::commands::{
     ask, auth_chatgpt, cache_prune, config_bootstrap, config_init, config_learn, config_validate,
     db_import, db_migrate, doctor, eval_measure, eval_run, eval_validate, explain, handoff,
-    reconcile, review, run_action, schema, semantic, serve, setup, show, tour,
+    kept_checks, reconcile, review, run_action, schema, semantic, serve, setup, show, tour,
 };
 use sych_app::quality::{auto_judge, compare, judge};
 use sych_app::run_command;
@@ -85,27 +85,7 @@ fn main() -> ExitCode {
         Commands::Db(DbCommands::ImportSqlite(args)) => {
             run_command("db import-sqlite", || db_import::run(&args))
         }
-        Commands::Schema(SchemaCommands::Check(args)) => {
-            run_command("schema check", || schema::check(&args))
-        }
-        Commands::Schema(SchemaCommands::Baseline(args)) => {
-            run_command("schema baseline", || schema::baseline(&args))
-        }
-        Commands::Schema(SchemaCommands::Snapshot(args)) => {
-            run_command("schema snapshot", || schema::snapshot(&args))
-        }
-        Commands::Schema(SchemaCommands::Extract(args)) => {
-            run_command("schema extract", || schema::extract(&args))
-        }
-        Commands::Schema(SchemaCommands::Rules(args)) => {
-            run_command("schema rules", || schema::rules(&args))
-        }
-        Commands::Schema(SchemaCommands::Explain(args)) => {
-            run_command("schema explain", || schema::explain(&args))
-        }
-        Commands::Schema(SchemaCommands::ManifestSchema(args)) => {
-            run_command("schema manifest-schema", || schema::manifest_schema(&args))
-        }
+        Commands::Schema(cmd) => dispatch_schema(cmd),
         Commands::Auth(AuthCommands::Chatgpt(args)) => {
             run_command("auth chatgpt", || auth_chatgpt::run(&args))
         }
@@ -119,5 +99,38 @@ fn main() -> ExitCode {
         Commands::Publish(args) => run_command("publish", || run_action::publish(&args)),
         Commands::Cancel(args) => run_command("cancel", || run_action::cancel(&args)),
         Commands::Rerun(args) => run_command("rerun", || run_action::rerun(&args)),
+        Commands::KeptChecks(cmd) => dispatch_kept_checks(cmd),
+    }
+}
+
+fn dispatch_schema(cmd: SchemaCommands) -> ExitCode {
+    match cmd {
+        SchemaCommands::Check(args) => run_command("schema check", || schema::check(&args)),
+        SchemaCommands::Baseline(args) => {
+            run_command("schema baseline", || schema::baseline(&args))
+        }
+        SchemaCommands::Snapshot(args) => {
+            run_command("schema snapshot", || schema::snapshot(&args))
+        }
+        SchemaCommands::Extract(args) => run_command("schema extract", || schema::extract(&args)),
+        SchemaCommands::Rules(args) => run_command("schema rules", || schema::rules(&args)),
+        SchemaCommands::Explain(args) => run_command("schema explain", || schema::explain(&args)),
+        SchemaCommands::ManifestSchema(args) => {
+            run_command("schema manifest-schema", || schema::manifest_schema(&args))
+        }
+    }
+}
+
+fn dispatch_kept_checks(cmd: KeptChecksCommands) -> ExitCode {
+    match cmd {
+        KeptChecksCommands::List(args) => {
+            run_command("kept-checks list", || kept_checks::list(&args))
+        }
+        KeptChecksCommands::Keep(args) => {
+            run_command("kept-checks keep", || kept_checks::keep(&args))
+        }
+        KeptChecksCommands::Retire(args) => {
+            run_command("kept-checks retire", || kept_checks::retire(&args))
+        }
     }
 }

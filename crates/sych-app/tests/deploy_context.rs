@@ -18,21 +18,19 @@ use sych_adapters::syntax;
 use sych_app::analysis::{DiscoveryScope, Engine, HeadFork, ReviewScope};
 use sych_app::args::{Comparison, ModelSelection, Switch};
 use sych_app::render;
-use sych_app::review::{self, Gate, Parent, Request};
+use sych_app::review::{self, Request};
 use sych_app::storage;
 use sych_core::analysis::{PriorRevisionContext, packet_evidence};
 use sych_core::broker::{
     BrokerInput, EvidencePacket, Limits as BrokerLimits, SeedMode, build_packets,
 };
-use sych_core::config::{
-    AggregationMode, Budgets, Execution, RepositoryPolicy, RunMode, ServerConfig,
-};
+use sych_core::config::{AggregationMode, Budgets, Execution, RepositoryPolicy, ServerConfig};
 use sych_core::effects::EffectLedger;
 use sych_core::invariants::InvariantSettings;
 use sych_core::model::{ModelReply, ModelRequest, ProviderError};
 use sych_core::{
     Evidence, EvidenceKind, PolicySnapshotId, ReportView, ReviewLanguage, ReviewPlan, RunFacts,
-    RunId, SnapshotHeadKind, SourceSide, Timestamp, plan, sha256,
+    RunId, SourceSide, Timestamp, plan, sha256,
 };
 use sych_storage::{Partition, Storage, TENANT_LOCAL};
 use tempfile::TempDir;
@@ -384,59 +382,20 @@ async fn local_cli_review_persists_deploy_context_evidence_and_renders_markdown_
     let store = store_dir.config().clone();
     Storage::migrate(&store).await.expect("migrate");
 
-    let req = Request {
-        comparison: Comparison {
+    let mut req = Request::new(
+        Comparison {
             repo: dir.path().to_path_buf(),
             base: "HEAD~1".into(),
             head: "HEAD".into(),
             diff_base: None,
             fork: false,
         },
-        head_kind: SnapshotHeadKind::Committed,
-        project: None,
-        project_max_units: None,
-        continue_project: None,
-        compare: None,
-        config: None,
-        policy_ref: None,
-        semantic: Switch::Off,
-        models: Some(ModelSelection::Fake),
-        deep: false,
-        depth: None,
-        budget_override: None,
-        run_mode: RunMode::PersonalLocal,
-        risk_audit: false,
-        verify: false,
-        fake_responses: None,
-        ci_facts: Vec::new(),
-        ci_manifest: None,
-        ci_imported: Vec::new(),
-        ci_checks: Vec::new(),
-        fetch_ci_checks: Switch::Off,
-        remote_ci: None,
-        ci_gaps: Vec::new(),
-        checks: Vec::new(),
-        execution: None,
-        isolated_runner: None,
-        cancel_flag: None,
-        intent: None,
-        intent_file: None,
-        remote_repository: None,
-        repository_full_name: None,
-        target_ref: None,
-        head_ref: None,
-        target: None,
-        replay: None,
-        verification_stage_case: None,
-        scripted_provider: None,
-        parent: Parent::None,
-        waivers: Vec::new(),
-        schema_lint: None,
-        db_dsn: None,
-        db_model_manifest: None,
-        prior_revision: PriorRevisionContext::default(),
-        gate: Gate::Run,
-    };
+        Some(ModelSelection::Fake),
+    );
+    req.semantic = Switch::Off;
+    req.risk_audit = false;
+    req.verify = false;
+    req.fetch_ci_checks = Switch::Off;
 
     let eval_out = spawn_blocking({
         let store = store.clone();

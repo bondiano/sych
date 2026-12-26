@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::invariants::InvariantLink;
+use crate::kept_checks::KeptCheckOrigin;
 use crate::{AttemptId, CandidateId, CodeRef, EvidenceId, FindingId, ObligationId, Sha256Digest};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -208,6 +209,9 @@ pub struct Finding {
     /// Source-backed business-invariant linkage when confirmed from the invariant pass.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invariant: Option<InvariantLink>,
+    /// Kept regression check provenance when emitted by replaying a saved regression scenario.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_check: Option<KeptCheckOrigin>,
 }
 
 /// A confirmed finding merged into an overlapping, at least as severe one.

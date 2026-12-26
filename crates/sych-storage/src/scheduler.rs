@@ -12,6 +12,7 @@ use crate::{Partition, RunHandle, Storage, StorageError};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChangeRow {
     pub id: i64,
+    pub repository_id: i64,
     pub partition: Partition,
     pub change_key: String,
     pub connection_id: String,
@@ -36,7 +37,7 @@ impl Storage {
         let r = sqlx::query(
             "SELECT c.id, c.tenant_id, c.access_scope, c.change_key, r.connection_id,
                  r.full_name, r.installation_id, c.external_number, c.scm_state, c.head_sha,
-                 r.external_id
+                 r.external_id, r.id
              FROM changes c JOIN repositories r ON r.id = c.repository_id WHERE c.id = $1",
         )
         .bind(change_id)
@@ -45,6 +46,7 @@ impl Storage {
         .ok_or_else(|| StorageError::Conflict(format!("change {change_id} has no binding")))?;
         Ok(ChangeRow {
             id: r.get(0),
+            repository_id: r.get(11),
             partition: Partition {
                 tenant_id: r.get(1),
                 access_scope: r.get(2),

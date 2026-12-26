@@ -76,6 +76,8 @@ uuid_id!(
     ReviewUnitId,
     CandidateId,
     FindingId,
+    /// Persistent kept regression scenario check (`#362`).
+    KeptCheckId,
     /// One Sych-initiated model request; the idempotency key of its ledger entry.
     AttemptId,
     /// One structured model task: its first attempt and its repair share one conversation.

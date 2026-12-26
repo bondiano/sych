@@ -3,12 +3,47 @@
 
 use std::fmt::Write;
 
+use sych_core::kept_checks::{KeptCheckReplayResult, KeptCheckReplayStatus};
 use sych_core::runtime_decision::{RuntimeDecision, RuntimeVerdict};
 use sych_core::runtime_obs::{
     EventSequenceDiff, ObservationComparison, ObservationDiff, ObservedEvent, ScalarDiff,
 };
 
 use super::{md, md_code, tag};
+
+pub(super) fn kept_checks_markdown(out: &mut String, results: &[KeptCheckReplayResult]) {
+    if results.is_empty() {
+        return;
+    }
+
+    out.push_str("\n## Kept regression checks\n\n");
+    for item in results {
+        let status = match item.status {
+            KeptCheckReplayStatus::Passed => "PASSED".to_owned(),
+            KeptCheckReplayStatus::ReintroducedRegression => "REINTRODUCED_REGRESSION".to_owned(),
+            KeptCheckReplayStatus::StaleBaseline => "STALE_BASELINE".to_owned(),
+            KeptCheckReplayStatus::Inconclusive { reason } => {
+                format!("INCONCLUSIVE ({})", tag(&reason))
+            }
+            KeptCheckReplayStatus::Skipped { reason } => format!("SKIPPED ({})", tag(&reason)),
+        };
+        let origin = match item.source_change_number {
+            Some(pr) => format!("PR \\#{pr}, finding `{}`", item.source_finding_id),
+            None => format!("finding `{}`", item.source_finding_id),
+        };
+        let _ = writeln!(
+            out,
+            "- **{status}** `{}` ({origin}): {}",
+            item.check_id,
+            md(&item.title)
+        );
+        let _ = writeln!(out, "  - detail: {}", md(&item.detail));
+        if !item.evidence_ids.is_empty() {
+            let ids: Vec<String> = item.evidence_ids.iter().map(ToString::to_string).collect();
+            let _ = writeln!(out, "  - evidence: {}", ids.join(", "));
+        }
+    }
+}
 
 pub(super) fn runtime_observations(
     out: &mut String,

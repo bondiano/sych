@@ -5,6 +5,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::Timestamp;
+
 /// Revision of the HTTP → [`ScmErrorKind`] mapping, kept with every recorded error.
 pub const ERROR_MAPPING_VERSION: u32 = 1;
 
@@ -123,6 +125,8 @@ pub enum ScmCommand {
     Stop,
     /// `/sych dismiss N reason`: the summary's problem N is a false positive.
     Dismiss,
+    /// `/sych keep <N|finding_id>`: persist a confirmed executed regression check for replay.
+    Keep,
 }
 
 /// The normalized meaning of one webhook event.
@@ -183,6 +187,13 @@ pub struct WebhookEvent {
     pub fork: bool,
     pub sender: Option<String>,
     pub signal: Option<ChangeSignal>,
+    /// Provider comment identifier when this event originated from an issue/PR comment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment_id: Option<u64>,
+    /// Provider comment creation timestamp when available, used to refuse stale numbering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<crate::primitives::TimestampSchema>")]
+    pub comment_created_at: Option<Timestamp>,
 }
 
 #[cfg(test)]

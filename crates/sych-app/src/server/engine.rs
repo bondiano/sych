@@ -20,6 +20,7 @@ use tokio::sync::watch;
 use tokio::{task, time};
 
 use super::App;
+use super::findings::WAIVER_PERMISSIONS;
 use crate::args::{ModelSelection, Switch};
 
 /// Transport slack of one analysis job on top of its active deadline.
@@ -150,7 +151,12 @@ impl Engine {
                 .await?;
             let actor = match kind {
                 IntentKind::Rerun | IntentKind::Deep | IntentKind::Stop | IntentKind::Dismiss => {
-                    self.authorized_actor(conn, &change, intent, &token).await?
+                    self.authorized_actor(conn, &change, intent, &token, COMMAND_PERMISSIONS)
+                        .await?
+                }
+                IntentKind::Keep => {
+                    self.authorized_actor(conn, &change, intent, &token, WAIVER_PERMISSIONS)
+                        .await?
                 }
                 _ => None,
             };
@@ -184,6 +190,11 @@ impl Engine {
         if kind == IntentKind::Dismiss {
             self.dismiss(conn, &change, intent, actor.as_deref())
                 .await?;
+            return Ok(storage.consume_intent(intent.id, now).await?);
+        }
+
+        if kind == IntentKind::Keep {
+            self.keep_command(&change, intent, actor.as_deref()).await?;
             return Ok(storage.consume_intent(intent.id, now).await?);
         }
 
@@ -222,13 +233,15 @@ impl Engine {
         Ok(storage.consume_intent(intent.id, now).await?)
     }
 
-    /// The command's author if they have write access; refusals are logged, not answered.
+    /// The command's author if their repository permission is in `allowed`; refusals are logged,
+    /// not answered.
     async fn authorized_actor(
         &self,
         conn: &Conn,
         change: &ChangeRow,
         intent: &Intent,
         token: &Secret,
+        allowed: &[&str],
     ) -> Result<Option<String>, ScmError> {
         let event = self.app.storage.inbox_event(intent.last_inbox_id).await;
         let Ok(WebhookEvent {
@@ -239,9 +252,7 @@ impl Engine {
             return Ok(None);
         };
         let level = conn.gh.permission(&change.full_name, &actor, token).await?;
-        Ok(COMMAND_PERMISSIONS
-            .contains(&level.as_str())
-            .then_some(actor))
+        Ok(allowed.contains(&level.as_str()).then_some(actor))
     }
 
     /// Binds every listed repository with its capabilities and turns the provider's open
@@ -342,6 +353,8 @@ impl Engine {
             fork: false,
             sender: None,
             signal: Some(signal),
+            comment_id: None,
+            comment_created_at: None,
         };
         let digest = sha256(&canonical_json(&event)?);
         self.app

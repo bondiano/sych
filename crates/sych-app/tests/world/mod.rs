@@ -227,6 +227,7 @@ pub async fn world_server(policy: Option<&str>, endpoint: Option<&str>, extra: &
         ui_dir: None,
         config: Some(shown(&config_path).expect("shown config")),
         budgets: server.budgets.clone(),
+        execution: server.execution.clone(),
         instances: server.http.instances.clone(),
         slack: server
             .slack

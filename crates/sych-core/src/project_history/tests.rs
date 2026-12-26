@@ -53,6 +53,7 @@ fn secret_finding(path: &str, line: u32, title: &str) -> Finding {
         also: Vec::new(),
         proposed_by: Vec::new(),
         invariant: None,
+        kept_check: None,
     }
 }
 
@@ -82,6 +83,7 @@ fn model_finding(path: &str, line: u32, key: &str) -> Finding {
         also: Vec::new(),
         proposed_by: Vec::new(),
         invariant: None,
+        kept_check: None,
     }
 }
 
@@ -149,6 +151,7 @@ fn result(
         routing: None,
         project_history: None,
         project_review: None,
+        kept_check_results: Vec::new(),
     }
 }
 

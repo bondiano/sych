@@ -11,8 +11,7 @@ use sych_adapters::github::Secret;
 use sych_adapters::github::webhook::sign;
 use sych_app::server::{App, Counters, router};
 use sych_core::Timestamp;
-use sych_core::config::Budgets;
-use sych_core::config::GithubConnection;
+use sych_core::config::{Budgets, Execution, GithubConnection};
 use sych_storage::Storage;
 use tokio::net::TcpListener;
 
@@ -63,6 +62,7 @@ async fn start(max_body_bytes: u32) -> Server {
         ui_dir: None,
         config: None,
         budgets: Budgets::default(),
+        execution: Execution::default(),
         instances: Vec::new(),
         slack: None,
     });

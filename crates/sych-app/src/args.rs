@@ -34,8 +34,9 @@ pub use schema::{
     SchemaSnapshotArguments, SchemaSourceArgs,
 };
 pub use server::{
-    CachePruneArguments, DbImportArguments, ReconcileArguments, RerunArguments, RunActionArguments,
-    ServeArguments, StoreArguments,
+    CachePruneArguments, DbImportArguments, KeptChecksCommands, KeptChecksKeepArguments,
+    KeptChecksListArguments, KeptChecksRetireArguments, ReconcileArguments, RerunArguments,
+    RunActionArguments, ServeArguments, StoreArguments,
 };
 pub use setup::{SetupArguments, SetupProvider};
 pub use tour::{
@@ -108,6 +109,9 @@ pub enum Commands {
     /// List publications whose outcome is unknown; with --allow-create, record the operator's
     /// audited decision to create one again despite the duplicate risk
     Reconcile(ReconcileArguments),
+    /// Manage persistent kept regression checks (`list`, `keep`, `retire`)
+    #[command(subcommand)]
+    KeptChecks(KeptChecksCommands),
 }
 
 #[derive(Subcommand)]

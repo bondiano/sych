@@ -20,7 +20,8 @@ pub use dismiss::{DISMISS_LINE_WINDOW, DismissedFinding, dismiss, matches_dismis
 pub(crate) use dismiss::{count_shared, informative_tokens};
 pub use revisit::{Posted, revisit};
 pub use summary::{
-    SummaryContext, problems, render_summary, render_summary_parts, summary_part_gone,
+    SummaryContext, SummaryItemRef, problems, render_summary, render_summary_parts,
+    summary_item_refs, summary_part_gone,
 };
 
 /// New inline comments one revision may add.

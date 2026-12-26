@@ -172,9 +172,21 @@ policy (`schemas/runtime-decision.schema.json`) and optional explicit `expectati
 
 Working example: [`examples/personal/runtime-observations.yaml`](../examples/personal/runtime-observations.yaml).
 
+### Kept regression check limits
+
+Server-level `execution` accepts two optional bounds governing discovery-independent replay of kept regression checks
+([SERVER.md](SERVER.md#kept-regression-checks)); omitted when unset so existing configs keep their `PolicySnapshotId`:
+
+- `max_kept_checks_per_review` (default `5`, must be `>= 1` when set): maximum relevant active kept checks launched on
+  one pull request; additional relevant checks are recorded as `SKIPPED (BUDGET_EXHAUSTED)`.
+- `max_kept_check_seconds` (default `180`, must be `>= 1` when set): wall-clock budget shared across all kept checks
+  replayed during one review; remaining checks after expiry are recorded as `SKIPPED (BUDGET_EXHAUSTED)`.
+
 ```yaml
 execution:
   enabled: false
+  max_kept_checks_per_review: 5
+  max_kept_check_seconds: 180
   allowed_profiles: [checkout-obs]
   profiles:
     checkout-obs:

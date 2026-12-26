@@ -12,6 +12,7 @@ use sych_core::config::{Budgets, Execution, ExpectedCheck, Rule, RuleException};
 use sych_core::db_schema::DbSchemaConfig;
 use sych_core::eval_quality::VerificationStageCase;
 use sych_core::invariants::InvariantSettings;
+use sych_core::kept_checks::KeptCheckReplayResult;
 use sych_core::model::AttemptRecord;
 use sych_core::rule_checks::RuleChecksOutput;
 use sych_core::{
@@ -136,6 +137,10 @@ pub(super) struct Session<'a> {
     pub(super) isolated_runner: Option<Arc<dyn IsolatedRunner>>,
     /// Cooperative cancellation flag shared across review phases and blocking runners.
     pub(super) cancel_flag: Arc<AtomicBool>,
+    /// Kept-check replay results.
+    pub(super) kept_check_results: Vec<KeptCheckReplayResult>,
+    /// Reintroduced kept-check findings.
+    pub(super) kept_check_findings: Vec<Finding>,
     pub(super) now: Timestamp,
 }
 

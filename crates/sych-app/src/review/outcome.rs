@@ -310,6 +310,11 @@ impl Session<'_> {
         }
 
         let mut model_findings = findings.to_vec();
+        if !self.kept_check_findings.is_empty() {
+            model_findings.extend(self.kept_check_findings.iter().cloned());
+            model_findings = merge_overlapping(model_findings);
+        }
+
         if let Some(meta) = &self.project_meta
             && !self.prior_model_findings.is_empty()
         {
@@ -353,6 +358,9 @@ impl Session<'_> {
         };
         let mut result = finalize(info, plan, policy, &evidence, outcome, reduced);
         result.project_review.clone_from(&self.project_meta);
+        result
+            .kept_check_results
+            .clone_from(&self.kept_check_results);
         Ok((external, evidence, result, all))
     }
 }

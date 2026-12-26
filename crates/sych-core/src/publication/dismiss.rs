@@ -290,6 +290,7 @@ mod tests {
             also: Vec::new(),
             proposed_by: Vec::new(),
             invariant: None,
+            kept_check: None,
         }
     }
 
@@ -331,6 +332,7 @@ mod tests {
             routing: None,
             project_history: None,
             project_review: None,
+            kept_check_results: Vec::new(),
         }
     }
 

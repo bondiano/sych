@@ -36,6 +36,8 @@ pub fn enabled_docker_execution() -> Execution {
                 expectations: Vec::new(),
             },
         )]),
+        max_kept_checks_per_review: None,
+        max_kept_check_seconds: None,
     }
 }
 

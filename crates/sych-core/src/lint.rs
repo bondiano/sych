@@ -167,6 +167,7 @@ fn finding(facts: &LintFacts, d: &CiDiagnostic, l: ReviewLanguage) -> Finding {
         also: Vec::new(),
         proposed_by: Vec::new(),
         invariant: None,
+        kept_check: None,
     }
 }
 

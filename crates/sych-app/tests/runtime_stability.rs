@@ -101,6 +101,8 @@ fn stability_execution(
                 expectations,
             },
         )]),
+        max_kept_checks_per_review: None,
+        max_kept_check_seconds: None,
     }
 }
 
