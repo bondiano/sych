@@ -1,16 +1,19 @@
 //! What one review is asked to do, whoever asks: `sych review`, a server job or an eval case.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use sych_adapters::github::Secret;
 use sych_core::analysis::{Discovered, PriorRevisionContext};
 use sych_core::config::{CheckRequest, Execution, RuleException, RunMode};
+use sych_core::eval_quality::VerificationStageCase;
 use sych_core::{
     CiCheckRun, ReviewDepthMode, ReviewTarget, RoutingBudget, RunId, SnapshotHeadKind,
 };
 
 use super::Gate;
 use crate::args::{Comparison, ContinueTarget, ModelSelection, Switch};
+use crate::quality::scripted_provider::ScriptedProvider;
 
 pub struct Request {
     pub comparison: Comparison,
@@ -70,6 +73,12 @@ pub struct Request {
     /// `eval measure --replay`: discoveries of an earlier run to verify again, instead of a
     /// new search.
     pub replay: Option<Vec<Discovered>>,
+    /// `eval measure --stage verification --stage-input`: fixed symbolic candidates resolved
+    /// against this case's pinned snapshot and replayed through the production verifier with
+    /// zero discovery calls.
+    pub verification_stage_case: Option<VerificationStageCase>,
+    /// Offline deterministic provider for zero-credential stage evaluation (`eval measure`).
+    pub scripted_provider: Option<Arc<ScriptedProvider>>,
     /// The author's description of the change, instead of its commit messages.
     pub intent_file: Option<PathBuf>,
     /// Author description of the change (such as a pull request's title and body), used instead
@@ -132,6 +141,8 @@ impl Request {
             parent: Parent::None,
             gate: Gate::Run,
             replay: None,
+            verification_stage_case: None,
+            scripted_provider: None,
             intent_file: None,
             intent: None,
             target: None,

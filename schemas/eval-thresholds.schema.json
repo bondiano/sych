@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EvalThresholds",
+  "description": "Versioned per-stage quality thresholds used by `sych eval compare --thresholds`.",
+  "type": "object",
+  "properties": {
+    "calibrated_from_revision": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schema_version": {
+      "$ref": "#/$defs/SchemaVersion"
+    },
+    "stages": {
+      "type": "object",
+      "properties": {
+        "all": {
+          "$ref": "#/$defs/StageThreshold"
+        },
+        "deduplication": {
+          "$ref": "#/$defs/StageThreshold"
+        },
+        "discovery": {
+          "$ref": "#/$defs/StageThreshold"
+        },
+        "verification": {
+          "$ref": "#/$defs/StageThreshold"
+        }
+      },
+      "additionalProperties": false
+    },
+    "suite": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "stages"
+  ],
+  "$defs": {
+    "SchemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "StageThreshold": {
+      "description": "Calibrated acceptance bounds for one pipeline stage.",
+      "type": "object",
+      "properties": {
+        "max_clean_false_positive_rate": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "max_clean_fp_increase": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "max_cost_micro_usd": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "max_latency_p95_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "max_recall_drop": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "min_recall": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "min_repeat_confirmations": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 2,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -498,10 +498,65 @@ sych eval compare a.json b.json c.json [--output comparison.json]
 ```
 
 `compare` puts saved `measure` reports side by side without calling a model: the totals and `voting_thresholds` of each,
-and under `differing` every case whose outcome (labelled defects found, correctness findings, labelled findings,
-`UNKNOWN` kept, or a failed run) differs between reports or between repeated runs of one report, with the outcome of
-each run. Reports of another suite, another case set or mismatched budgets (`budget_sha256` / `config_sha256`) are
-refused (exit 2); reports that share `budget_sha256` compare even when `models.aggregation` or model profiles differ.
+per-stage deltas (`recall`, clean false-positive rate, known cost, p95 latency), `lost_defects` and `gained_defects`
+attributed by stable `(case_id, defect_id, stage)`, and under `differing` every case whose outcome differs between
+reports or between repeated runs of one report. Reports of another suite, another stage, another case set or mismatched
+budgets (`budget_sha256` / `config_sha256`) produce `INCOMPATIBLE_BASELINE` (exit 2). With `--thresholds`, `compare`
+enforces per-stage bounds and emits distinct verdicts: `PASS` (exit 0), `ISOLATED_FLUCTUATION` (exit 0 when `--repeat`
+on the same SHA recovers), `REGRESSION_CONFIRMED` (exit 1), `INCOMPLETE_MEASUREMENT` (exit 1; skipped/failed cases never
+pass) and `PROVIDER_OUTAGE` (exit 3).
+
+### Stage-isolated evaluation and CI regression gating
+
+Discovery, verification and deduplication can be measured independently with versioned boundary inputs
+(`schemas/eval-stage-input.schema.json`) exercising the production review pipeline:
+
+```sh
+# Offline zero-credential verification replay (0 discovery calls)
+tmp="$(mktemp -d)" && cp eval/quality/stages/config-pr.yaml "$tmp/config-pr.yaml"
+sych db migrate --config "$tmp/config-pr.yaml"
+sych eval measure --suite eval/quality/dev --config "$tmp/config-pr.yaml" \
+  --stage verification \
+  --stage-input eval/quality/stages/verification-v1.json \
+  --provider-script eval/quality/stages/scripted-pr-v1.json \
+  --semantic off --output "$tmp/verification.json"
+
+# Pure deterministic deduplication check (0 model calls)
+sych eval measure --suite eval/quality/dev --stage deduplication \
+  --stage-input eval/quality/stages/deduplication-v1.json \
+  --output "$tmp/dedup.json"
+
+# Compare against a baseline and render a job summary
+sych eval compare eval/quality/stages/baseline-pr-verification-v1.json "$tmp/verification.json" \
+  --thresholds eval/quality/stages/thresholds-pr-v1.yaml \
+  --markdown-summary "$tmp/summary.md" --output "$tmp/compare.json"
+```
+
+Sample comparison Markdown output (`--format markdown` or `--markdown-summary`):
+
+```markdown
+## Sych Eval Quality Comparison (`verification`)
+
+- **Suite:** `eval/quality/dev` (4 cases)
+- **Verdict:** `PASS`
+
+| Stage | Recall (base → cand) | Clean FP (base → cand) | Cost μUSD (base → cand) | p95 ms (base → cand) |
+|---|---:|---:|---:|---:|
+| `verification` | 100.0% → 100.0% | 0.0% → 0.0% | 0 → 0 | 28 → 27 |
+```
+
+**Calibrating thresholds.** Run the same commit and stage at least twice (`--runs` or separate `eval measure` reports),
+then derive per-stage bounds from the observed spread:
+
+```sh
+sych eval calibrate run1.json run2.json --margin 0.05 --output eval/quality/stages/thresholds.yaml
+```
+
+**Updating a baseline.** After an intentional improvement to a stage, regenerate the committed baseline report on a
+clean working tree with the matching `--revision "$(git rev-parse HEAD)"` and commit the updated baseline alongside the
+code change. On PRs, `.github/workflows/eval-quality.yml` runs scripted checks without credentials; on weekly scheduled
+runs it calls `scripts/eval-changed-stages` to skip unchanged stages, enforces `--spend-cap-micro-usd`, repeats any
+below-threshold stage once on the same SHA before alerting, and keeps private/holdout source out of public artifacts.
 
 ### Large pull requests
 

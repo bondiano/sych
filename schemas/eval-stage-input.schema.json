@@ -1,0 +1,407 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EvalStageInput",
+  "description": "Versioned boundary input document for isolated stage evaluation (`sych eval measure --stage`).",
+  "type": "object",
+  "properties": {
+    "payload": {
+      "$ref": "#/$defs/EvalStageInputPayload"
+    },
+    "schema_version": {
+      "$ref": "#/$defs/SchemaVersion"
+    },
+    "suite": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "suite",
+    "payload"
+  ],
+  "$defs": {
+    "DeduplicationCandidateInput": {
+      "description": "One confirmed candidate entering the production deduplication/merging code paths\n(`validate_verdicts` duplicate absorption + `merge_overlapping`).",
+      "type": "object",
+      "properties": {
+        "anchors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SymbolicLocation"
+          }
+        },
+        "candidate_id": {
+          "type": "string"
+        },
+        "category": {
+          "$ref": "#/$defs/FindingCategory"
+        },
+        "consequence": {
+          "type": "string"
+        },
+        "defect_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "explanation": {
+          "type": "string"
+        },
+        "provenance_slot": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "rule_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "same_defect_as": {
+          "description": "Earlier candidate id (`cand-M`) describing the exact same defect (for `same_defect_as`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "title": {
+          "type": "string"
+        },
+        "triggering_conditions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "candidate_id",
+        "category",
+        "severity",
+        "title",
+        "explanation",
+        "anchors"
+      ]
+    },
+    "DeduplicationStageCase": {
+      "description": "One deterministic deduplication case exercising duplicate merging and overlapping defects.",
+      "type": "object",
+      "properties": {
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeduplicationCandidateInput"
+          }
+        },
+        "case_id": {
+          "type": "string"
+        },
+        "expected_also_entries": {
+          "description": "Expected number of distinct defects preserved in `Finding.also`.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "expected_collapsed_duplicates": {
+          "description": "Expected count of candidates collapsed via `same_defect_as` duplicate absorption.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "expected_defects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExpectedDefectRef"
+          }
+        },
+        "expected_top_level_findings": {
+          "description": "Expected number of top-level findings after duplicate absorption and overlap merging.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "files": {
+          "description": "Inline head files materialized into a pinned snapshot so production `validate_verdicts`\nand `merge_overlapping` resolve real `CodeRef`s.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "language": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "case_id",
+        "language",
+        "files",
+        "expected_defects",
+        "expected_top_level_findings",
+        "candidates"
+      ]
+    },
+    "EvalStageInputPayload": {
+      "description": "Stage-specific payload inside [`EvalStageInput`].",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "cases": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/VerificationStageCase"
+              }
+            },
+            "stage": {
+              "type": "string",
+              "const": "verification"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "stage",
+            "cases"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "cases": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DeduplicationStageCase"
+              }
+            },
+            "stage": {
+              "type": "string",
+              "const": "deduplication"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "stage",
+            "cases"
+          ]
+        }
+      ]
+    },
+    "ExpectedDefectRef": {
+      "description": "A labelled defect expected to survive deduplication and remain traceable.",
+      "type": "object",
+      "properties": {
+        "category": {
+          "$ref": "#/$defs/FindingCategory"
+        },
+        "defect_id": {
+          "type": "string"
+        },
+        "locations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SymbolicLocation"
+          }
+        },
+        "required_phrase": {
+          "description": "Optional substring that must appear in the surviving finding's title or explanation\n(primary or `also`), proving distinct defects on overlapping lines stayed distinguishable.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "defect_id",
+        "category",
+        "locations"
+      ]
+    },
+    "FindingCategory": {
+      "type": "string",
+      "enum": [
+        "DEFECT",
+        "RULE_VIOLATION",
+        "IMPROVEMENT",
+        "NIT"
+      ]
+    },
+    "RepoPath": {
+      "type": "string",
+      "minLength": 1
+    },
+    "SchemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "Severity": {
+      "type": "string",
+      "enum": [
+        "INFO",
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "CRITICAL"
+      ]
+    },
+    "SourceSide": {
+      "type": "string",
+      "enum": [
+        "DIFF_BASE",
+        "HEAD",
+        "TARGET_TIP"
+      ]
+    },
+    "SymbolicCandidate": {
+      "description": "Fixed candidate input submitted directly to the production verifier with zero discovery calls.",
+      "type": "object",
+      "properties": {
+        "anchors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SymbolicLocation"
+          }
+        },
+        "category": {
+          "$ref": "#/$defs/FindingCategory"
+        },
+        "causal_chain": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "claim": {
+          "type": "string"
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "consequence": {
+          "type": "string"
+        },
+        "defect_id": {
+          "description": "Optional stable defect identifier for loss attribution.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "disproof_question": {
+          "type": "string"
+        },
+        "id": {
+          "description": "Stable candidate identifier within the stage case (e.g. `cand-1`).",
+          "type": "string"
+        },
+        "proposed_severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "provenance_model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provenance_profile": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provenance_slot": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "rule_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "category",
+        "claim",
+        "anchors",
+        "proposed_severity"
+      ]
+    },
+    "SymbolicLocation": {
+      "description": "Snapshot-independent anchor coordinates resolved against a case's pinned `LocalSnapshot`.",
+      "type": "object",
+      "properties": {
+        "end_line": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "path": {
+          "$ref": "#/$defs/RepoPath"
+        },
+        "side": {
+          "$ref": "#/$defs/SourceSide",
+          "default": "HEAD"
+        },
+        "start_line": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "start_line",
+        "end_line"
+      ]
+    },
+    "VerificationStageCase": {
+      "description": "One quality case and the fixed candidates replayed against its pinned evidence.",
+      "type": "object",
+      "properties": {
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SymbolicCandidate"
+          }
+        },
+        "case_id": {
+          "type": "string"
+        },
+        "pair": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "case_id",
+        "candidates"
+      ]
+    }
+  }
+}

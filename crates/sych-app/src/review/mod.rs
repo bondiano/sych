@@ -18,7 +18,9 @@ use sych_core::config::{
     RuleException, ServerConfig, ServerInput, policy_diff,
 };
 use sych_core::invariants::InvariantFacts;
-use sych_core::model::{Limits as ModelLimits, PROJECT_REVIEW_ROLES, Purpose, REVIEW_ROLES};
+use sych_core::model::{
+    AttemptRecord, Limits as ModelLimits, PROJECT_REVIEW_ROLES, Purpose, REVIEW_ROLES,
+};
 use sych_core::project_review::{ScipFileSignal, scip_signals};
 use sych_core::rule_checks::{RuleCheckFacts, RuleChecksInput, ScipProject, evaluate_rule_checks};
 use sych_core::scan::scan;
@@ -36,6 +38,7 @@ use crate::args::{ExitPolicy, ModelSelection, Switch};
 use crate::backend::{self, ResolveError, Routing};
 use crate::errors::{EXIT_INCOMPLETE, EXIT_VIOLATION, Failure};
 use crate::fake::{FakeResponses, Scripted};
+use crate::quality::scripted_provider::scripted_routing;
 use crate::render::{PolicyReview, Report};
 use crate::{ci, config, semantic, snapshot, storage};
 
@@ -452,6 +455,19 @@ fn model_profile(
     server: &ServerConfig,
     deep: bool,
 ) -> anyhow::Result<Option<Routing>> {
+    if let Some(scripted) = &args.scripted_provider {
+        let roles: &[Role] = if args.project.is_some() {
+            &PROJECT_REVIEW_ROLES
+        } else {
+            &REVIEW_ROLES
+        };
+        let routing = scripted_routing(server, scripted.clone(), roles).map_err(|e| match e {
+            ResolveError::Invalid(e) => Failure::invalid(redact(&e)),
+            ResolveError::Credentials(e) => Failure::permission(e),
+        })?;
+        return Ok(Some(routing));
+    }
+
     let models = ModelSelection::for_review(args.models.as_ref(), server.default_models.as_deref());
     let selected = match &models {
         ModelSelection::Fake => return Ok(None),
@@ -655,6 +671,7 @@ pub struct EvalOutcome {
     pub searched: Vec<usize>,
     pub discovered: Vec<Discovered>,
     pub panel_size: usize,
+    pub attempts: Vec<AttemptRecord>,
 }
 
 /// The output of a review that was asked to run.
@@ -1024,6 +1041,7 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         intent: resolved_intent,
         target: target_meta,
         replay: args.replay.as_deref(),
+        verification_stage_case: args.verification_stage_case.as_ref(),
         ci_gaps,
         expected_checks: &effective.repository.config.ci.expected_checks,
         routing: routed.routing,
@@ -1082,5 +1100,6 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         searched: saved.searched,
         discovered: saved.discovered,
         panel_size: saved.panel_size,
+        attempts: saved.attempts,
     })))
 }

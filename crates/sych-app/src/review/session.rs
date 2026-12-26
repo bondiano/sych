@@ -7,7 +7,9 @@ use sych_core::analysis::{Discovered, PriorRevisionContext};
 use sych_core::broker::{ContextPackets, EvidencePacket, Limits, RelatedContext};
 use sych_core::config::{Budgets, Execution, ExpectedCheck, Rule, RuleException};
 use sych_core::db_schema::DbSchemaConfig;
+use sych_core::eval_quality::VerificationStageCase;
 use sych_core::invariants::InvariantSettings;
+use sych_core::model::AttemptRecord;
 use sych_core::rule_checks::RuleChecksOutput;
 use sych_core::{
     Candidate, Evidence, EvidenceManifest, ExternalInputManifest, Finding, PolicySnapshot,
@@ -42,6 +44,8 @@ pub(super) struct Saved {
     pub(super) discovered: Vec<Discovered>,
     /// Configured reviewer panel size (`1` for a single reviewer).
     pub(super) panel_size: usize,
+    /// All model attempts recorded for stage attribution and outage detection.
+    pub(super) attempts: Vec<AttemptRecord>,
     /// Final run facts after applying `#219` CI evidence reuse.
     pub(super) facts: RunFacts,
 }
@@ -83,6 +87,8 @@ pub(super) struct Session<'a> {
     pub(super) target: Option<ReviewTarget>,
     /// `eval measure --replay`: these discoveries are verified again instead of a new search.
     pub(super) replay: Option<&'a [Discovered]>,
+    /// `eval measure --stage verification`: symbolic candidates resolved against this snapshot.
+    pub(super) verification_stage_case: Option<&'a VerificationStageCase>,
     /// Expected CI reports that are not evidence; each is a task gap.
     pub(super) ci_gaps: Vec<String>,
     /// Trusted `ci.expected_checks` expectations from target-tip policy for `#219` CI reuse.
@@ -397,29 +403,8 @@ impl Session<'_> {
         storage
             .complete_run(run, &result, &digest, Timestamp::now())
             .await?;
-        // Only general searches count: a risk audit looks for its rule alone. A replay searches
-        // nothing, so the packets its frozen discoveries searched stand in.
-        let discovered: Vec<Discovered> = analysis
-            .iter()
-            .flat_map(|a| a.outcome.record.discovered.iter().cloned())
-            .chain(self.replay.unwrap_or_default().iter().cloned())
-            .collect();
-        let mut searched: Vec<usize> = discovered
-            .iter()
-            .filter(|d| d.audit.is_none())
-            .flat_map(|d| d.batch.iter().copied())
-            .collect();
-        searched.sort_unstable();
-        searched.dedup();
-        let configured_slots = self.model.map_or(1, |m| m.plan.reviewer_panel.len().max(1));
-        let discovered_slots = discovered
-            .iter()
-            .filter(|d| d.audit.is_none())
-            .filter_map(|d| d.slot)
-            .map(|s| usize::try_from(s).unwrap_or(0) + 1)
-            .max()
-            .unwrap_or(1);
-        let panel_size = configured_slots.max(discovered_slots);
+        let (discovered, searched, panel_size, attempts) =
+            collect_eval_stats(analysis.as_ref(), self.replay, self.model);
         Ok(Saved {
             external,
             evidence_manifest,
@@ -430,7 +415,42 @@ impl Session<'_> {
             searched,
             discovered,
             panel_size,
+            attempts,
             facts: self.facts.clone(),
         })
     }
+}
+
+fn collect_eval_stats(
+    analysis: Option<&super::outcome::ModelAnalysis>,
+    replay: Option<&[Discovered]>,
+    model: Option<&Routing>,
+) -> (Vec<Discovered>, Vec<usize>, usize, Vec<AttemptRecord>) {
+    // Only general searches count: a risk audit looks for its rule alone. A replay searches
+    // nothing, so the packets its frozen discoveries searched stand in.
+    let discovered: Vec<Discovered> = analysis
+        .iter()
+        .flat_map(|a| a.outcome.record.discovered.iter().cloned())
+        .chain(replay.unwrap_or_default().iter().cloned())
+        .collect();
+    let mut searched: Vec<usize> = discovered
+        .iter()
+        .filter(|d| d.audit.is_none())
+        .flat_map(|d| d.batch.iter().copied())
+        .collect();
+    searched.sort_unstable();
+    searched.dedup();
+    let configured_slots = model.map_or(1, |m| m.plan.reviewer_panel.len().max(1));
+    let discovered_slots = discovered
+        .iter()
+        .filter(|d| d.audit.is_none())
+        .filter_map(|d| d.slot)
+        .map(|s| usize::try_from(s).unwrap_or(0) + 1)
+        .max()
+        .unwrap_or(1);
+    let panel_size = configured_slots.max(discovered_slots);
+    let attempts = analysis
+        .map(|a| a.outcome.record.attempts.clone())
+        .unwrap_or_default();
+    (discovered, searched, panel_size, attempts)
 }

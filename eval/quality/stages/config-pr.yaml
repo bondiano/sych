@@ -1,0 +1,53 @@
+# Deterministic offline evaluation config for zero-credential PR stage checks (#361).
+# Copy into a temporary directory before running so SQLite and artifacts stay out of the repo.
+schema_version: 1
+mode: personal
+
+storage:
+  artifact_store:
+    kind: local
+    path: "./artifacts"
+
+http:
+  bind: "127.0.0.1:8080"
+  public_base_url: null
+
+workers:
+  concurrency: 1
+  lease_seconds: 60
+  heartbeat_seconds: 15
+
+budgets:
+  analysis:
+    max_cost_micro_usd: 100000
+    max_attempts: 24
+    max_input_tokens: 256000
+    max_output_tokens: 64000
+    max_output_tokens_per_request: 4000
+    max_parallel_calls: 2
+    active_deadline_seconds: 120
+  tour:
+    max_cost_micro_usd: 100000
+    max_attempts: 2
+  followup_session:
+    max_cost_micro_usd: 150000
+  tenant_daily:
+    max_cost_micro_usd: 3000000
+  tenant_monthly:
+    max_cost_micro_usd: 60000000
+
+execution:
+  enabled: false
+  allowed_profiles: []
+
+tooling:
+  dependency_install: false
+
+publication:
+  mode: advisory
+  max_new_inline_comments: 8
+  publish_check: false
+
+logging:
+  raw_prompts: false
+  raw_responses: false

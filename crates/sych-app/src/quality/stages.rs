@@ -1,16 +1,19 @@
 //! Where the review lost a labelled defect it missed, and how much the totals vary between
 //! runs of a nondeterministic model.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sych_core::broker::EvidencePacket;
-use sych_core::{CodeRef, ObligationStatus, ReviewResult, VerificationStatus};
+use sych_core::eval_quality::{DefectAttribution, LossStage};
+use sych_core::{
+    CodeRef, ObligationStatus, PreFilterDisposition, ReviewResult, VerificationStatus,
+};
 
 use super::ExpectedFinding;
 use super::score::{Remark, Totals, correctness, hits, overlaps};
 
-/// Missed labelled defects by the furthest stage a correctness candidate reached; the six
+/// Missed labelled defects by the furthest stage a correctness candidate reached; the buckets
 /// add up to `expected_findings - matched_expected`.
-#[derive(Serialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Losses {
     /// No candidate reached the labelled lines, though a finished search was shown them: a model
     /// miss.
@@ -21,10 +24,16 @@ pub(super) struct Losses {
     /// No candidate reached the labelled lines, and every search shown them failed, was cut
     /// off or never ran: the provider or the deadline lost them, not the model.
     pub(super) discovery_failed: u32,
+    /// Only candidates dropped by pre-filter voting reached them; verifier never saw them.
+    #[serde(default)]
+    pub(super) vote_filtered: u32,
     /// Only candidates the verifier rejected reached them.
     pub(super) verifier_rejected: u32,
     /// A candidate left unresolved or never verified reached them, and none was confirmed.
     pub(super) verifier_unresolved: u32,
+    /// Lost during deduplication/merging (isolated deduplication stage).
+    #[serde(default)]
+    pub(super) dedup_lost: u32,
     /// A confirmed candidate reached them, yet no finding is at those lines: it was merged
     /// into an overlapping finding, or the verdict anchored it elsewhere.
     pub(super) confirmed_unmatched: u32,
@@ -35,21 +44,24 @@ impl Losses {
         self.not_discovered += other.not_discovered;
         self.not_shown += other.not_shown;
         self.discovery_failed += other.discovery_failed;
+        self.vote_filtered += other.vote_filtered;
         self.verifier_rejected += other.verifier_rejected;
         self.verifier_unresolved += other.verifier_unresolved;
+        self.dedup_lost += other.dedup_lost;
         self.confirmed_unmatched += other.confirmed_unmatched;
     }
 }
 
-/// Labelled defects no correctness finding hit.
+/// Labelled defects no correctness finding hit, preserving their index in `expected`.
 pub(super) fn missed<'a>(
     expected: &[&'a ExpectedFinding],
     findings: &[&Remark<'_>],
-) -> Vec<&'a ExpectedFinding> {
+) -> Vec<(usize, &'a ExpectedFinding)> {
     expected
         .iter()
         .copied()
-        .filter(|e| hits(&[e], findings) == 0)
+        .enumerate()
+        .filter(|(_, e)| hits(&[e], findings) == 0)
         .collect()
 }
 
@@ -107,34 +119,78 @@ fn at(refs: &[&CodeRef], label: &ExpectedFinding) -> bool {
 
 /// `missed`: labelled defects no correctness finding hit; `candidates`: every candidate of
 /// the run with its verification status, empty without a verifier.
-pub(super) fn losses(
-    missed: &[&ExpectedFinding],
+pub(super) fn attribute_losses(
+    case_id: &str,
+    missed: &[(usize, &ExpectedFinding)],
     candidates: &[Remark<'_>],
     shown: &Shown<'_>,
-) -> Losses {
+) -> (Losses, Vec<DefectAttribution>) {
     let mut out = Losses::default();
-    for label in missed {
-        let reached: Vec<VerificationStatus> = candidates
+    let mut attributions = Vec::with_capacity(missed.len());
+    for &(idx, label) in missed {
+        let reached: Vec<&Remark<'_>> = candidates
             .iter()
-            .filter(|c| correctness(c.category) && hits(&[*label], &[c]) > 0)
-            .map(|c| c.status)
+            .filter(|c| correctness(c.category) && hits(&[label], &[c]) > 0)
             .collect();
-        let stage = if reached.is_empty() && !shown.shown(label) {
-            &mut out.not_shown
+        let (stage, detail) = if reached.is_empty() && !shown.shown(label) {
+            out.not_shown += 1;
+            (LossStage::NotShown, "labelled lines were not in any packet")
         } else if reached.is_empty() && shown.unsearched(label) {
-            &mut out.discovery_failed
+            out.discovery_failed += 1;
+            (
+                LossStage::DiscoveryFailed,
+                "labelled lines were shown, but no finished discovery searched them",
+            )
         } else if reached.is_empty() {
-            &mut out.not_discovered
-        } else if reached.contains(&VerificationStatus::Confirmed) {
-            &mut out.confirmed_unmatched
-        } else if reached.iter().all(|s| *s == VerificationStatus::Rejected) {
-            &mut out.verifier_rejected
+            out.not_discovered += 1;
+            (
+                LossStage::NotDiscovered,
+                "finished discovery saw the lines and proposed no candidate",
+            )
+        } else if reached
+            .iter()
+            .any(|c| c.status == VerificationStatus::Confirmed)
+        {
+            out.confirmed_unmatched += 1;
+            (
+                LossStage::ConfirmedUnmatched,
+                "confirmed candidate reached the lines but no published finding matched",
+            )
+        } else if reached.iter().all(|c| {
+            matches!(
+                c.pre_filter,
+                Some(PreFilterDisposition::BelowVoteThreshold { .. })
+            )
+        }) {
+            out.vote_filtered += 1;
+            (
+                LossStage::VoteFiltered,
+                "candidate dropped by pre-filter voting before verification",
+            )
+        } else if reached
+            .iter()
+            .all(|c| c.status == VerificationStatus::Rejected)
+        {
+            out.verifier_rejected += 1;
+            (
+                LossStage::VerifierRejected,
+                "verifier rejected every candidate on the labelled lines",
+            )
         } else {
-            &mut out.verifier_unresolved
+            out.verifier_unresolved += 1;
+            (
+                LossStage::VerifierUnresolved,
+                "candidate left unresolved or pending without confirmation",
+            )
         };
-        *stage += 1;
+        attributions.push(DefectAttribution {
+            case_id: case_id.to_owned(),
+            defect_id: label.defect_id(case_id, idx),
+            stage,
+            detail: detail.to_owned(),
+        });
     }
-    out
+    (out, attributions)
 }
 
 /// Lowest, mean and highest value of a rate over the runs that have it.
@@ -148,9 +204,9 @@ pub(super) struct Range {
 /// How the main rates vary between the 1st, 2nd, … review of every case.
 #[derive(Serialize, Default, Debug, PartialEq)]
 pub(super) struct Spread {
-    recall: Option<Range>,
-    clean_false_finding_rate: Option<Range>,
-    unknown_kept_rate: Option<Range>,
+    pub(super) recall: Option<Range>,
+    pub(super) clean_false_finding_rate: Option<Range>,
+    pub(super) unknown_kept_rate: Option<Range>,
 }
 
 impl Spread {

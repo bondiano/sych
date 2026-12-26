@@ -1,0 +1,248 @@
+name: Eval Quality
+
+on:
+  pull_request:
+  schedule:
+    # Weekly Monday 06:15 UTC: measures changed stages with real models under a spending cap.
+    - cron: "15 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      stages:
+        description: "Space-separated stages to measure (default: auto-detect changed stages)"
+        required: false
+        default: ""
+      spend_cap_micro_usd:
+        description: "Cumulative spend cap in micro-USD (default: 2000000 = $2.00)"
+        required: false
+        default: "2000000"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: "1"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  eval-pr:
+    name: Scripted stage quality gate (no credentials)
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build sych CLI
+        run: cargo build --locked -p sych-app --bin sych
+      - name: Validate labelled quality suite
+        run: ./target/debug/sych eval validate --suite eval/quality/dev
+      - name: Run scripted stage evaluations and compare against PR baseline
+        env:
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          out="$(mktemp -d)"
+          cp eval/quality/stages/config-pr.yaml "$out/config-pr.yaml"
+          ./target/debug/sych db migrate --config "$out/config-pr.yaml"
+          ./target/debug/sych eval measure \
+            --suite eval/quality/dev \
+            --config "$out/config-pr.yaml" \
+            --stage verification \
+            --stage-input eval/quality/stages/verification-v1.json \
+            --provider-script eval/quality/stages/scripted-pr-v1.json \
+            --semantic off \
+            --revision "$HEAD_SHA" \
+            --output "$out/verification.json"
+
+          ./target/debug/sych eval measure \
+            --suite eval/quality/dev \
+            --config "$out/config-pr.yaml" \
+            --stage deduplication \
+            --stage-input eval/quality/stages/deduplication-v1.json \
+            --revision "$HEAD_SHA" \
+            --output "$out/deduplication.json"
+
+          ./target/debug/sych eval compare \
+            eval/quality/stages/baseline-pr-verification-v1.json \
+            "$out/verification.json" \
+            --thresholds eval/quality/stages/thresholds-pr-v1.yaml \
+            --markdown-summary "$out/verification-summary.md" \
+            --output "$out/verification-compare.json"
+
+          ./target/debug/sych eval compare \
+            eval/quality/stages/baseline-pr-deduplication-v1.json \
+            "$out/deduplication.json" \
+            --thresholds eval/quality/stages/thresholds-pr-v1.yaml \
+            --markdown-summary "$out/deduplication-summary.md" \
+            --output "$out/deduplication-compare.json"
+
+          {
+            cat "$out/verification-summary.md"
+            printf '\n---\n\n'
+            cat "$out/deduplication-summary.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          mkdir -p eval-artifacts
+          cp "$out/verification-compare.json" "$out/deduplication-compare.json" eval-artifacts/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: eval-pr-summary
+          path: eval-artifacts/*.json
+          retention-days: 7
+
+  eval-scheduled:
+    name: Scheduled live stage measurement (spend-capped)
+    if: >-
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      github.repository_owner == 'bondiano'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check credentials availability
+        id: creds
+        env:
+          EVAL_KEY: ${{ secrets.SYCH_EVAL_OPENROUTER_API_KEY }}
+        run: |
+          if [[ -n "$EVAL_KEY" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Scheduled live eval skipped: SYCH_EVAL_OPENROUTER_API_KEY is not configured." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Detect changed stages
+        id: stages
+        if: steps.creds.outputs.enabled == 'true'
+        env:
+          FORCED_STAGES: ${{ inputs.stages }}
+        run: |
+          if [[ -n "$FORCED_STAGES" ]]; then
+            list="$FORCED_STAGES"
+          else
+            base_rev="$(git log -n 1 --before='7 days ago' --format=%H || git rev-list --max-parents=0 HEAD | head -n 1)"
+            list="$(scripts/eval-changed-stages "$base_rev" HEAD)"
+          fi
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+          if [[ -z "$list" ]]; then
+            echo "No review stage paths changed since last window; skipping live model calls." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Install pinned Rust toolchain
+        if: steps.creds.outputs.enabled == 'true' && steps.stages.outputs.list != ''
+        run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.creds.outputs.enabled == 'true' && steps.stages.outputs.list != ''
+      - name: Run changed stages with spend cap and repeat confirmation
+        if: steps.creds.outputs.enabled == 'true' && steps.stages.outputs.list != ''
+        env:
+          SYCH_OPENROUTER_API_KEY: ${{ secrets.SYCH_EVAL_OPENROUTER_API_KEY }}
+          STAGE_LIST: ${{ steps.stages.outputs.list }}
+          SPEND_CAP: ${{ inputs.spend_cap_micro_usd || '2000000' }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          cargo build --locked -p sych-app --bin sych
+          out="$(mktemp -d)"
+          mkdir -p eval-scheduled-artifacts
+          failed=0
+
+          for stage in $STAGE_LIST; do
+            case "$stage" in
+              verification)
+                ./target/debug/sych eval measure \
+                  --suite eval/quality/dev \
+                  --config eval/bench/sych.yaml \
+                  --models roles \
+                  --stage verification \
+                  --stage-input eval/quality/stages/verification-v1.json \
+                  --semantic off \
+                  --revision "$HEAD_SHA" \
+                  --spend-cap-micro-usd "$SPEND_CAP" \
+                  --output "$out/verification-1.json"
+                set +e
+                ./target/debug/sych eval compare \
+                  eval/quality/stages/baseline-pr-verification-v1.json \
+                  "$out/verification-1.json" \
+                  --thresholds eval/quality/stages/thresholds-pr-v1.yaml \
+                  --markdown-summary "$out/verification-summary.md" \
+                  --output "eval-scheduled-artifacts/verification-compare.json"
+                rc=$?
+                set -e
+                if ((rc == 1)); then
+                  # Repeat once on the exact same SHA before alerting.
+                  ./target/debug/sych eval measure \
+                    --suite eval/quality/dev \
+                    --config eval/bench/sych.yaml \
+                    --models roles \
+                    --stage verification \
+                    --stage-input eval/quality/stages/verification-v1.json \
+                    --semantic off \
+                    --revision "$HEAD_SHA" \
+                    --spend-cap-micro-usd "$SPEND_CAP" \
+                    --output "$out/verification-2.json"
+                  set +e
+                  ./target/debug/sych eval compare \
+                    eval/quality/stages/baseline-pr-verification-v1.json \
+                    "$out/verification-1.json" \
+                    --repeat "$out/verification-2.json" \
+                    --thresholds eval/quality/stages/thresholds-pr-v1.yaml \
+                    --markdown-summary "$out/verification-summary.md" \
+                    --output "eval-scheduled-artifacts/verification-compare.json"
+                  rc=$?
+                  set -e
+                fi
+                cat "$out/verification-summary.md" >> "$GITHUB_STEP_SUMMARY"
+                ((rc != 0)) && failed=1
+                ;;
+              deduplication)
+                ./target/debug/sych eval measure \
+                  --suite eval/quality/dev \
+                  --config eval/quality/stages/config-pr.yaml \
+                  --stage deduplication \
+                  --stage-input eval/quality/stages/deduplication-v1.json \
+                  --revision "$HEAD_SHA" \
+                  --output "$out/dedup.json"
+                ./target/debug/sych eval compare \
+                  eval/quality/stages/baseline-pr-deduplication-v1.json \
+                  "$out/dedup.json" \
+                  --thresholds eval/quality/stages/thresholds-pr-v1.yaml \
+                  --markdown-summary "$out/dedup-summary.md" \
+                  --output "eval-scheduled-artifacts/deduplication-compare.json"
+                cat "$out/dedup-summary.md" >> "$GITHUB_STEP_SUMMARY"
+                ;;
+              discovery)
+                ./target/debug/sych eval measure \
+                  --suite eval/quality/dev \
+                  --config eval/bench/sych.yaml \
+                  --models roles \
+                  --stage discovery \
+                  --case go-caller-guard-refuted-unsafe \
+                  --case rust-singleton-timeout-unsafe \
+                  --semantic off \
+                  --revision "$HEAD_SHA" \
+                  --spend-cap-micro-usd "$SPEND_CAP" \
+                  --output "$out/discovery.json"
+                # Export only aggregate counts/metrics (never private source).
+                jq '{schema_version, suite, stage, revision, summary, skipped}' \
+                  "$out/discovery.json" > "eval-scheduled-artifacts/discovery-summary.json"
+                ;;
+            esac
+          done
+
+          exit "$failed"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.creds.outputs.enabled == 'true' && steps.stages.outputs.list != ''
+        with:
+          name: eval-scheduled-aggregates
+          path: eval-scheduled-artifacts/*.json
+          retention-days: 14

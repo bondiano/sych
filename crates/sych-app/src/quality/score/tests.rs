@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use super::*;
+use sych_core::eval_quality::LossStage;
 use sych_core::{AlsoFinding, Severity};
 
 use crate::quality::Tolerated;
@@ -113,6 +114,7 @@ fn a_labelled_defect_only_a_dropped_candidate_reached_is_a_verifier_miss() {
         title: "dropped",
         anchors: &finding.anchors,
         status: VerificationStatus::Rejected,
+        pre_filter: None,
     }];
     let m = score(&unsafe_case, &result, &[], &dropped, &Shown::default());
     assert_eq!((m.matched_expected, m.verifier_dropped), (0, 1));
@@ -150,6 +152,7 @@ fn a_missed_defect_counts_at_the_furthest_stage_a_candidate_reached() {
         title: "candidate",
         anchors: &finding.anchors,
         status,
+        pre_filter: None,
     };
     let losses = |candidates: &[Remark<'_>]| {
         score(&unsafe_case, &result, &[], candidates, &Shown::default()).losses
@@ -182,6 +185,29 @@ fn a_missed_defect_counts_at_the_furthest_stage_a_candidate_reached() {
         &Shown::default(),
     );
     assert_eq!(found.losses, Losses::default());
+
+    let vote_pref = PreFilterDisposition::BelowVoteThreshold {
+        votes: 1,
+        threshold: 2,
+    };
+    let vote_dropped = Remark {
+        pre_filter: Some(&vote_pref),
+        ..at(Rejected)
+    };
+    let vote_measured = score(
+        &unsafe_case,
+        &result,
+        &[],
+        &[vote_dropped],
+        &Shown::default(),
+    );
+    assert_eq!(vote_measured.losses, only(|l| &mut l.vote_filtered));
+    assert_eq!(vote_measured.missed_defects.len(), 1);
+    assert_eq!(vote_measured.missed_defects[0].defect_id, "c#d1");
+    assert_eq!(
+        vote_measured.missed_defects[0].stage,
+        LossStage::VoteFiltered
+    );
 }
 
 #[test]

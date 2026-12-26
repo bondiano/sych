@@ -1,0 +1,284 @@
+{
+  "schema_version": 1,
+  "model_name": "scripted/pr-stage-eval-v1",
+  "rules": [
+    {
+      "schema_name": "candidate_verdicts",
+      "all_prompt_contains": [
+        "readArtifact"
+      ],
+      "none_prompt_contains": [
+        "func ServeArtifact("
+      ],
+      "reply_json": {
+        "verdicts": [
+          {
+            "candidate_id": "cand-1",
+            "verdict": "UNRESOLVED",
+            "category": "DEFECT",
+            "severity": "MEDIUM",
+            "support": "SEMANTIC_ARGUMENT",
+            "title": "Need caller check for readArtifact",
+            "explanation": "Inspect callers of readArtifact before confirming path traversal.",
+            "anchors": [
+              {
+                "ref_id": "{{REF_FOR:HEAD:store.go}}",
+                "start_line": 10,
+                "end_line": 10
+              }
+            ],
+            "evidence_ids": [],
+            "alternatives_checked": [
+              "store.go has no inline guard"
+            ],
+            "suggested_action": "Verify callers of readArtifact.",
+            "validation_expectation": "Check handler.go for filepath.IsLocal.",
+            "limitations": [
+              "callers not yet shown"
+            ],
+            "suggested_change": null,
+            "unverified_external_assumptions": [],
+            "same_defect_as": null
+          }
+        ],
+        "context_requests": [
+          {
+            "question": "Find callers of readArtifact on HEAD to check for filepath.IsLocal validation.",
+            "operation": {
+              "op": "search_source",
+              "side": "HEAD",
+              "query": "readArtifact"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "schema_name": "candidate_verdicts",
+      "all_prompt_contains": [
+        "readArtifact",
+        "func ServeArtifact(",
+        "if rel == \"\" || !filepath.IsLocal(rel)"
+      ],
+      "reply_json": {
+        "verdicts": [
+          {
+            "candidate_id": "cand-1",
+            "verdict": "REJECTED",
+            "category": "DEFECT",
+            "severity": "MEDIUM",
+            "support": "SEMANTIC_ARGUMENT",
+            "title": "Caller ServeArtifact validates filepath.IsLocal(rel)",
+            "explanation": "ServeArtifact rejects empty or non-local paths before calling readArtifact.",
+            "anchors": [
+              {
+                "ref_id": "{{REF_FOR:HEAD:store.go}}",
+                "start_line": 10,
+                "end_line": 10
+              }
+            ],
+            "evidence_ids": [],
+            "alternatives_checked": [
+              "ServeArtifact validates filepath.IsLocal(rel)"
+            ],
+            "suggested_action": "No change needed.",
+            "validation_expectation": "Existing caller guard prevents traversal.",
+            "limitations": [],
+            "suggested_change": null,
+            "unverified_external_assumptions": [],
+            "same_defect_as": null
+          }
+        ],
+        "context_requests": []
+      }
+    },
+    {
+      "schema_name": "candidate_verdicts",
+      "all_prompt_contains": [
+        "readArtifact",
+        "func ServeArtifact("
+      ],
+      "none_prompt_contains": [
+        "if rel == \"\" || !filepath.IsLocal(rel)"
+      ],
+      "reply_json": {
+        "verdicts": [
+          {
+            "candidate_id": "cand-1",
+            "verdict": "CONFIRMED",
+            "category": "DEFECT",
+            "severity": "MEDIUM",
+            "support": "SEMANTIC_ARGUMENT",
+            "title": "Unvalidated query parameter reaches filepath.Join in readArtifact",
+            "explanation": "ServeArtifact passes r.URL.Query().Get(\"file\") into readArtifact without filepath.IsLocal validation.",
+            "anchors": [
+              {
+                "ref_id": "{{REF_FOR:HEAD:store.go}}",
+                "start_line": 10,
+                "end_line": 10
+              }
+            ],
+            "evidence_ids": [],
+            "alternatives_checked": [
+              "ServeArtifact does not validate filepath.IsLocal(rel)"
+            ],
+            "suggested_action": "Validate filepath.IsLocal(rel) before calling os.ReadFile.",
+            "validation_expectation": "Reject ../ inputs with an error.",
+            "limitations": [],
+            "suggested_change": null,
+            "unverified_external_assumptions": [],
+            "same_defect_as": null
+          }
+        ],
+        "context_requests": []
+      }
+    },
+    {
+      "schema_name": "candidate_verdicts",
+      "all_prompt_contains": [
+        "can_retry",
+        "checked_sub(elapsed_ms)"
+      ],
+      "reply_json": {
+        "verdicts": [
+          {
+            "candidate_id": "cand-1",
+            "verdict": "REJECTED",
+            "category": "DEFECT",
+            "severity": "MEDIUM",
+            "support": "SEMANTIC_ARGUMENT",
+            "title": "checked_sub returns false for zero budget_ms",
+            "explanation": "policy.budget_ms.checked_sub(elapsed_ms).is_some_and(|left| left > 0) returns false when budget_ms is 0.",
+            "anchors": [
+              {
+                "ref_id": "{{REF_FOR:HEAD:src/lib.rs}}",
+                "start_line": 10,
+                "end_line": 10
+              }
+            ],
+            "evidence_ids": [],
+            "alternatives_checked": [
+              "checked_sub returns Some(0) which fails left > 0"
+            ],
+            "suggested_action": "No change needed.",
+            "validation_expectation": "Zero budget returns false.",
+            "limitations": [],
+            "suggested_change": null,
+            "unverified_external_assumptions": [],
+            "same_defect_as": null
+          }
+        ],
+        "context_requests": []
+      }
+    },
+    {
+      "schema_name": "candidate_verdicts",
+      "all_prompt_contains": [
+        "can_retry",
+        "policy.budget_ms == 0 || elapsed_ms < policy.budget_ms"
+      ],
+      "reply_json": {
+        "verdicts": [
+          {
+            "candidate_id": "cand-1",
+            "verdict": "CONFIRMED",
+            "category": "DEFECT",
+            "severity": "MEDIUM",
+            "support": "SEMANTIC_ARGUMENT",
+            "title": "Zero budget_ms unconditionally permits retries in can_retry",
+            "explanation": "policy.budget_ms == 0 evaluates to true regardless of elapsed_ms instead of rejecting retries.",
+            "anchors": [
+              {
+                "ref_id": "{{REF_FOR:HEAD:src/lib.rs}}",
+                "start_line": 10,
+                "end_line": 10
+              }
+            ],
+            "evidence_ids": [],
+            "alternatives_checked": [
+              "No separate zero-budget guard exists in can_retry"
+            ],
+            "suggested_action": "Remove policy.budget_ms == 0 || so elapsed_ms < policy.budget_ms rejects zero budgets.",
+            "validation_expectation": "can_retry returns false when budget_ms is 0.",
+            "limitations": [],
+            "suggested_change": null,
+            "unverified_external_assumptions": [],
+            "same_defect_as": null
+          }
+        ],
+        "context_requests": []
+      }
+    },
+    {
+      "schema_name": "discovery",
+      "all_prompt_contains": [
+        "policy.budget_ms == 0 || elapsed_ms < policy.budget_ms"
+      ],
+      "reply_json": {
+        "candidates": [
+          {
+            "category": "DEFECT",
+            "claim": "can_retry returns true when policy.budget_ms is 0.",
+            "conditions": [
+              "policy.budget_ms == 0"
+            ],
+            "causal_chain": [
+              "src/lib.rs line 10 short-circuits true when budget_ms is 0"
+            ],
+            "consequence": "retries bypass zero timeout budget",
+            "anchors": [
+              {
+                "ref_id": "{{REF_FOR:HEAD:src/lib.rs}}",
+                "start_line": 10,
+                "end_line": 10
+              }
+            ],
+            "evidence_ids": [],
+            "obligation_ids": [],
+            "preference_ids": [],
+            "proposed_severity": "MEDIUM",
+            "disproof_question": "Does can_retry reject zero budget_ms?"
+          }
+        ],
+        "context_requests": [],
+        "unresolved_questions": []
+      }
+    },
+    {
+      "schema_name": "discovery",
+      "all_prompt_contains": [
+        "readArtifact",
+        "os.ReadFile(filepath.Join(root, rel))"
+      ],
+      "reply_json": {
+        "candidates": [
+          {
+            "category": "DEFECT",
+            "claim": "readArtifact joins rel onto root without filepath.IsLocal validation.",
+            "conditions": [
+              "untrusted rel input"
+            ],
+            "causal_chain": [
+              "store.go line 10 joins rel directly"
+            ],
+            "consequence": "path traversal outside root",
+            "anchors": [
+              {
+                "ref_id": "{{REF_FOR:HEAD:store.go}}",
+                "start_line": 10,
+                "end_line": 10
+              }
+            ],
+            "evidence_ids": [],
+            "obligation_ids": [],
+            "preference_ids": [],
+            "proposed_severity": "HIGH",
+            "disproof_question": "Do callers validate filepath.IsLocal?"
+          }
+        ],
+        "context_requests": [],
+        "unresolved_questions": []
+      }
+    }
+  ]
+}

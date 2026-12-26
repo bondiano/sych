@@ -13,6 +13,7 @@ pub mod deploy_context;
 pub mod depth;
 pub mod effects;
 pub mod error_contract;
+pub mod eval_quality;
 mod evidence;
 mod finding;
 mod freeze;

@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Determines which review quality stages changed between two Git revisions so scheduled
+# paid evaluation runs skip unchanged stages.
+# Usage: scripts/eval-changed-stages <base-ref> [head-ref]
+# Prints space-separated subset of: discovery verification deduplication (or empty if none).
+set -euo pipefail
+
+if (($# < 1 || $# > 2)); then
+    echo "usage: $0 <base-ref> [head-ref]" >&2
+    exit 2
+fi
+
+base="$1"
+head="${2:-HEAD}"
+
+if ! git rev-parse --verify "${base}^{commit}" >/dev/null 2>&1; then
+    echo "discovery verification deduplication"
+    exit 0
+fi
+
+changed="$(git diff --name-only "$base..$head")"
+if [[ -z "$changed" ]]; then
+    exit 0
+fi
+
+discovery=0
+verification=0
+deduplication=0
+
+while IFS= read -r path; do
+    [[ -z "$path" ]] && continue
+    case "$path" in
+        crates/sych-core/src/analysis/discovery*|\
+        crates/sych-core/src/analysis/expansion*|\
+        crates/sych-core/src/analysis/intent*|\
+        crates/sych-core/src/analysis/prompts*|\
+        crates/sych-core/src/broker/*|\
+        crates/sych-app/src/analysis/expand*|\
+        crates/sych-app/src/analysis/passes*|\
+        crates/sych-app/src/analysis/invariants*|\
+        eval/quality/dev/*)
+            discovery=1
+            ;;
+    esac
+    case "$path" in
+        crates/sych-core/src/analysis/verify*|\
+        crates/sych-core/src/analysis/context*|\
+        crates/sych-core/src/analysis/prompts*|\
+        crates/sych-core/src/analysis/aggregation*|\
+        crates/sych-app/src/analysis/verify*|\
+        crates/sych-app/src/analysis/replay*|\
+        eval/quality/stages/verification*)
+            verification=1
+            ;;
+    esac
+    case "$path" in
+        crates/sych-core/src/analysis/verify*|\
+        crates/sych-core/src/analysis/aggregation*|\
+        crates/sych-app/src/quality/dedup*|\
+        eval/quality/stages/deduplication*)
+            deduplication=1
+            ;;
+    esac
+done <<< "$changed"
+
+out=()
+((discovery)) && out+=("discovery")
+((verification)) && out+=("verification")
+((deduplication)) && out+=("deduplication")
+if ((${#out[@]} > 0)); then
+    printf '%s\n' "${out[*]}"
+fi

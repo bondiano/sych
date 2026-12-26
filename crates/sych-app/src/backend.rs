@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use sych_adapters::openai_compatible::{self, OpenaiCompatible};
 use sych_adapters::opencode_go::{self, OpencodeGo};
 use sych_adapters::openrouter::{self, OpenRouter};
@@ -27,6 +28,8 @@ use sych_core::{Redactor, RunId, Sha256Digest, Timestamp, canonical_sha256};
 use sych_storage::TENANT_LOCAL;
 use tokio::time::timeout;
 
+use crate::quality::scripted_provider::ScriptedProvider;
+
 /// Every transport behind one gateway; secrets stay inside the adapter.
 pub enum Backend {
     OpenRouter(OpenRouter),
@@ -34,6 +37,7 @@ pub enum Backend {
     OpenaiCompatible(OpenaiCompatible),
     Pi(PiCli),
     Siwc(Siwc),
+    Scripted(Arc<ScriptedProvider>),
 }
 
 impl ModelProvider for Backend {
@@ -45,6 +49,7 @@ impl ModelProvider for Backend {
                 Self::OpenaiCompatible(p) => p.complete(request).await,
                 Self::Pi(p) => p.complete(request).await,
                 Self::Siwc(p) => p.complete(request).await,
+                Self::Scripted(p) => p.complete(request).await,
             }
         };
         let Some(deadline) = request.deadline else {

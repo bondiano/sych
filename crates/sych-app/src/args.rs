@@ -23,8 +23,9 @@ pub use common::{
 
 pub use config::{ConfigBootstrapArguments, ConfigLearnArguments};
 pub use eval::{
-    EvalAutoJudgeArguments, EvalCommands, EvalCompareArguments, EvalJudgeArguments,
-    EvalMeasureArguments, EvalRunArguments, EvalValidateArguments, PipelineVariant,
+    CompareFormat, EvalAutoJudgeArguments, EvalCalibrateArguments, EvalCommands,
+    EvalCompareArguments, EvalJudgeArguments, EvalMeasureArguments, EvalRunArguments, EvalStageArg,
+    EvalValidateArguments, PipelineVariant,
 };
 pub use schema::{
     CliDialect, CliExtractor, SchemaBaselineArguments, SchemaCheckArguments, SchemaCommands,

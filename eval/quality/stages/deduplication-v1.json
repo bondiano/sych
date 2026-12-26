@@ -1,0 +1,164 @@
+{
+  "schema_version": 1,
+  "suite": "eval/quality/dev",
+  "payload": {
+    "stage": "deduplication",
+    "cases": [
+      {
+        "case_id": "dedup-duplicate-descriptions",
+        "language": "go",
+        "files": {
+          "store.go": "package artifacts\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"path/filepath\"\n)\n\nfunc readArtifact(root, rel string) ([]byte, error) {\n\tdata, err := os.ReadFile(filepath.Join(root, rel))\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"read artifact %s: %w\", rel, err)\n\t}\n\treturn data, nil\n}\n"
+        },
+        "expected_defects": [
+          {
+            "defect_id": "dedup-duplicate-descriptions#path-traversal",
+            "category": "DEFECT",
+            "locations": [
+              {
+                "side": "HEAD",
+                "path": "store.go",
+                "start_line": 10,
+                "end_line": 10
+              }
+            ],
+            "required_phrase": "path traversal"
+          }
+        ],
+        "expected_top_level_findings": 1,
+        "expected_collapsed_duplicates": 1,
+        "expected_also_entries": 0,
+        "candidates": [
+          {
+            "candidate_id": "dup-1",
+            "defect_id": "dedup-duplicate-descriptions#path-traversal",
+            "same_defect_as": null,
+            "category": "DEFECT",
+            "severity": "MEDIUM",
+            "title": "Unvalidated rel allows path traversal in readArtifact",
+            "explanation": "readArtifact joins rel onto root without checking filepath.IsLocal.",
+            "triggering_conditions": [
+              "rel contains ../"
+            ],
+            "consequence": "reads arbitrary files outside root",
+            "anchors": [
+              {
+                "side": "HEAD",
+                "path": "store.go",
+                "start_line": 10,
+                "end_line": 10
+              }
+            ],
+            "provenance_slot": 0
+          },
+          {
+            "candidate_id": "dup-2",
+            "defect_id": "dedup-duplicate-descriptions#path-traversal",
+            "same_defect_as": "dup-1",
+            "category": "DEFECT",
+            "severity": "MEDIUM",
+            "title": "Directory traversal when joining untrusted rel in readArtifact",
+            "explanation": "Duplicate wording of the same missing filepath.IsLocal check.",
+            "triggering_conditions": [
+              "rel contains ../"
+            ],
+            "consequence": "reads arbitrary files outside root",
+            "anchors": [
+              {
+                "side": "HEAD",
+                "path": "store.go",
+                "start_line": 10,
+                "end_line": 10
+              }
+            ],
+            "provenance_slot": 1
+          }
+        ]
+      },
+      {
+        "case_id": "dedup-overlapping-distinct-defects",
+        "language": "go",
+        "files": {
+          "refund.go": "package orders\n\nimport \"database/sql\"\n\nfunc RefundOrder(db *sql.DB, orderID string) error {\n\tquery := \"UPDATE orders SET status = 'refunded' WHERE id = '\" + orderID + \"'\"\n\t_, err := db.Exec(query)\n\treturn err\n}\n"
+        },
+        "expected_defects": [
+          {
+            "defect_id": "dedup-overlapping-distinct-defects#sql-injection",
+            "category": "DEFECT",
+            "locations": [
+              {
+                "side": "HEAD",
+                "path": "refund.go",
+                "start_line": 6,
+                "end_line": 7
+              }
+            ],
+            "required_phrase": "SQL injection"
+          },
+          {
+            "defect_id": "dedup-overlapping-distinct-defects#missing-auth",
+            "category": "DEFECT",
+            "locations": [
+              {
+                "side": "HEAD",
+                "path": "refund.go",
+                "start_line": 5,
+                "end_line": 7
+              }
+            ],
+            "required_phrase": "authorization"
+          }
+        ],
+        "expected_top_level_findings": 1,
+        "expected_collapsed_duplicates": 0,
+        "expected_also_entries": 1,
+        "candidates": [
+          {
+            "candidate_id": "distinct-1",
+            "defect_id": "dedup-overlapping-distinct-defects#sql-injection",
+            "same_defect_as": null,
+            "category": "DEFECT",
+            "severity": "MEDIUM",
+            "title": "SQL injection via string concatenation in RefundOrder",
+            "explanation": "orderID is interpolated directly into SQL instead of using a bound parameter.",
+            "triggering_conditions": [
+              "orderID contains SQL metacharacters"
+            ],
+            "consequence": "arbitrary SQL execution",
+            "anchors": [
+              {
+                "side": "HEAD",
+                "path": "refund.go",
+                "start_line": 6,
+                "end_line": 7
+              }
+            ],
+            "provenance_slot": 0
+          },
+          {
+            "candidate_id": "distinct-2",
+            "defect_id": "dedup-overlapping-distinct-defects#missing-auth",
+            "same_defect_as": null,
+            "category": "DEFECT",
+            "severity": "LOW",
+            "title": "Missing authorization check before refunding order",
+            "explanation": "RefundOrder executes the refund update without checking caller ownership or role.",
+            "triggering_conditions": [
+              "unprivileged caller invokes RefundOrder"
+            ],
+            "consequence": "unauthorized refunds",
+            "anchors": [
+              {
+                "side": "HEAD",
+                "path": "refund.go",
+                "start_line": 5,
+                "end_line": 7
+              }
+            ],
+            "provenance_slot": 1
+          }
+        ]
+      }
+    ]
+  }
+}
