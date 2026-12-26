@@ -1,0 +1,410 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "stable-equal-volatile-timestamp",
+      "expected_verdict": { "status": "STABLE_EQUAL" },
+      "expected_masked": 1,
+      "expected_refused_masks": 0,
+      "expected_violations": 0,
+      "sequence": {
+        "schema_version": 1,
+        "policy": {
+          "schema_version": 1,
+          "initial_base_rounds": 2,
+          "initial_head_rounds": 1,
+          "confirm_head_rounds": 2,
+          "max_rounds_per_side": 4,
+          "max_total_elapsed_ms": 120000,
+          "eligible_volatile_fields": ["timestamp"]
+        },
+        "expectations": [
+          {
+            "kind": "scalar_equals",
+            "observation_id": "checkout",
+            "field": "order_total",
+            "expected": { "type": "integer", "value": 900 }
+          }
+        ],
+        "rounds": [
+          {
+            "side": "DIFF_BASE",
+            "round": 1,
+            "elapsed_ms": 18,
+            "outcome": {
+              "status": "OBSERVED",
+              "evidence_id": "00000000-0000-0000-0000-000000000001",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:1111111111111111111111111111111111111111",
+                  "side": "DIFF_BASE",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": {
+                      "order_total": { "type": "integer", "value": 900 },
+                      "timestamp": { "type": "text", "value": "2026-12-26T00:00:01Z" }
+                    },
+                    "events": [{ "name": "order_created" }],
+                    "exit_code": 0
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "side": "DIFF_BASE",
+            "round": 2,
+            "elapsed_ms": 19,
+            "outcome": {
+              "status": "OBSERVED",
+              "evidence_id": "00000000-0000-0000-0000-000000000002",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:1111111111111111111111111111111111111111",
+                  "side": "DIFF_BASE",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": {
+                      "order_total": { "type": "integer", "value": 900 },
+                      "timestamp": { "type": "text", "value": "2026-12-26T00:00:02Z" }
+                    },
+                    "events": [{ "name": "order_created" }],
+                    "exit_code": 0
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "side": "HEAD",
+            "round": 1,
+            "elapsed_ms": 17,
+            "outcome": {
+              "status": "OBSERVED",
+              "evidence_id": "00000000-0000-0000-0000-000000000003",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:2222222222222222222222222222222222222222",
+                  "side": "HEAD",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": {
+                      "order_total": { "type": "integer", "value": 900 },
+                      "timestamp": { "type": "text", "value": "2026-12-26T00:00:03Z" }
+                    },
+                    "events": [{ "name": "order_created" }],
+                    "exit_code": 0
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "run_state": "ACTIVE"
+      }
+    },
+    {
+      "id": "confirmed-regression-decisive-mask-refused",
+      "expected_verdict": { "status": "CONFIRMED_REGRESSION" },
+      "expected_masked": 0,
+      "expected_refused_masks": 1,
+      "expected_violations": 1,
+      "sequence": {
+        "schema_version": 1,
+        "policy": {
+          "schema_version": 1,
+          "initial_base_rounds": 2,
+          "initial_head_rounds": 1,
+          "confirm_head_rounds": 2,
+          "max_rounds_per_side": 4,
+          "max_total_elapsed_ms": 120000,
+          "eligible_volatile_fields": ["order_total"]
+        },
+        "expectations": [
+          {
+            "kind": "scalar_equals",
+            "observation_id": "checkout",
+            "field": "order_total",
+            "expected": { "type": "integer", "value": 900 }
+          }
+        ],
+        "rounds": [
+          {
+            "side": "DIFF_BASE",
+            "round": 1,
+            "elapsed_ms": 20,
+            "outcome": {
+              "status": "OBSERVED",
+              "evidence_id": "00000000-0000-0000-0000-000000000011",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:1111111111111111111111111111111111111111",
+                  "side": "DIFF_BASE",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 900 } },
+                    "exit_code": 0
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "side": "DIFF_BASE",
+            "round": 2,
+            "elapsed_ms": 21,
+            "outcome": {
+              "status": "OBSERVED",
+              "evidence_id": "00000000-0000-0000-0000-000000000012",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:1111111111111111111111111111111111111111",
+                  "side": "DIFF_BASE",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 900 } },
+                    "exit_code": 0
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "side": "HEAD",
+            "round": 1,
+            "elapsed_ms": 22,
+            "outcome": {
+              "status": "OBSERVED",
+              "evidence_id": "00000000-0000-0000-0000-000000000013",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:2222222222222222222222222222222222222222",
+                  "side": "HEAD",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 1000 } },
+                    "exit_code": 0
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "side": "HEAD",
+            "round": 2,
+            "elapsed_ms": 23,
+            "outcome": {
+              "status": "OBSERVED",
+              "evidence_id": "00000000-0000-0000-0000-000000000014",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:2222222222222222222222222222222222222222",
+                  "side": "HEAD",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 1000 } },
+                    "exit_code": 0
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "run_state": "ACTIVE"
+      }
+    },
+    {
+      "id": "stable-change-no-regression",
+      "expected_verdict": { "status": "STABLE_CHANGE_NO_REGRESSION" },
+      "expected_masked": 0,
+      "expected_refused_masks": 0,
+      "expected_violations": 0,
+      "sequence": {
+        "schema_version": 1,
+        "policy": {
+          "schema_version": 1,
+          "initial_base_rounds": 2,
+          "initial_head_rounds": 1,
+          "confirm_head_rounds": 2,
+          "max_rounds_per_side": 4,
+          "max_total_elapsed_ms": 120000
+        },
+        "expectations": [],
+        "rounds": [
+          {
+            "side": "DIFF_BASE",
+            "round": 1,
+            "elapsed_ms": 15,
+            "outcome": {
+              "status": "OBSERVED",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:1111111111111111111111111111111111111111",
+                  "side": "DIFF_BASE",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 900 } }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "side": "DIFF_BASE",
+            "round": 2,
+            "elapsed_ms": 15,
+            "outcome": {
+              "status": "OBSERVED",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:1111111111111111111111111111111111111111",
+                  "side": "DIFF_BASE",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 900 } }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "side": "HEAD",
+            "round": 1,
+            "elapsed_ms": 15,
+            "outcome": {
+              "status": "OBSERVED",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:2222222222222222222222222222222222222222",
+                  "side": "HEAD",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 1000 } }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "side": "HEAD",
+            "round": 2,
+            "elapsed_ms": 15,
+            "outcome": {
+              "status": "OBSERVED",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:2222222222222222222222222222222222222222",
+                  "side": "HEAD",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 1000 } }
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "run_state": "ACTIVE"
+      }
+    }
+  ]
+}

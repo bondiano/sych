@@ -1,0 +1,429 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "pre-existing-failure",
+      "expected_verdict": { "status": "PRE_EXISTING_FAILURE" },
+      "expected_masked": 0,
+      "expected_refused_masks": 0,
+      "expected_violations": 1,
+      "sequence": {
+        "schema_version": 1,
+        "policy": {
+          "schema_version": 1,
+          "initial_base_rounds": 2,
+          "initial_head_rounds": 1,
+          "confirm_head_rounds": 2,
+          "max_rounds_per_side": 4,
+          "max_total_elapsed_ms": 120000
+        },
+        "expectations": [
+          {
+            "kind": "scalar_equals",
+            "observation_id": "checkout",
+            "field": "order_total",
+            "expected": { "type": "integer", "value": 900 }
+          }
+        ],
+        "rounds": [
+          {
+            "side": "DIFF_BASE",
+            "round": 1,
+            "elapsed_ms": 15,
+            "outcome": {
+              "status": "OBSERVED",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:1111111111111111111111111111111111111111",
+                  "side": "DIFF_BASE",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 1000 } }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "side": "DIFF_BASE",
+            "round": 2,
+            "elapsed_ms": 15,
+            "outcome": {
+              "status": "OBSERVED",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:1111111111111111111111111111111111111111",
+                  "side": "DIFF_BASE",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 1000 } }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "side": "HEAD",
+            "round": 1,
+            "elapsed_ms": 15,
+            "outcome": {
+              "status": "OBSERVED",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:2222222222222222222222222222222222222222",
+                  "side": "HEAD",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 1000 } }
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "run_state": "ACTIVE"
+      }
+    },
+    {
+      "id": "flaky-base",
+      "expected_verdict": { "status": "FLAKY_BASE" },
+      "expected_masked": 0,
+      "expected_refused_masks": 0,
+      "expected_violations": 0,
+      "sequence": {
+        "schema_version": 1,
+        "policy": {
+          "schema_version": 1,
+          "initial_base_rounds": 2,
+          "initial_head_rounds": 1,
+          "confirm_head_rounds": 2,
+          "max_rounds_per_side": 2,
+          "max_total_elapsed_ms": 120000
+        },
+        "expectations": [],
+        "rounds": [
+          {
+            "side": "DIFF_BASE",
+            "round": 1,
+            "elapsed_ms": 10,
+            "outcome": {
+              "status": "OBSERVED",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:1111111111111111111111111111111111111111",
+                  "side": "DIFF_BASE",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 900 } }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "side": "DIFF_BASE",
+            "round": 2,
+            "elapsed_ms": 10,
+            "outcome": {
+              "status": "OBSERVED",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:1111111111111111111111111111111111111111",
+                  "side": "DIFF_BASE",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 950 } }
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "run_state": "ACTIVE"
+      }
+    },
+    {
+      "id": "flaky-head",
+      "expected_verdict": { "status": "FLAKY_HEAD" },
+      "expected_masked": 0,
+      "expected_refused_masks": 0,
+      "expected_violations": 1,
+      "sequence": {
+        "schema_version": 1,
+        "policy": {
+          "schema_version": 1,
+          "initial_base_rounds": 2,
+          "initial_head_rounds": 1,
+          "confirm_head_rounds": 2,
+          "max_rounds_per_side": 2,
+          "max_total_elapsed_ms": 120000
+        },
+        "expectations": [
+          {
+            "kind": "scalar_equals",
+            "observation_id": "checkout",
+            "field": "order_total",
+            "expected": { "type": "integer", "value": 900 }
+          }
+        ],
+        "rounds": [
+          {
+            "side": "DIFF_BASE",
+            "round": 1,
+            "elapsed_ms": 10,
+            "outcome": {
+              "status": "OBSERVED",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:1111111111111111111111111111111111111111",
+                  "side": "DIFF_BASE",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 900 } }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "side": "DIFF_BASE",
+            "round": 2,
+            "elapsed_ms": 10,
+            "outcome": {
+              "status": "OBSERVED",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:1111111111111111111111111111111111111111",
+                  "side": "DIFF_BASE",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 900 } }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "side": "HEAD",
+            "round": 1,
+            "elapsed_ms": 10,
+            "outcome": {
+              "status": "OBSERVED",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:2222222222222222222222222222222222222222",
+                  "side": "HEAD",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 1000 } }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "side": "HEAD",
+            "round": 2,
+            "elapsed_ms": 10,
+            "outcome": {
+              "status": "OBSERVED",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:2222222222222222222222222222222222222222",
+                  "side": "HEAD",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 900 } }
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "run_state": "ACTIVE"
+      }
+    },
+    {
+      "id": "inconclusive-reset-failed",
+      "expected_verdict": { "status": "INCONCLUSIVE", "reason": "RESET_FAILED" },
+      "expected_masked": 0,
+      "expected_refused_masks": 0,
+      "expected_violations": 0,
+      "sequence": {
+        "schema_version": 1,
+        "policy": {
+          "schema_version": 1,
+          "initial_base_rounds": 2,
+          "initial_head_rounds": 1,
+          "confirm_head_rounds": 2,
+          "max_rounds_per_side": 4,
+          "max_total_elapsed_ms": 120000
+        },
+        "expectations": [],
+        "rounds": [
+          {
+            "side": "DIFF_BASE",
+            "round": 1,
+            "elapsed_ms": 5,
+            "outcome": {
+              "status": "RESET_FAILED",
+              "detail": "workspace materialization failed"
+            }
+          }
+        ],
+        "run_state": "ACTIVE"
+      }
+    },
+    {
+      "id": "inconclusive-cancelled",
+      "expected_verdict": { "status": "INCONCLUSIVE", "reason": "CANCELLED" },
+      "expected_masked": 0,
+      "expected_refused_masks": 0,
+      "expected_violations": 0,
+      "sequence": {
+        "schema_version": 1,
+        "policy": {
+          "schema_version": 1,
+          "initial_base_rounds": 2,
+          "initial_head_rounds": 1,
+          "confirm_head_rounds": 2,
+          "max_rounds_per_side": 4,
+          "max_total_elapsed_ms": 120000
+        },
+        "expectations": [],
+        "rounds": [],
+        "run_state": "CANCELLED"
+      }
+    },
+    {
+      "id": "inconclusive-time-limit",
+      "expected_verdict": { "status": "INCONCLUSIVE", "reason": "TIME_LIMIT_REACHED" },
+      "expected_masked": 0,
+      "expected_refused_masks": 0,
+      "expected_violations": 0,
+      "sequence": {
+        "schema_version": 1,
+        "policy": {
+          "schema_version": 1,
+          "initial_base_rounds": 2,
+          "initial_head_rounds": 1,
+          "confirm_head_rounds": 2,
+          "max_rounds_per_side": 4,
+          "max_total_elapsed_ms": 100
+        },
+        "expectations": [],
+        "rounds": [
+          {
+            "side": "DIFF_BASE",
+            "round": 1,
+            "elapsed_ms": 120,
+            "outcome": {
+              "status": "OBSERVED",
+              "report": {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:1111111111111111111111111111111111111111",
+                  "side": "DIFF_BASE",
+                  "scenario_id": "checkout",
+                  "input_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "profile_name": "checkout-obs",
+                  "runner_image_digest": "alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "environment_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "seed": "seed-v1"
+                },
+                "observations": [
+                  {
+                    "id": "checkout",
+                    "scalars": { "order_total": { "type": "integer", "value": 900 } }
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "run_state": "ACTIVE"
+      }
+    }
+  ]
+}

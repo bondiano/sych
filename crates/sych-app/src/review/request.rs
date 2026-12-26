@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use sych_adapters::execution::IsolatedRunner;
 use sych_adapters::github::Secret;
@@ -47,6 +48,8 @@ pub struct Request {
     pub execution: Option<Execution>,
     /// Optional runner seam override for deterministic tests; production always uses Docker.
     pub isolated_runner: Option<Arc<dyn IsolatedRunner>>,
+    /// Cooperative cancellation flag checked between and during isolated execution rounds.
+    pub cancel_flag: Option<Arc<AtomicBool>>,
     /// The extra high-risk search; only `eval measure` turns it off, for baseline B.
     pub risk_audit: bool,
     /// Candidate verification; only `eval measure` turns it off, for baseline A.
@@ -132,6 +135,7 @@ impl Request {
             checks: Vec::new(),
             execution: None,
             isolated_runner: None,
+            cancel_flag: None,
             risk_audit: true,
             verify: true,
             ci_imported: Vec::new(),

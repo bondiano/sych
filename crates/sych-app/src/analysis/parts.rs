@@ -105,6 +105,8 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             gaps: Vec::new(),
             questions: Vec::new(),
             extra_evidence: Vec::new(),
+            extra_decisions: Vec::new(),
+            extra_comparisons: Vec::new(),
         }
     }
 
@@ -466,6 +468,8 @@ impl Outcome {
                 self.extra_evidence.push(ev);
             }
         }
+        self.extra_decisions.extend(part.extra_decisions);
+        self.extra_comparisons.extend(part.extra_comparisons);
     }
 }
 

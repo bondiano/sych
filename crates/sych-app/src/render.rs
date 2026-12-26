@@ -14,6 +14,7 @@ use sych_core::deploy_context::DeployContextFacts;
 use sych_core::effects::EffectLedger;
 use sych_core::error_contract::ErrorContractFacts;
 use sych_core::invariants::InvariantFacts;
+use sych_core::runtime_decision::RuntimeDecision;
 use sych_core::runtime_obs::ObservationComparison;
 use sych_core::{
     CiCheckRun, CiFacts, CodeRef, DiffManifest, Evidence, EvidenceManifest, ExternalInputManifest,
@@ -74,6 +75,9 @@ pub struct Report {
     /// Structured `DIFF_BASE` vs `HEAD` runtime observation comparisons.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runtime_comparisons: Vec<ObservationComparison>,
+    /// Multi-round runtime stability decisions (`#368`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runtime_decisions: Vec<RuntimeDecision>,
     pub context_packets: Vec<EvidencePacket>,
     pub review_result: ReviewResult,
 }
@@ -891,7 +895,11 @@ pub fn markdown(report: &Report, view: &ReportView) -> String {
     error_contracts(&mut out, report.error_contract_facts.as_ref());
     deploy_context(&mut out, report.deploy_context_facts.as_ref());
     business_invariants(&mut out, report, view);
-    runtime_observations(&mut out, &report.runtime_comparisons);
+    runtime_observations(
+        &mut out,
+        &report.runtime_comparisons,
+        &report.runtime_decisions,
+    );
     ci_evidence(&mut out, &report.ci_facts, &report.ci_checks);
     out.push_str("\n## Gaps\n\n");
     list(

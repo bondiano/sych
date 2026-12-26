@@ -3,6 +3,8 @@
 //! transaction is held across git, model or SCM calls.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -30,6 +32,14 @@ struct Prepared {
     expected: Vec<ExpectedReport>,
     expected_checks: Vec<ExpectedCheck>,
     wait_seconds: u32,
+}
+
+struct CancelOnDrop(Arc<AtomicBool>);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
 }
 
 impl Engine {
@@ -306,8 +316,11 @@ impl Engine {
     }
 
     /// Reviews on a blocking thread while heartbeats keep the lease; a lost lease cancels it.
-    async fn analyze(&self, claim: &Claim, args: Request) -> anyhow::Result<()> {
+    async fn analyze(&self, claim: &Claim, mut args: Request) -> anyhow::Result<()> {
         let (cancel_tx, cancel_rx) = watch::channel(false);
+        let cancel_flag = Arc::new(AtomicBool::new(false));
+        args.cancel_flag = Some(Arc::clone(&cancel_flag));
+        let _cancel_guard = CancelOnDrop(Arc::clone(&cancel_flag));
         let (store, run) = (self.store.clone(), claim.run.clone());
         let (done_tx, mut done_rx) = oneshot::channel();
         thread::spawn(move || {
@@ -323,6 +336,7 @@ impl Engine {
                 () = time::sleep(self.heartbeat) => {
                     let now = (self.now)();
                     if now.as_second() > until {
+                        cancel_flag.store(true, Ordering::SeqCst);
                         let _ = cancel_tx.send(true);
                         anyhow::bail!("the analysis outlasted its {} s", self.after_evidence_seconds);
                     }
@@ -330,6 +344,7 @@ impl Engine {
                     let alive = self.app.storage.heartbeat(&claim.fence, self.lease_seconds, now).await?;
                     if !alive {
                         tracing::warn!(run = %claim.run.id, "lease lost; cancelling analysis");
+                        cancel_flag.store(true, Ordering::SeqCst);
                         let _ = cancel_tx.send(true);
                     }
                 }

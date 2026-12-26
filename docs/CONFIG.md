@@ -149,6 +149,27 @@ Profiles can opt into structured `DIFF_BASE` vs `HEAD` observations by setting `
   `SEED_MISMATCH`, etc.). A raw comparison difference alone is informational evidence and never alters `Recommendation`,
   `blocked_by`, or merge policy.
 
+### Repeated runtime stability and expectations
+
+Structured base-vs-head profiles can opt into bounded multi-round stability classification by adding a `stability`
+policy (`schemas/runtime-decision.schema.json`) and optional explicit `expectations`:
+
+- Defaults: `initial_base_rounds: 2`, `initial_head_rounds: 1` (fast path when head matches a stable baseline),
+  `confirm_head_rounds: 2` (fresh confirmation rounds when head differs), `max_rounds_per_side: 4` (hard cap 10),
+  and `max_total_elapsed_ms: 120000`.
+- Each round runs in a fresh materialized workspace (`SYCH_OBSERVATION_ROUND` and `SYCH_OBSERVATION_SEED`) so writes
+  from one round never leak into the next. Cancellation or superseding stops the active runner cooperatively and starts
+  zero further rounds.
+- Optional `eligible_volatile_fields` (field name or `<observation_id>.<field>`) applies audited masking only to
+  non-decisive fields (for example `timestamp`); fields referenced by an explicit `expectations` assertion are refused
+  with `MASK_REFUSED_DECISIVE_FIELD` and recorded in `masked_fields`.
+- The pure classifier in `sych-core` (`decide_runtime_rounds` / offline `replay_runtime_decision`) emits one of:
+  `STABLE_EQUAL`, `STABLE_CHANGE_NO_REGRESSION`, `CONFIRMED_REGRESSION` (stable passing baseline plus reproducibly
+  violated explicit expectation on head), `PRE_EXISTING_FAILURE`, `FLAKY_BASE`, `FLAKY_HEAD`, or `INCONCLUSIVE` with
+  a concrete reason (`RESET_FAILED`, `INCOMPATIBLE_ENVIRONMENT`, `INFRASTRUCTURE_FAILURE`, `PARSE_FAILED`,
+  `BUDGET_EXHAUSTED`, `TIME_LIMIT_REACHED`, `CANCELLED`, `SUPERSEDED`, `COMPARISON_GAP`, `MISSING_ROUNDS`). Only
+  `CONFIRMED_REGRESSION` unlocks `Support::ExecutedCounterexample` on head-bound evidence.
+
 Working example: [`examples/personal/runtime-observations.yaml`](../examples/personal/runtime-observations.yaml).
 
 ```yaml
@@ -165,6 +186,19 @@ execution:
       compare_base: true
       structured_observations: true
       seed: "checkout-v1"
+      stability:
+        schema_version: 1
+        initial_base_rounds: 2
+        initial_head_rounds: 1
+        confirm_head_rounds: 2
+        max_rounds_per_side: 4
+        max_total_elapsed_ms: 120000
+        eligible_volatile_fields: [timestamp]
+      expectations:
+        - kind: scalar_equals
+          observation_id: order-1
+          field: order_total
+          expected: { type: integer, value: 900 }
 ```
 
 ```yaml

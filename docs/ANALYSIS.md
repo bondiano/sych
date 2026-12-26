@@ -235,7 +235,7 @@ exactly these spans if no required span was excluded, otherwise `PARTIAL`. The p
 - **Verify** ([`analysis/verify.rs`](../crates/sych-core/src/analysis/verify.rs)): a candidate without exactly one
   verdict is `UNRESOLVED`; `CONFIRMED` with at least one unrecognized reference (`ref`, lines outside the span, `ev`) is
   also `UNRESOLVED`. `CONFIRMED` is accepted if there is an anchor and the basis is admissible:
-  `EXECUTED_COUNTEREXAMPLE` is accepted **only** when the run executed an isolated head-bound test (`TrustClass::DerivedLocal`, `BindingKind::Environment`, `Validity::Valid`) that observed a failing assertion or `BASE_DIFFERS` and the verdict explicitly cites that evidence id (otherwise rejected with `"nothing was executed"` or `EXECUTED_COUNTEREXAMPLE_UNGROUNDED`), `PREFERENCE` does not support a defect,
+  `EXECUTED_COUNTEREXAMPLE` is accepted **only** when the run executed an isolated head-bound test (`TrustClass::DerivedLocal`, `BindingKind::Environment`, `Validity::Valid`) that observed a failing assertion or `BASE_DIFFERS` and the verdict explicitly cites that evidence id — and when a multi-round `stability` policy governs that check, **only** `RuntimeVerdict::ConfirmedRegression` (stable passing base vs reproducibly failing head against an explicit expectation) admits `EXECUTED_COUNTEREXAMPLE`; `PRE_EXISTING_FAILURE`, `STABLE_CHANGE_NO_REGRESSION`, `FLAKY_BASE`, `FLAKY_HEAD`, and `INCONCLUSIVE` never do (otherwise rejected with `"nothing was executed"` or `EXECUTED_COUNTEREXAMPLE_UNGROUNDED`), `PREFERENCE` does not support a defect,
   nit/improvement is no higher than `LOW`, a candidate linked only to `pref-N` requires `NIT` or `IMPROVEMENT` at most
   `LOW` with `PREFERENCE` support (setting `Finding.rule_id` to that preference), a business-invariant candidate requires
   non-empty resolved `invariant_sources` and `affected_changes`, and `HIGH/CRITICAL` requires either an admissible
@@ -456,6 +456,36 @@ estimated input tokens per case on average, zero extra LLM passes), and determin
 live model precision/recall or billed model cost (which require active provider credentials with `sych eval measure`).
 On repositories with no infrastructure/observability surface and no changed metrics, `deploy_context::collect` returns
 `None` and adds zero bytes to prompts ([ADR 0003](adr/0003-deployment-and-observability-context.md)).
+
+### Multi-round runtime stability classifier and overhead (2026-12-26)
+
+When an isolated structured profile sets `stability` ([CONFIG.md](CONFIG.md#repeated-runtime-stability-and-expectations)),
+`sych-core::runtime_decision::decide_runtime_rounds` drives bounded clean-seed rounds (default: `2` base rounds, `1`
+initial head round on match, `2` confirmation head rounds on difference, capped at `4` rounds per side and `120 s`
+total elapsed time) and emits one terminal verdict:
+
+| Verdict | Condition | Admits `EXECUTED_COUNTEREXAMPLE` |
+|---|---|---|
+| `STABLE_EQUAL` | Stable base and head agree on all compared fields; all explicit expectations pass | no |
+| `STABLE_CHANGE_NO_REGRESSION` | Stable base and head differ reproducibly, with no explicit expectation violated | no |
+| `CONFIRMED_REGRESSION` | Stable passing base plus reproducibly violated explicit expectation on head | **yes** (head evidence only) |
+| `PRE_EXISTING_FAILURE` | Explicit expectation already fails on the stable baseline | no |
+| `FLAKY_BASE` | Baseline rounds disagree on decisive fields within `max_rounds_per_side` | no |
+| `FLAKY_HEAD` | Head rounds conflict on decisive fields within `max_rounds_per_side` | no |
+| `INCONCLUSIVE` | Explicit reason (`RESET_FAILED`, `INCOMPATIBLE_ENVIRONMENT`, `INFRASTRUCTURE_FAILURE`, `PARSE_FAILED`, `BUDGET_EXHAUSTED`, `TIME_LIMIT_REACHED`, `CANCELLED`, `SUPERSEDED`, `COMPARISON_GAP`, `MISSING_ROUNDS`) | no |
+
+Measured orchestration and fresh-workspace reset overhead (`materialize_fresh_workspace` per round, deterministic runner
+seam, excluding container/fixture body time; reproduce with
+`cargo test --locked -p sych-app --test runtime_stability measure_stability_overhead -- --nocapture`):
+
+| Scenario | Rounds (`base` + `head`) | Verdict | Orchestration + fresh-workspace time | Added rounds vs single 1+1 pair |
+|---|---:|---|---:|---:|
+| Stable match (`order_total = 900`, volatile `timestamp` masked) | 3 (`2 + 1`) | `STABLE_EQUAL` | 12.09 ms | +1 round (~+4.0 ms harness overhead) |
+| Unstable head (`order_total` alternates `1000/900`) | 6 (`2 + 4`) | `FLAKY_HEAD` | 23.57 ms | +4 rounds (~+15.7 ms harness overhead, hard-capped) |
+
+Offline stage fixtures covering all verdicts, volatile-field masking, and decisive-field mask refusal live in
+[`eval/quality/stages/runtime-stability-v1.json`](../eval/quality/stages/runtime-stability-v1.json) and
+[`eval/quality/stages/runtime-stability-flaky-v1.json`](../eval/quality/stages/runtime-stability-flaky-v1.json).
 
 ## Limitations
 

@@ -74,6 +74,8 @@ fn execution(args: Vec<ProfileArg>) -> Execution {
         compare_base: false,
         structured_observations: false,
         seed: None,
+        stability: None,
+        expectations: Vec::new(),
     };
     Execution {
         enabled: true,

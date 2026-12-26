@@ -327,6 +327,8 @@ pub async fn run_invariants_engine(
         invariants: opts.settings,
         execution: &opts.execution,
         fork: HeadFork::from_bool(opts.fork),
+        isolated_runner: None,
+        cancel_flag: None,
     };
     let outcome = engine.run().await;
     drop(engine);

@@ -141,6 +141,7 @@ fn empty_report_with_comparison(cmp: ObservationComparison) -> render::Report {
         deploy_context_facts: None,
         invariant_facts: None,
         runtime_comparisons: vec![cmp],
+        runtime_decisions: Vec::new(),
         context_packets: Vec::new(),
         review_result: result,
     }

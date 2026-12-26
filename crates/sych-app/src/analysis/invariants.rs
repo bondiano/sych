@@ -4,22 +4,29 @@
 //! `focused_test`) through admin-approved Docker profiles, and verifies every candidate through
 //! the blind `verify@11` verifier.
 
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use sych_adapters::execution;
+use sych_adapters::execution::{
+    self, DockerRunner, FocusedCheckRequest, IsolatedRunner, ProfileRunOutcome,
+};
 use sych_adapters::git::LocalSnapshot;
 use sych_core::analysis::{
     BusinessInvariantOutput, Context, Discovered, HistoryRole, add_invariants, drop_fixture_claims,
     invariants as inv_prompt, validate_invariants,
 };
-use sych_core::config::Role;
+use sych_core::config::{Execution, Role};
 use sych_core::invariants::{
     FocusedTestSpec, InvariantFacts, InvariantSettings, InvariantVerifyMode,
 };
 use sych_core::model::{AttemptRecord, Ledger, ModelProvider};
 use sych_core::{
-    Candidate, CiFacts, Evidence, RepoPath, SourceSide, Timestamp, VerificationStatus,
+    Candidate, CiFacts, CiGap, Evidence, EvidenceId, Redactor, RepoPath, SourceSide, Timestamp,
+    VerificationStatus,
 };
+use tokio::task::{self, JoinHandle};
 
 use super::parts::{note, record};
 use super::{Engine, Outcome, ReviewScope};
@@ -183,7 +190,8 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                 continue;
             }
 
-            self.apply_invariant_verify_mode(&found.candidates, &mut context, &budget, out);
+            self.apply_invariant_verify_mode(&found.candidates, &mut context, &budget, out)
+                .await;
 
             if let Some(limit_msg) = budget.check((self.router.now)()) {
                 out.limit_reached = true;
@@ -238,9 +246,17 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
 
     /// Attaches any already-executed head-bound isolated `CiFacts` (e.g. from `deep_verification`
     /// profiles or explicit `--check`) when verification mode opts out of `static_only`.
+    /// When a multi-round [`RuntimeDecision`] covers a set of rounds, its verdict strictly governs
+    /// `ExecutedCounterexample` admission so flaky/pre-existing/inconclusive runs never promote.
     fn attach_existing_isolated_ci(&self, context: &mut Context) {
         if self.invariants.verify_mode == InvariantVerifyMode::StaticOnly {
             return;
+        }
+
+        let mut governed: BTreeSet<EvidenceId> = BTreeSet::new();
+        for decision in &self.facts.runtime_decisions {
+            context.add_runtime_decision_evidence(decision, self.evidence);
+            governed.extend(decision.evidence_ids.iter().copied());
         }
 
         for ci in self
@@ -250,6 +266,10 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             .filter(|c| c.runner.is_some() && c.side != Some(SourceSide::DiffBase))
         {
             let id = ci.evidence_id();
+            if governed.contains(&id) {
+                continue;
+            }
+
             if let Some(ev) = self.evidence.iter().find(|e| e.id == id) {
                 context.add_executed_test_evidence(ev, ci);
             }
@@ -259,7 +279,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
     /// Enforces the verification boundary (`static_only` runs nothing; `existing_tests` and
     /// `focused_test` run an admin-approved isolated Docker profile ONLY when server execution
     /// is enabled, the head is not a fork, and the pass budget/timeout has not elapsed).
-    fn apply_invariant_verify_mode(
+    async fn apply_invariant_verify_mode(
         &self,
         candidates: &[Candidate],
         context: &mut Context,
@@ -273,7 +293,8 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                     return;
                 };
                 if let Some(spec) = existing_tests_spec(candidates) {
-                    self.run_isolated_invariant_spec(profile, &spec, context, budget, out);
+                    self.run_isolated_invariant_spec(profile, &spec, context, budget, out)
+                        .await;
                 }
             }
             InvariantVerifyMode::FocusedTest => {
@@ -293,13 +314,14 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                         break;
                     }
 
-                    self.run_isolated_invariant_spec(profile, &spec, context, budget, out);
+                    self.run_isolated_invariant_spec(profile, &spec, context, budget, out)
+                        .await;
                 }
             }
         }
     }
 
-    fn run_isolated_invariant_spec(
+    async fn run_isolated_invariant_spec(
         &self,
         profile: &str,
         spec: &FocusedTestSpec,
@@ -307,29 +329,97 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         budget: &PassBudget,
         out: &mut Outcome,
     ) {
+        if self
+            .cancel_flag
+            .as_deref()
+            .is_some_and(|c| c.load(Ordering::SeqCst))
+        {
+            return;
+        }
+
         if let Some(limit_msg) = budget.check((self.router.now)()) {
             out.limit_reached = true;
             push_gap(&mut out.gaps, limit_msg);
             return;
         }
 
-        match execution::run_focused_invariant_check(
-            self.snap,
-            self.execution,
+        let handle = spawn_focused_check(
+            self.snap.clone_handle(),
+            self.execution.clone(),
             self.fork.is_fork(),
-            profile,
-            spec,
-        ) {
-            Ok(Some(ci_facts)) => attach_new_isolated_evidence(
-                self.snap,
-                &ci_facts,
-                (self.router.now)(),
-                context,
-                &mut out.extra_evidence,
+            profile.to_owned(),
+            spec.clone(),
+            self.isolated_runner.clone(),
+            self.cancel_flag.clone(),
+        );
+        match handle.await {
+            Ok(Ok(profile_out)) => {
+                attach_profile_outcome(self.snap, profile_out, (self.router.now)(), context, out);
+            }
+            Ok(Err(gap)) => push_gap(&mut out.gaps, gap.to_string()),
+            Err(join_err) => push_gap(
+                &mut out.gaps,
+                format!("EXECUTION_FAILED: invariant verification task failed: {join_err}"),
             ),
-            Ok(None) => {}
-            Err(gap) => push_gap(&mut out.gaps, gap.to_string()),
         }
+    }
+}
+
+fn spawn_focused_check(
+    snap: LocalSnapshot,
+    execution: Execution,
+    fork: bool,
+    profile_name: String,
+    spec: FocusedTestSpec,
+    runner: Option<Arc<dyn IsolatedRunner>>,
+    cancel: Option<Arc<AtomicBool>>,
+) -> JoinHandle<Result<ProfileRunOutcome, CiGap>> {
+    task::spawn_blocking(move || {
+        let runner_ref: &dyn IsolatedRunner = runner.as_deref().unwrap_or(&DockerRunner);
+        execution::run_focused_invariant_check_request(&FocusedCheckRequest {
+            snapshot: &snap,
+            execution: &execution,
+            fork,
+            profile_name: &profile_name,
+            spec: &spec,
+            redactor: Redactor::builtin(),
+            runner: runner_ref,
+            cancel: cancel.as_deref(),
+        })
+    })
+}
+
+fn attach_profile_outcome(
+    snap: &LocalSnapshot,
+    profile_out: ProfileRunOutcome,
+    now: Timestamp,
+    context: &mut Context,
+    out: &mut Outcome,
+) {
+    for gap in profile_out.gaps {
+        push_gap(&mut out.gaps, gap.to_string());
+    }
+    for ci_facts in &profile_out.facts {
+        if let Ok(ev) = ci_facts.to_evidence(&snap.snapshot, now)
+            && !out.extra_evidence.iter().any(|e| e.id == ev.id)
+        {
+            out.extra_evidence.push(ev);
+        }
+    }
+    if profile_out.decisions.is_empty() {
+        for ci_facts in profile_out
+            .facts
+            .iter()
+            .filter(|f| f.side != Some(SourceSide::DiffBase))
+        {
+            attach_new_isolated_evidence(snap, ci_facts, now, context, &mut out.extra_evidence);
+        }
+    } else {
+        for decision in &profile_out.decisions {
+            context.add_runtime_decision_evidence(decision, &out.extra_evidence);
+        }
+        out.extra_decisions.extend(profile_out.decisions);
+        out.extra_comparisons.extend(profile_out.comparisons);
     }
 }
 

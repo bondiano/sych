@@ -1,21 +1,91 @@
-//! Markdown rendering of structured `DIFF_BASE` vs `HEAD` runtime observation comparisons.
+//! Markdown rendering of structured `DIFF_BASE` vs `HEAD` runtime observation comparisons and
+//! multi-round stability decisions.
 
 use std::fmt::Write;
 
+use sych_core::runtime_decision::{RuntimeDecision, RuntimeVerdict};
 use sych_core::runtime_obs::{
     EventSequenceDiff, ObservationComparison, ObservationDiff, ObservedEvent, ScalarDiff,
 };
 
 use super::{md, md_code, tag};
 
-pub(super) fn runtime_observations(out: &mut String, comparisons: &[ObservationComparison]) {
-    if comparisons.is_empty() {
+pub(super) fn runtime_observations(
+    out: &mut String,
+    comparisons: &[ObservationComparison],
+    decisions: &[RuntimeDecision],
+) {
+    if comparisons.is_empty() && decisions.is_empty() {
         return;
     }
 
     out.push_str("\n## Runtime observations\n\n");
     for cmp in comparisons {
         render_comparison(out, cmp);
+    }
+    if !decisions.is_empty() {
+        out.push_str("\n### Stability decisions\n\n");
+        for decision in decisions {
+            render_decision(out, decision);
+        }
+    }
+}
+
+fn render_decision(out: &mut String, decision: &RuntimeDecision) {
+    let scenario = decision
+        .head_identity
+        .as_ref()
+        .or(decision.base_identity.as_ref())
+        .map_or("unknown", |i| i.scenario_id.as_str());
+    let verdict_label = match decision.verdict {
+        RuntimeVerdict::StableEqual => "STABLE_EQUAL".to_owned(),
+        RuntimeVerdict::StableChangeNoRegression => "STABLE_CHANGE_NO_REGRESSION".to_owned(),
+        RuntimeVerdict::ConfirmedRegression => "CONFIRMED_REGRESSION".to_owned(),
+        RuntimeVerdict::PreExistingFailure => "PRE_EXISTING_FAILURE".to_owned(),
+        RuntimeVerdict::FlakyBase => "FLAKY_BASE".to_owned(),
+        RuntimeVerdict::FlakyHead => "FLAKY_HEAD".to_owned(),
+        RuntimeVerdict::Inconclusive { reason } => format!("INCONCLUSIVE ({})", tag(&reason)),
+    };
+    let _ = writeln!(
+        out,
+        "- **{}** {} (base rounds: {}, head rounds: {}, elapsed: {} ms)",
+        verdict_label,
+        md_code(scenario),
+        decision.base_attempts,
+        decision.head_attempts,
+        decision.total_elapsed_ms
+    );
+    let _ = writeln!(
+        out,
+        "  - stopping reason: {}",
+        md(&decision.stopping_reason)
+    );
+    for violation in &decision.violated_expectations {
+        let _ = writeln!(
+            out,
+            "  - violated expectation [{}]: {} (actual: {})",
+            md_code(&violation.observation_id),
+            md(&violation.description),
+            md_code(&violation.actual)
+        );
+    }
+    for audit in &decision.masked_fields {
+        let state = if audit.masked { "masked" } else { "refused" };
+        let _ = writeln!(
+            out,
+            "  - volatile field {}.{} ({state}): {}",
+            md_code(&audit.observation_id),
+            md_code(&audit.field),
+            md(&audit.reason)
+        );
+    }
+    if !decision.evidence_ids.is_empty() {
+        let ids: Vec<String> = decision
+            .evidence_ids
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        let _ = writeln!(out, "  - evidence: {}", ids.join(", "));
     }
 }
 

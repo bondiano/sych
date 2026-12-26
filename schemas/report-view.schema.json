@@ -79,6 +79,13 @@
         "$ref": "#/$defs/ObservationComparison"
       }
     },
+    "runtime_decisions": {
+      "description": "Multi-round runtime stability decisions (`#368`), when collected.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RuntimeDecision"
+      }
+    },
     "schema_version": {
       "$ref": "#/$defs/SchemaVersion"
     }
@@ -773,6 +780,27 @@
         }
       ]
     },
+    "ExpectationViolation": {
+      "description": "Record of one explicit [`RuntimeExpectation`] that failed against an observed report.",
+      "type": "object",
+      "properties": {
+        "actual": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "observation_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "observation_id",
+        "description",
+        "actual"
+      ]
+    },
     "FeeShare": {
       "description": "A subscription fee for one calendar month (UTC); charged to the monthly pool once, not per\nrequest or run.",
       "type": "object",
@@ -971,6 +999,22 @@
         "NOT_COMPARABLE"
       ]
     },
+    "InconclusiveReason": {
+      "description": "Concrete reason a multi-round check terminated without a definitive stable verdict.",
+      "type": "string",
+      "enum": [
+        "MISSING_ROUNDS",
+        "RESET_FAILED",
+        "INCOMPATIBLE_ENVIRONMENT",
+        "INFRASTRUCTURE_FAILURE",
+        "PARSE_FAILED",
+        "BUDGET_EXHAUSTED",
+        "TIME_LIMIT_REACHED",
+        "CANCELLED",
+        "SUPERSEDED",
+        "COMPARISON_GAP"
+      ]
+    },
     "InvariantDomain": {
       "description": "Prototype business-invariant review domains.",
       "type": "string",
@@ -1116,6 +1160,31 @@
         }
       },
       "additionalProperties": false
+    },
+    "MaskedFieldAudit": {
+      "description": "Audit entry recording every volatile-field masking decision (applied or refused).",
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "masked": {
+          "type": "boolean"
+        },
+        "observation_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "observation_id",
+        "field",
+        "masked",
+        "reason"
+      ]
     },
     "MicroUsd": {
       "description": "Money as whole micro-USD; never a float.",
@@ -2730,6 +2799,200 @@
         "reasoning_tokens",
         "unknown_usage_attempts",
         "cost"
+      ]
+    },
+    "RuntimeDecision": {
+      "description": "Final deterministic decision over repeated `DIFF_BASE` and `HEAD` runtime rounds.",
+      "type": "object",
+      "properties": {
+        "base_attempts": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "base_identity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ObservationIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "compared_fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "comparison": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ObservationComparison"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "head_attempts": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "head_identity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ObservationIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "masked_fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MaskedFieldAudit"
+          }
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "stopping_reason": {
+          "type": "string"
+        },
+        "total_elapsed_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "verdict": {
+          "$ref": "#/$defs/RuntimeVerdict"
+        },
+        "violated_expectations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExpectationViolation"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "verdict",
+        "stopping_reason",
+        "base_attempts",
+        "head_attempts",
+        "total_elapsed_ms"
+      ]
+    },
+    "RuntimeVerdict": {
+      "description": "Final classification emitted by [`decide_runtime_rounds`].",
+      "oneOf": [
+        {
+          "description": "Stable base and head agreed on all compared fields and satisfied all expectations.",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "STABLE_EQUAL"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "Stable base and head differed reproducibly without violating any explicit expectation.",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "STABLE_CHANGE_NO_REGRESSION"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "Stable passing base plus reproducibly violated explicit expectation on head.",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "CONFIRMED_REGRESSION"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "Explicit expectation already fails on the stable baseline.",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "PRE_EXISTING_FAILURE"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "Baseline rounds disagreed on decisive values within the retry bound.",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "FLAKY_BASE"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "Head rounds conflicted on decisive values within the retry bound.",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "FLAKY_HEAD"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "Check could not reach a stable classification for a specific reason.",
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/InconclusiveReason"
+            },
+            "status": {
+              "type": "string",
+              "const": "INCONCLUSIVE"
+            }
+          },
+          "required": [
+            "status",
+            "reason"
+          ]
+        }
       ]
     },
     "ScalarDiff": {

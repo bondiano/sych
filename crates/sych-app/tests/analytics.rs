@@ -316,6 +316,7 @@ fn markdown_for(result: &sych_core::ReviewResult, repo: &Path) -> String {
         deploy_context_facts: None,
         invariant_facts: None,
         runtime_comparisons: Vec::new(),
+        runtime_decisions: Vec::new(),
         context_packets: Vec::new(),
         review_result: result.clone(),
     };

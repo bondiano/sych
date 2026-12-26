@@ -13,7 +13,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{self, Child, Command, ExitStatus, Stdio};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -297,6 +297,8 @@ pub enum SandboxError {
     },
     #[error("{program} timed out after {timeout:?}")]
     TimedOut { program: String, timeout: Duration },
+    #[error("{program} cancelled")]
+    Cancelled { program: String },
     #[error("sandbox io: {0}")]
     Io(#[from] io::Error),
 }
@@ -316,7 +318,7 @@ pub fn run(
             (docker(job, image, &container, None), Some(container))
         }
     };
-    execute(cmd, container.as_deref(), backend, job, None)
+    execute(cmd, container.as_deref(), backend, job, None, None)
 }
 
 /// Runs repository code in docker without network and within `isolation`; its stdout goes
@@ -328,6 +330,24 @@ pub fn run_isolated(
     isolation: &Isolation,
     stdout: &Path,
 ) -> Result<(), SandboxError> {
+    run_isolated_cancellable(image, job, isolation, stdout, None)
+}
+
+/// Like [`run_isolated`], checking `cancel` before spawn and on every poll tick; on
+/// cancellation kills the child, awaits exit, and removes the container before returning.
+#[tracing::instrument(level = "debug", skip_all, fields(program = %job.program.display()))]
+pub fn run_isolated_cancellable(
+    image: &str,
+    job: &Job<'_>,
+    isolation: &Isolation,
+    stdout: &Path,
+    cancel: Option<&AtomicBool>,
+) -> Result<(), SandboxError> {
+    let program = job.program.display().to_string();
+    if is_cancelled(cancel) {
+        return Err(SandboxError::Cancelled { program });
+    }
+
     let container = container_name();
     let cmd = docker(job, image, &container, Some(isolation));
     execute(
@@ -336,7 +356,18 @@ pub fn run_isolated(
         SandboxBackend::Docker,
         job,
         Some(stdout),
+        cancel,
     )
+}
+
+fn is_cancelled(cancel: Option<&AtomicBool>) -> bool {
+    cancel.is_some_and(|flag| flag.load(Ordering::SeqCst))
+}
+
+enum WaitOutcome {
+    Exited(ExitStatus),
+    TimedOut,
+    Cancelled,
 }
 
 fn execute(
@@ -345,7 +376,13 @@ fn execute(
     backend: SandboxBackend,
     job: &Job<'_>,
     stdout: Option<&Path>,
+    cancel: Option<&AtomicBool>,
 ) -> Result<(), SandboxError> {
+    let program = job.program.display().to_string();
+    if is_cancelled(cancel) {
+        return Err(SandboxError::Cancelled { program });
+    }
+
     let log = tempfile::tempfile()?;
     let out = match stdout {
         Some(path) => File::create(path)?,
@@ -361,13 +398,12 @@ fn execute(
             source,
         })?;
     let started = Instant::now();
-    let program = job.program.display().to_string();
-    match wait(&mut child, job.timeout) {
-        Ok(Some(status)) if status.success() => {
+    match wait(&mut child, job.timeout, cancel) {
+        Ok(WaitOutcome::Exited(status)) if status.success() => {
             tracing::debug!(elapsed = ?started.elapsed(), "sandbox job finished");
             Ok(())
         }
-        Ok(Some(status)) => Err(SandboxError::Exited {
+        Ok(WaitOutcome::Exited(status)) => Err(SandboxError::Exited {
             program,
             status,
             output: tail(log),
@@ -382,7 +418,8 @@ fn execute(
 
             Err(match unfinished {
                 Err(e) => SandboxError::Io(e),
-                Ok(_) => SandboxError::TimedOut {
+                Ok(WaitOutcome::Cancelled) => SandboxError::Cancelled { program },
+                Ok(WaitOutcome::TimedOut | WaitOutcome::Exited(_)) => SandboxError::TimedOut {
                     program,
                     timeout: job.timeout,
                 },
@@ -391,16 +428,24 @@ fn execute(
     }
 }
 
-/// Polls `child` until it exits or `timeout` passes; `None` means it is still running.
-fn wait(child: &mut Child, timeout: Duration) -> io::Result<Option<ExitStatus>> {
+/// Polls `child` until it exits, `cancel` flips, or `timeout` passes.
+fn wait(
+    child: &mut Child,
+    timeout: Duration,
+    cancel: Option<&AtomicBool>,
+) -> io::Result<WaitOutcome> {
     let started = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
-            return Ok(Some(status));
+            return Ok(WaitOutcome::Exited(status));
+        }
+
+        if is_cancelled(cancel) {
+            return Ok(WaitOutcome::Cancelled);
         }
 
         if started.elapsed() >= timeout {
-            return Ok(None);
+            return Ok(WaitOutcome::TimedOut);
         }
 
         thread::sleep(POLL);
@@ -416,15 +461,15 @@ fn remove_container(container: &str) {
         .stderr(Stdio::null())
         .spawn()
         .and_then(|mut rm| {
-            let status = wait(&mut rm, CLEANUP_TIMEOUT)?;
-            if status.is_none() {
+            let outcome = wait(&mut rm, CLEANUP_TIMEOUT, None)?;
+            if !matches!(outcome, WaitOutcome::Exited(_)) {
                 let _ = rm.kill();
                 let _ = rm.wait();
             }
 
-            Ok(status)
+            Ok(outcome)
         });
-    if !matches!(removed, Ok(Some(status)) if status.success()) {
+    if !matches!(removed, Ok(WaitOutcome::Exited(status)) if status.success()) {
         tracing::warn!(
             container,
             "cannot remove the container of a stopped sandbox job"
@@ -433,130 +478,4 @@ fn remove_container(container: &str) {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::net::TcpListener;
-
-    use super::*;
-
-    /// A tool run through `offline` cannot reach a port the host reaches; where bwrap cannot
-    /// isolate, it runs as is and says so through `isolated`.
-    #[test]
-    fn an_offline_tool_cannot_reach_the_network() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let port = listener.local_addr().expect("addr").port();
-        let probe = format!("exec 3<>/dev/tcp/127.0.0.1/{port}");
-        let Some(bash) = env::split_paths(&env::var_os("PATH").unwrap_or_default())
-            .map(|d| d.join("bash"))
-            .find(|p| p.is_file())
-        else {
-            return;
-        };
-        let host = Command::new(&bash)
-            .args(["-c", &probe])
-            .status()
-            .expect("bash");
-        assert!(host.success(), "the host reaches the port");
-        let offline = offline(&bash)
-            .args(["-c", &probe])
-            .status()
-            .expect("offline");
-        assert_eq!(offline.success(), !isolated(), "isolated: {}", isolated());
-    }
-
-    #[test]
-    fn bwrap_hides_home_and_rebinds_only_listed_mounts() {
-        let job = Job {
-            program: Path::new("/bin/true"),
-            args: Vec::new(),
-            cwd: Path::new("/work"),
-            mounts: vec![
-                Mount {
-                    path: "/work".into(),
-                    writable: true,
-                },
-                Mount {
-                    path: "/tools".into(),
-                    writable: false,
-                },
-            ],
-            env: vec![("CARGO_HOME".into(), "/cache/cargo".into())],
-            timeout: Duration::from_secs(1),
-        };
-        let cmd = bwrap(&job);
-        let args: Vec<String> = cmd
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        let joined = args.join(" ");
-        assert!(joined.contains("--ro-bind / /"), "{joined}");
-        assert!(
-            joined.contains("--bind /work /work") && joined.contains("--ro-bind /tools /tools")
-        );
-        assert!(joined.contains("--clearenv") && joined.contains("--setenv HOME /tmp"));
-        assert!(joined.contains("--setenv CARGO_HOME /cache/cargo"));
-        let tmpfs = args.iter().position(|a| a == "--tmpfs").expect("tmpfs");
-        let bind = args.iter().position(|a| a == "--bind").expect("bind");
-        assert!(
-            tmpfs < bind,
-            "mounts come back after the tmpfs that hides them"
-        );
-        let container = container_name();
-        assert_ne!(container, container_name(), "every job owns its container");
-        let docker_args = |isolation: Option<&Isolation>| -> Vec<String> {
-            docker(&job, "debian@sha256:00", &container, isolation)
-                .get_args()
-                .map(|a| a.to_string_lossy().into_owned())
-                .collect()
-        };
-        let dargs = docker_args(None);
-        assert!(dargs.join(" ").contains("--network bridge"));
-        let isolated = docker_args(Some(&Isolation {
-            memory_mb: 512,
-            cpu_millis: 1500,
-            pids: 64,
-        }))
-        .join(" ");
-        assert!(isolated.contains("--network none"), "{isolated}");
-        assert!(isolated.contains("--memory=512m --cpus=1.500 --pids-limit=64"));
-        assert!(
-            dargs
-                .join(" ")
-                .contains(&format!("--rm --name {container}"))
-        );
-        assert!(
-            dargs.iter().any(|a| a == "/work:/work:rw")
-                && dargs.iter().any(|a| a == "/tools:/tools:ro")
-        );
-        assert!(dargs.iter().any(|a| a == "ALL") && dargs.iter().any(|a| a == "--read-only"));
-    }
-
-    /// Needs a Docker daemon and `node:24-alpine`: `cargo test -p sych-adapters -- --ignored`.
-    #[test]
-    #[ignore = "needs a Docker daemon"]
-    fn a_timed_out_container_is_removed() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let job = Job {
-            program: Path::new("/bin/sleep"),
-            args: vec!["60".into()],
-            cwd: dir.path(),
-            mounts: vec![Mount {
-                path: dir.path().to_owned(),
-                writable: true,
-            }],
-            env: Vec::new(),
-            timeout: Duration::from_secs(3),
-        };
-        let err = run(SandboxBackend::Docker, Some("node:24-alpine"), &job).expect_err("timeout");
-        assert!(matches!(err, SandboxError::TimedOut { .. }), "{err}");
-        let out = Command::new("docker")
-            .args(["ps", "-aq", "--filter"])
-            .arg(format!("name=sych-{}-", process::id()))
-            .output()
-            .expect("docker ps");
-        assert!(
-            out.stdout.is_empty(),
-            "{}",
-            String::from_utf8_lossy(&out.stdout)
-        );
-    }
-}
+mod tests;

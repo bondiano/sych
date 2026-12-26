@@ -296,6 +296,8 @@ pub fn panel_run(
         invariants: InvariantSettings::default(),
         execution: &execution,
         fork: HeadFork::SameRepo,
+        isolated_runner: None,
+        cancel_flag: None,
     };
     let rt = Builder::new_current_thread()
         .enable_time()

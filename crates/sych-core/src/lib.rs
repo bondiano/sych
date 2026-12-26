@@ -43,6 +43,7 @@ mod reduce;
 mod report_view;
 mod result;
 pub mod rule_checks;
+pub mod runtime_decision;
 pub mod runtime_obs;
 pub mod scan;
 pub mod schedule;

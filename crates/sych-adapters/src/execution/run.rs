@@ -1,6 +1,8 @@
 //! Single-profile execution over `HEAD` and optional `DIFF_BASE`, binding structured
 //! observation identities authoritatively and comparing sides cleanly.
 
+use std::sync::atomic::AtomicBool;
+
 use sych_core::config::{CheckRequest, Execution, ExecutionProfile};
 use sych_core::invariants::FocusedTestSpec;
 use sych_core::runtime_obs::{
@@ -15,25 +17,27 @@ use sych_core::{
 use crate::ci::{self, ImportOptions};
 use crate::git::LocalSnapshot;
 
+use super::repeated::{drive_rounds, uses_repeated_stability};
 use super::runner::{IsolatedRunner, ProfileRunOutcome, SideRunOutput, SideRunRequest};
 
-struct RunContext<'a> {
-    snapshot: &'a LocalSnapshot,
-    profile_name: &'a str,
-    profile: &'a ExecutionProfile,
-    argv: &'a [String],
-    label: &'a str,
-    format: CiFormat,
-    structured: bool,
-    input_digest: Sha256Digest,
-    environment_digest: Sha256Digest,
-    spec: Option<&'a FocusedTestSpec>,
-    redactor: &'a Redactor,
-    runner: &'a dyn IsolatedRunner,
+pub(super) struct RunContext<'a> {
+    pub(super) snapshot: &'a LocalSnapshot,
+    pub(super) profile_name: &'a str,
+    pub(super) profile: &'a ExecutionProfile,
+    pub(super) argv: &'a [String],
+    pub(super) label: &'a str,
+    pub(super) format: CiFormat,
+    pub(super) structured: bool,
+    pub(super) input_digest: Sha256Digest,
+    pub(super) environment_digest: Sha256Digest,
+    pub(super) spec: Option<&'a FocusedTestSpec>,
+    pub(super) redactor: &'a Redactor,
+    pub(super) runner: &'a dyn IsolatedRunner,
+    pub(super) cancel: Option<&'a AtomicBool>,
 }
 
 impl RunContext<'_> {
-    fn gap(&self, code: &str, detail: String) -> CiGap {
+    pub(super) fn gap(&self, code: &str, detail: String) -> CiGap {
         CiGap {
             report: format!("execution:{}", self.label),
             code: code.into(),
@@ -41,18 +45,19 @@ impl RunContext<'_> {
         }
     }
 
-    fn manifest_for(&self, side: SourceSide) -> CiManifest {
+    fn manifest_for(&self, side: SourceSide, round: Option<u32>) -> CiManifest {
+        let suffix = round.map_or_else(String::new, |r| format!(":r{r}"));
         let (job, tested_oid) = match side {
             SourceSide::Head => (
-                format!("execution:{}", self.label),
+                format!("execution:{}{suffix}", self.label),
                 self.snapshot.snapshot.head.hex().to_owned(),
             ),
             SourceSide::DiffBase => (
-                format!("execution:{}:diff_base", self.label),
+                format!("execution:{}:diff_base{suffix}", self.label),
                 self.snapshot.snapshot.diff_base.hex().to_owned(),
             ),
             SourceSide::TargetTip => (
-                format!("execution:{}:target_tip", self.label),
+                format!("execution:{}:target_tip{suffix}", self.label),
                 self.snapshot.snapshot.target_tip.hex().to_owned(),
             ),
         };
@@ -71,7 +76,12 @@ impl RunContext<'_> {
         }
     }
 
-    fn side_env(&self, side: SourceSide, commit_oid: &GitObjectId) -> Vec<(String, String)> {
+    fn side_env(
+        &self,
+        side: SourceSide,
+        commit_oid: &GitObjectId,
+        round: Option<u32>,
+    ) -> Vec<(String, String)> {
         let side_name = match side {
             SourceSide::Head => "head",
             SourceSide::DiffBase => "diff_base",
@@ -97,16 +107,28 @@ impl RunContext<'_> {
             env.push(("SYCH_OBSERVATION_SEED".into(), seed.clone()));
         }
 
+        if let Some(round) = round {
+            env.push(("SYCH_OBSERVATION_ROUND".into(), round.to_string()));
+        }
+
         env
     }
 
     fn run_and_import(&self, side: SourceSide) -> Result<(SideRunOutput, CiFacts), SideError> {
+        self.run_and_import_round(side, None)
+    }
+
+    pub(super) fn run_and_import_round(
+        &self,
+        side: SourceSide,
+        round: Option<u32>,
+    ) -> Result<(SideRunOutput, CiFacts), SideError> {
         let commit_oid = match side {
             SourceSide::Head => &self.snapshot.snapshot.head,
             SourceSide::DiffBase => &self.snapshot.snapshot.diff_base,
             SourceSide::TargetTip => &self.snapshot.snapshot.target_tip,
         };
-        let env = self.side_env(side, commit_oid);
+        let env = self.side_env(side, commit_oid, round);
         let req = SideRunRequest {
             snapshot: self.snapshot,
             profile_name: self.profile_name,
@@ -117,18 +139,23 @@ impl RunContext<'_> {
             commit_oid,
             env: &env,
             spec: self.spec,
+            cancel: self.cancel,
         };
         let ran = self.runner.run_side(&req).map_err(SideError::Execution)?;
-        let manifest = self.manifest_for(side);
+        let manifest = self.manifest_for(side, round);
         let side_tag = match side {
             SourceSide::DiffBase => Some(SourceSide::DiffBase),
             SourceSide::Head if self.structured => Some(SourceSide::Head),
             SourceSide::Head => None,
             SourceSide::TargetTip => Some(SourceSide::TargetTip),
         };
-        let report_name = match side {
-            SourceSide::DiffBase => format!("{}.base.out", self.label),
-            SourceSide::Head | SourceSide::TargetTip => format!("{}.out", self.label),
+        let report_name = match (side, round) {
+            (SourceSide::DiffBase, Some(r)) => format!("{}.base.r{r}.out", self.label),
+            (SourceSide::DiffBase, None) => format!("{}.base.out", self.label),
+            (SourceSide::Head | SourceSide::TargetTip, Some(r)) => {
+                format!("{}.r{r}.out", self.label)
+            }
+            (SourceSide::Head | SourceSide::TargetTip, None) => format!("{}.out", self.label),
         };
         let mut facts = ci::import_with_options(
             self.snapshot,
@@ -173,7 +200,7 @@ impl RunContext<'_> {
     }
 }
 
-enum SideError {
+pub(super) enum SideError {
     Execution(String),
     Parse(String),
 }
@@ -240,6 +267,7 @@ pub(super) fn run_one_with_spec(
     spec: Option<&FocusedTestSpec>,
     redactor: &Redactor,
     runner: &dyn IsolatedRunner,
+    cancel: Option<&AtomicBool>,
 ) -> ProfileRunOutcome {
     let mut out = ProfileRunOutcome::default();
     let name = check.profile.as_str();
@@ -278,6 +306,7 @@ pub(super) fn run_one_with_spec(
             commit_oid: &snapshot.snapshot.head,
             env: &[],
             spec,
+            cancel,
         };
         if let Err(e) = runner.run_side(&req) {
             out.gaps.push(make_gap("EXECUTION_FAILED", e));
@@ -313,9 +342,22 @@ pub(super) fn run_one_with_spec(
         spec,
         redactor,
         runner,
+        cancel,
     };
 
-    if structured {
+    if uses_repeated_stability(profile, format)
+        && let Some(policy) = profile.stability.as_ref()
+    {
+        let repeated = drive_rounds(&ctx, policy, &profile.expectations);
+        if let Some(cmp) = repeated.decision.comparison.clone() {
+            out.comparisons.push(cmp);
+        }
+
+        out.facts.extend(repeated.facts);
+        out.gaps.extend(repeated.gaps);
+        out.decisions.push(repeated.decision);
+        out.sequences.push(repeated.sequence);
+    } else if structured {
         run_structured(&ctx, &mut out);
     } else {
         run_legacy(&ctx, &mut out);

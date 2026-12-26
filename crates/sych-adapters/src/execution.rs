@@ -4,12 +4,14 @@
 //! failure to run is a gap, never a passed check. With `compare_base` it also runs on the diff
 //! base, bound strictly to `diff_base` so base evidence can never satisfy a head-bound check.
 
+mod repeated;
 mod run;
 mod runner;
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;
+use std::sync::atomic::AtomicBool;
 
 use sych_core::config::{CheckRequest, Execution};
 use sych_core::invariants::FocusedTestSpec;
@@ -17,10 +19,14 @@ use sych_core::{CiFacts, CiGap, Redactor, SourceSide};
 
 use crate::git::LocalSnapshot;
 
+pub use repeated::{RepeatedScenarioInput, RepeatedScenarioOutcome, run_repeated_scenario};
 #[cfg(test)]
 use run::differs;
 use run::run_one_with_spec;
-pub use runner::{DockerRunner, IsolatedRunner, ProfileRunOutcome, SideRunOutput, SideRunRequest};
+pub use runner::{
+    CANCELLED_PREFIX, DockerRunner, IsolatedRunner, ProfileRunOutcome, RESET_FAILED_PREFIX,
+    SideRunOutput, SideRunRequest, materialize_fresh_workspace,
+};
 
 /// Facts of the profiles that ran and gaps of those that did not. Without requested `checks`
 /// every allowed profile runs with no parameters; with them, only the requested ones run.
@@ -33,15 +39,15 @@ pub fn run_profiles(
     (out.facts, out.gaps)
 }
 
-/// Runs all selected profiles via [`DockerRunner`], returning facts, structured comparisons, and
-/// gaps.
+/// Runs all selected profiles via [`DockerRunner`], returning facts, structured comparisons,
+/// multi-round stability decisions, and gaps.
 pub fn run_profiles_detailed(
     snapshot: &LocalSnapshot,
     execution: &Execution,
     checks: &[CheckRequest],
     redactor: &Redactor,
 ) -> ProfileRunOutcome {
-    run_profiles_with_runner(snapshot, execution, checks, redactor, &DockerRunner)
+    run_profiles_with_cancel(snapshot, execution, checks, redactor, &DockerRunner, None)
 }
 
 /// Runs all selected profiles through `runner` after enforcing the exact authorization boundary.
@@ -52,11 +58,25 @@ pub fn run_profiles_with_runner(
     redactor: &Redactor,
     runner: &dyn IsolatedRunner,
 ) -> ProfileRunOutcome {
+    run_profiles_with_cancel(snapshot, execution, checks, redactor, runner, None)
+}
+
+/// Like [`run_profiles_with_runner`], stopping cooperatively when `cancel` flips.
+pub fn run_profiles_with_cancel(
+    snapshot: &LocalSnapshot,
+    execution: &Execution,
+    checks: &[CheckRequest],
+    redactor: &Redactor,
+    runner: &dyn IsolatedRunner,
+    cancel: Option<&AtomicBool>,
+) -> ProfileRunOutcome {
     let mut out = ProfileRunOutcome::default();
     for check in &selected(execution, checks) {
-        let single = run_one_with_spec(snapshot, execution, check, None, redactor, runner);
+        let single = run_one_with_spec(snapshot, execution, check, None, redactor, runner, cancel);
         out.facts.extend(single.facts);
         out.comparisons.extend(single.comparisons);
+        out.decisions.extend(single.decisions);
+        out.sequences.extend(single.sequences);
         out.gaps.extend(single.gaps);
     }
     out
@@ -126,6 +146,18 @@ pub fn run_focused_invariant_check(
     })
 }
 
+/// Inputs for [`run_focused_invariant_check_request`].
+pub struct FocusedCheckRequest<'a> {
+    pub snapshot: &'a LocalSnapshot,
+    pub execution: &'a Execution,
+    pub fork: bool,
+    pub profile_name: &'a str,
+    pub spec: &'a FocusedTestSpec,
+    pub redactor: &'a Redactor,
+    pub runner: &'a dyn IsolatedRunner,
+    pub cancel: Option<&'a AtomicBool>,
+}
+
 /// Like [`run_focused_invariant_check`], returning structured comparisons and base/head facts.
 pub fn run_focused_invariant_check_with_runner(
     snapshot: &LocalSnapshot,
@@ -136,8 +168,25 @@ pub fn run_focused_invariant_check_with_runner(
     redactor: &Redactor,
     runner: &dyn IsolatedRunner,
 ) -> Result<ProfileRunOutcome, CiGap> {
-    let report = format!("execution:{profile_name}:invariant:{}", spec.name);
-    if fork {
+    run_focused_invariant_check_request(&FocusedCheckRequest {
+        snapshot,
+        execution,
+        fork,
+        profile_name,
+        spec,
+        redactor,
+        runner,
+        cancel: None,
+    })
+}
+
+/// Runs an opt-in isolated invariant check through `req.runner`, stopping cooperatively when
+/// `req.cancel` flips.
+pub fn run_focused_invariant_check_request(
+    req: &FocusedCheckRequest<'_>,
+) -> Result<ProfileRunOutcome, CiGap> {
+    let report = format!("execution:{}:invariant:{}", req.profile_name, req.spec.name);
+    if req.fork {
         return Err(CiGap {
             report,
             code: "EXECUTION_REFUSED".into(),
@@ -145,7 +194,7 @@ pub fn run_focused_invariant_check_with_runner(
         });
     }
 
-    if !execution.enabled {
+    if !req.execution.enabled {
         return Err(CiGap {
             report,
             code: "INVARIANT_EXECUTION_DISABLED".into(),
@@ -154,11 +203,19 @@ pub fn run_focused_invariant_check_with_runner(
     }
 
     let check = CheckRequest {
-        profile: profile_name.to_owned(),
+        profile: req.profile_name.to_owned(),
         params: BTreeMap::new(),
     };
-    let mut out = run_one_with_spec(snapshot, execution, &check, Some(spec), redactor, runner);
-    if out.facts.is_empty() && !out.gaps.is_empty() {
+    let mut out = run_one_with_spec(
+        req.snapshot,
+        req.execution,
+        &check,
+        Some(req.spec),
+        req.redactor,
+        req.runner,
+        req.cancel,
+    );
+    if out.facts.is_empty() && out.decisions.is_empty() && !out.gaps.is_empty() {
         return Err(out.gaps.remove(0));
     }
 

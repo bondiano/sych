@@ -4,6 +4,7 @@ use std::fmt::Write;
 
 use super::Context;
 use crate::model::DataBlock;
+use crate::runtime_decision::{RuntimeDecision, RuntimeVerdict};
 use crate::{
     BindingKind, CiFacts, Evidence, EvidenceId, EvidenceKind, SourceSide, TestStatus, TrustClass,
     Validity,
@@ -68,6 +69,70 @@ impl Context {
             content,
         });
         admissible
+    }
+
+    /// Registers a multi-round [`RuntimeDecision`] in `# Evidence ids` and as a DATA block.
+    /// Admits head-bound evidence into `executed_counterexamples` STRICTLY when
+    /// `decision.verdict == RuntimeVerdict::ConfirmedRegression`; pre-existing failures, flaky
+    /// runs, stable changes without assertions, and inconclusive runs never unlock
+    /// `Support::ExecutedCounterexample`.
+    pub fn add_runtime_decision_evidence(
+        &mut self,
+        decision: &RuntimeDecision,
+        evidence: &[Evidence],
+    ) -> bool {
+        let confirmed = decision.verdict == RuntimeVerdict::ConfirmedRegression;
+        let mut admitted = false;
+        for id in &decision.evidence_ids {
+            let Some(ev) = evidence.iter().find(|e| e.id == *id) else {
+                continue;
+            };
+            let head_bound_valid = ev.kind == EvidenceKind::Test
+                && ev.trust_class == TrustClass::DerivedLocal
+                && ev.binding.kind == BindingKind::Environment
+                && ev.validity == Validity::Valid
+                && ev.binding.tested_oid.is_some()
+                && ev.binding.tested_oid == ev.binding.head_oid;
+            if confirmed && head_bound_valid {
+                self.cite_contract(
+                    ev.id,
+                    "confirmed multi-round runtime regression (stable passing base vs failing head)",
+                );
+                self.executed_counterexamples.insert(ev.id);
+                admitted = true;
+            } else {
+                self.cite_contract(
+                    ev.id,
+                    &format!(
+                        "runtime observation round ({:?}; not a confirmed regression counterexample)",
+                        decision.verdict
+                    ),
+                );
+            }
+        }
+
+        let mut content = String::new();
+        let _ = writeln!(
+            content,
+            "verdict: {:?} (base rounds: {}, head rounds: {}, elapsed: {} ms)",
+            decision.verdict,
+            decision.base_attempts,
+            decision.head_attempts,
+            decision.total_elapsed_ms
+        );
+        let _ = writeln!(content, "stopping_reason: {}", decision.stopping_reason);
+        for violation in &decision.violated_expectations {
+            let _ = writeln!(
+                content,
+                "- violated [{}]: {} (actual: {})",
+                violation.observation_id, violation.description, violation.actual
+            );
+        }
+        self.blocks.push(DataBlock {
+            label: "multi-round runtime stability decision".into(),
+            content,
+        });
+        admitted
     }
 
     /// Whether `ids` cite at least one admissible isolated failing test counterexample.
