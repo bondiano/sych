@@ -409,6 +409,8 @@ pub async fn run_reusing(
         invariants: InvariantSettings::default(),
         execution: &execution,
         fork: HeadFork::SameRepo,
+        isolated_runner: None,
+        cancel_flag: None,
     };
     let outcome = match replay {
         Some(frozen) => Box::pin(engine.replay(frozen)).await,

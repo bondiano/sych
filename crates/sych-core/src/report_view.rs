@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::architecture::ArchitectureFacts;
 use crate::invariants::InvariantLink;
+use crate::runtime_decision::RuntimeDecision;
 use crate::runtime_obs::ObservationComparison;
 use crate::{
     AlsoFinding, CandidateId, CodeRef, Coverage, Evidence, ExecutionOutcome, Finding,
@@ -51,6 +52,9 @@ pub struct ReportView {
     /// Bounded structured runtime observation comparisons (`DIFF_BASE` vs `HEAD`), when collected.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runtime_comparisons: Vec<ObservationComparison>,
+    /// Multi-round runtime stability decisions (`#368`), when collected.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runtime_decisions: Vec<RuntimeDecision>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -463,6 +467,7 @@ impl ReportView {
             project_history: result.project_history.as_ref().map(ProjectHistory::clean),
             project_review: result.project_review.as_ref().map(ProjectReviewMeta::clean),
             runtime_comparisons: Vec::new(),
+            runtime_decisions: Vec::new(),
         }
     }
 }

@@ -15,6 +15,7 @@ use crate::deploy_context::DeployContextFacts;
 use crate::effects::EffectLedger;
 use crate::error_contract::ErrorContractFacts;
 use crate::invariants::InvariantFacts;
+use crate::runtime_decision::RuntimeDecision;
 use crate::runtime_obs::ObservationComparison;
 use crate::semantic::facts_evidence_id;
 use crate::{
@@ -249,6 +250,9 @@ pub struct RunFacts {
     /// Structured runtime observation comparisons between `DIFF_BASE` and `HEAD`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runtime_comparisons: Vec<ObservationComparison>,
+    /// Multi-round runtime stability and regression classifications (`#368`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runtime_decisions: Vec<RuntimeDecision>,
 }
 
 impl SyntaxFacts {

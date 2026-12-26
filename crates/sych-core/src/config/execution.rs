@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::CiFormat;
+use crate::runtime_decision::{ComparisonPolicy, RuntimeExpectation};
 
 /// One argument of a profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +57,13 @@ pub struct ExecutionProfile {
     /// Optional deterministic seed passed as `SYCH_OBSERVATION_SEED` to structured fixtures.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<String>,
+    /// Optional multi-round stability comparison policy (`#368`); enables repeated rounds with
+    /// regression vs flaky vs pre-existing classification. Omitted when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stability: Option<ComparisonPolicy>,
+    /// Optional explicit assertions evaluated across stable rounds to prove regressions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expectations: Vec<RuntimeExpectation>,
 }
 
 const fn memory_mb() -> u32 {
@@ -255,6 +263,19 @@ impl Execution {
                     format!("execution.profiles.{name}.seed"),
                     "must not be empty when set",
                 ));
+            }
+
+            if let Some(stability) = &p.stability {
+                if !p.compare_base || !p.structured_observations {
+                    out.push((
+                        format!("execution.profiles.{name}.stability"),
+                        "requires compare_base: true and structured_observations: true",
+                    ));
+                }
+
+                for (field, msg) in stability.problems() {
+                    out.push((format!("execution.profiles.{name}.stability.{field}"), msg));
+                }
             }
 
             if p.timeout_seconds == 0 {

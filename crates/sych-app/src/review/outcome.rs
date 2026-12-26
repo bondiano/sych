@@ -1,6 +1,7 @@
 //! Packets, model passes and the reduced result of one run.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context as _;
@@ -224,6 +225,8 @@ impl Session<'_> {
             invariants: self.invariants.clone(),
             execution: self.execution,
             fork: self.fork,
+            isolated_runner: self.isolated_runner.clone(),
+            cancel_flag: Some(Arc::clone(&self.cancel_flag)),
         };
         let mut outcome = if let Some(stage_case) = self.verification_stage_case {
             let frozen = resolve_stage_verification_case(self.snap, packets, stage_case)?;

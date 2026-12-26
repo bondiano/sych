@@ -3,6 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{fs, io, mem};
 
 use anyhow::Context;
@@ -24,6 +26,7 @@ use sych_core::model::{
 };
 use sych_core::project_review::{ScipFileSignal, scip_signals};
 use sych_core::rule_checks::{RuleCheckFacts, RuleChecksInput, ScipProject, evaluate_rule_checks};
+use sych_core::runtime_decision::RuntimeDecision;
 use sych_core::runtime_obs::ObservationComparison;
 use sych_core::scan::scan;
 use sych_core::{
@@ -145,27 +148,45 @@ fn collect_execution_ci(
     snap: &LocalSnapshot,
     effective: &EffectiveConfig,
     routed: &mut routing::RoutedPlan,
-    allow_execution: bool,
-    redactor: &Redactor,
-) -> (Vec<CiFacts>, Vec<ObservationComparison>, Vec<String>) {
+    options: FactOptions<'_>,
+) -> (
+    Vec<CiFacts>,
+    Vec<ObservationComparison>,
+    Vec<RuntimeDecision>,
+    Vec<String>,
+) {
     let profiles = args
         .execution
         .as_ref()
         .unwrap_or(&effective.server.execution);
-    let (executed, comparisons, refused, attempted) = match (&routed.execution, allow_execution) {
-        (routing::ExecutionPlan::Run(checks), true) if args.comparison.fork => {
-            let refused = execution::refused_for_fork(profiles, checks);
-            let attempted = refused.len();
-            (Vec::new(), Vec::new(), refused, attempted)
-        }
-        (routing::ExecutionPlan::Run(checks), true) => {
-            let attempted = execution::selected_checks(profiles, checks).len();
-            let runner = args.isolated_runner.as_deref().unwrap_or(&DockerRunner);
-            let out = execution::run_profiles_with_runner(snap, profiles, checks, redactor, runner);
-            (out.facts, out.comparisons, out.gaps, attempted)
-        }
-        _ => (Vec::new(), Vec::new(), Vec::new(), 0),
-    };
+    let (executed, comparisons, decisions, refused, attempted) =
+        match (&routed.execution, options.allow_execution) {
+            (routing::ExecutionPlan::Run(checks), true) if args.comparison.fork => {
+                let refused = execution::refused_for_fork(profiles, checks);
+                let attempted = refused.len();
+                (Vec::new(), Vec::new(), Vec::new(), refused, attempted)
+            }
+            (routing::ExecutionPlan::Run(checks), true) => {
+                let attempted = execution::selected_checks(profiles, checks).len();
+                let runner = args.isolated_runner.as_deref().unwrap_or(&DockerRunner);
+                let out = execution::run_profiles_with_cancel(
+                    snap,
+                    profiles,
+                    checks,
+                    options.redactor,
+                    runner,
+                    Some(options.cancel_flag),
+                );
+                (
+                    out.facts,
+                    out.comparisons,
+                    out.decisions,
+                    out.gaps,
+                    attempted,
+                )
+            }
+            _ => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), 0),
+        };
     let succeeded = attempted.saturating_sub(refused.len());
     routing::apply_execution_outcome(args, effective, succeeded, &refused, routed);
     let ci_gaps = args
@@ -174,7 +195,7 @@ fn collect_execution_ci(
         .cloned()
         .chain(refused.iter().map(ToString::to_string))
         .collect();
-    (executed, comparisons, ci_gaps)
+    (executed, comparisons, decisions, ci_gaps)
 }
 
 /// Flags steering optional fact-collection stages in [`derived_facts`].
@@ -183,6 +204,7 @@ struct FactOptions<'a> {
     allow_execution: bool,
     need_project_scip: bool,
     redactor: &'a Redactor,
+    cancel_flag: &'a AtomicBool,
 }
 
 fn collect_architecture_facts(
@@ -290,14 +312,8 @@ fn derived_facts(
     ci.extend(args.ci_imported.iter().cloned());
     // Off unless the server allows profiles and the routed depth requests execution;
     // a refused or failed check is a task gap (never launched during `--estimate`).
-    let (executed, runtime_comparisons, mut ci_gaps) = collect_execution_ci(
-        args,
-        snap,
-        effective,
-        routed,
-        options.allow_execution,
-        options.redactor,
-    );
+    let (executed, runtime_comparisons, runtime_decisions, mut ci_gaps) =
+        collect_execution_ci(args, snap, effective, routed, options);
     ci.extend(executed);
     let mut ci_checks = args.ci_checks.clone();
     collect_remote_ci_checks(args, snap, effective, &mut ci_checks, &mut ci_gaps, now);
@@ -373,6 +389,7 @@ fn derived_facts(
         deploy_context,
         invariants: None,
         runtime_comparisons,
+        runtime_decisions,
         schema_refs: schema::schema_refs(snap),
     };
     facts.invariants = collect_invariants(args, snap, effective, routed, &facts);
@@ -842,6 +859,16 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         .redaction
         .redactor()
         .map_err(Failure::invalid)?;
+    let cancel_flag = args
+        .cancel_flag
+        .clone()
+        .unwrap_or_else(|| Arc::new(AtomicBool::new(false)));
+    if let Target::Claimed { cancel, .. } = &target
+        && *cancel.borrow()
+    {
+        cancel_flag.store(true, Ordering::SeqCst);
+    }
+
     let deep_before_facts = routed.passes.deep_roles;
     let need_project_scip = args.project.is_some() && model.is_some();
     let (mut facts, rule_check_facts, scip_map, mut derived, external, ci_gaps) = derived_facts(
@@ -854,6 +881,7 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
             allow_execution: !matches!(args.gate, Gate::Estimate),
             need_project_scip,
             redactor: &redactor,
+            cancel_flag: &cancel_flag,
         },
         now,
     )
@@ -1077,6 +1105,8 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
             .as_ref()
             .unwrap_or(&effective.server.execution),
         fork: HeadFork::from_bool(args.comparison.fork),
+        isolated_runner: args.isolated_runner.clone(),
+        cancel_flag,
         now,
     };
     let saved =
@@ -1105,6 +1135,7 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         deploy_context_facts: saved.facts.deploy_context,
         invariant_facts: saved.facts.invariants,
         runtime_comparisons: saved.facts.runtime_comparisons,
+        runtime_decisions: saved.facts.runtime_decisions,
         context_packets: saved.packets,
         review_result: saved.result,
     };

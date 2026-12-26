@@ -8,6 +8,7 @@ use schemars::{JsonSchema, Schema, schema_for};
 use crate::broker::ContextPackets;
 use crate::db_schema::{DbModelManifest, DbSchemaReport, DbSchemaSnapshot};
 use crate::eval_quality::{EvalComparisonDocument, EvalStageInput, EvalThresholds};
+use crate::runtime_decision::{RuntimeDecision, SavedRoundSequence};
 use crate::runtime_obs::{ObservationComparison, RuntimeObservationReport};
 
 use crate::{
@@ -20,7 +21,7 @@ fn with_name<T: JsonSchema>(name: &'static str) -> (&'static str, Schema) {
 }
 
 /// `(file stem, schema)` for every external versioned document.
-pub fn document_schemas() -> [(&'static str, Schema); 23] {
+pub fn document_schemas() -> [(&'static str, Schema); 25] {
     [
         with_name::<SourceSnapshot>("source-snapshot"),
         with_name::<DiffManifest>("diff-manifest"),
@@ -45,5 +46,7 @@ pub fn document_schemas() -> [(&'static str, Schema); 23] {
         with_name::<EvalComparisonDocument>("eval-comparison"),
         with_name::<RuntimeObservationReport>("runtime-observation"),
         with_name::<ObservationComparison>("observation-comparison"),
+        with_name::<RuntimeDecision>("runtime-decision"),
+        with_name::<SavedRoundSequence>("saved-round-sequence"),
     ]
 }

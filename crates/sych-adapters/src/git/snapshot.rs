@@ -60,6 +60,18 @@ struct Positions<'a> {
 }
 
 impl LocalSnapshot {
+    /// Clones the pinned snapshot metadata and Git directory handle with an empty blob cache
+    /// so isolated blocking tasks can materialize trees without blocking an async runtime.
+    #[must_use]
+    pub fn clone_handle(&self) -> Self {
+        Self {
+            git: self.git.clone(),
+            snapshot: self.snapshot.clone(),
+            manifest: self.manifest.clone(),
+            blobs: Mutex::new(BlobCache::default()),
+        }
+    }
+
     pub fn capture(request: &SnapshotRequest<'_>) -> Result<Self, SnapshotError> {
         Self::capture_with_kind(request, SnapshotHeadKind::Committed)
     }

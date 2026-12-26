@@ -5,6 +5,8 @@ use sych_core::analysis::{self, AssessmentRecord, Discovered};
 use sych_core::broker::OpStatus;
 use sych_core::config::{BillingKind, Enforcement, ReasoningEffort};
 use sych_core::model::{AttemptRecord, HopRecord, RoutePlan, TaskFailure};
+use sych_core::runtime_decision::RuntimeDecision;
+use sych_core::runtime_obs::ObservationComparison;
 use sych_core::{
     Assessment, AttemptId, Candidate, Evidence, FeeShare, Finding, MicroUsd, ObligationId, RunId,
     SchemaVersion,
@@ -104,6 +106,10 @@ pub struct Outcome {
     pub questions: Vec<String>,
     /// Additional head-bound evidence generated during analysis (e.g. opt-in isolated invariant checks).
     pub extra_evidence: Vec<Evidence>,
+    /// Multi-round runtime stability decisions generated during analysis.
+    pub extra_decisions: Vec<RuntimeDecision>,
+    /// Structured runtime observation comparisons generated during analysis.
+    pub extra_comparisons: Vec<ObservationComparison>,
 }
 
 /// Whether discovery runs on every review unit or only on batches carrying prompt rules.

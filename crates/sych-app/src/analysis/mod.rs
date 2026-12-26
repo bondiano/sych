@@ -7,7 +7,10 @@
 //! explicit gap.
 
 use std::cmp::Reverse;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
+use sych_adapters::execution::IsolatedRunner;
 use sych_adapters::git::LocalSnapshot;
 use sych_core::analysis::{PriorRevisionContext, merge_overlapping, prompts};
 use sych_core::broker::EvidencePacket;
@@ -91,6 +94,10 @@ pub struct Engine<'a, P, L> {
     pub execution: &'a Execution,
     /// Whether the reviewed head comes from a fork (execution is always refused on forks).
     pub fork: HeadFork,
+    /// Optional runner seam override for deterministic tests; production uses `DockerRunner`.
+    pub isolated_runner: Option<Arc<dyn IsolatedRunner>>,
+    /// Cooperative cancellation flag propagated into isolated invariant checks.
+    pub cancel_flag: Option<Arc<AtomicBool>>,
 }
 
 fn needs_assessment(planned: &PlannedObligation) -> bool {

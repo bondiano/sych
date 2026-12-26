@@ -253,6 +253,7 @@ pub async fn report_of(
         deploy_context_facts: facts.deploy_context,
         invariant_facts: facts.invariants,
         runtime_comparisons: facts.runtime_comparisons,
+        runtime_decisions: facts.runtime_decisions,
         context_packets: packets.packets,
         review_result,
     })

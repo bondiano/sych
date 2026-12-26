@@ -32,6 +32,8 @@ pub fn enabled_docker_execution() -> Execution {
                 compare_base: true,
                 structured_observations: false,
                 seed: None,
+                stability: None,
+                expectations: Vec::new(),
             },
         )]),
     }

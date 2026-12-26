@@ -198,6 +198,8 @@ pub async fn run_engine(
         invariants: InvariantSettings::default(),
         execution: &execution,
         fork: HeadFork::SameRepo,
+        isolated_runner: None,
+        cancel_flag: None,
     };
     let outcome = engine.run().await;
     let calls = provider.calls.borrow().clone();
@@ -324,6 +326,7 @@ fn prepare_inputs(
         deploy_context: None,
         invariants: None,
         runtime_comparisons: Vec::new(),
+        runtime_decisions: Vec::new(),
         schema_refs: Vec::new(),
     };
     (effective, policy_snap, facts, derived, external)
@@ -410,6 +413,7 @@ fn finish_report(parts: ReportParts<'_>, outcome: &Outcome) -> (ReviewResult, Re
         deploy_context_facts: parts.facts.deploy_context,
         invariant_facts: parts.facts.invariants,
         runtime_comparisons: parts.facts.runtime_comparisons,
+        runtime_decisions: parts.facts.runtime_decisions,
         context_packets: parts.packets,
         review_result: result.clone(),
     };

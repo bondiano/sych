@@ -1,20 +1,52 @@
-//! Isolated side execution seam and the sole production [`DockerRunner`] backend.
+//! Isolated side execution seam, fresh-workspace materialization, and the sole production
+//! [`DockerRunner`] backend.
 
+use std::fmt::Display;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use sych_core::config::ExecutionProfile;
 use sych_core::invariants::FocusedTestSpec;
+use sych_core::runtime_decision::{RuntimeDecision, SavedRoundSequence};
 use sych_core::runtime_obs::ObservationComparison;
 use sych_core::{CiFacts, CiGap, GitObjectId, SourceSide};
+use tempfile::TempDir;
 
 use crate::git::LocalSnapshot;
 use crate::sandbox::{self, Isolation, Job, Mount, SandboxError};
 
 /// Largest single file written into the check's workspace.
 pub(super) const MAX_BLOB_BYTES: u64 = 8 << 20;
+
+/// Prefix returned by [`IsolatedRunner::run_side`] when cooperative cancellation stops a round.
+pub const CANCELLED_PREFIX: &str = "CANCELLED:";
+/// Prefix returned by [`IsolatedRunner::run_side`] when clean-seed workspace reset fails.
+pub const RESET_FAILED_PREFIX: &str = "RESET_FAILED:";
+
+/// Materializes `side` of `snapshot` into a brand-new temporary directory so writes from one
+/// round can never leak into a subsequent round.
+///
+/// # Errors
+/// Returns a human-readable error prefixed with [`RESET_FAILED_PREFIX`] when workspace creation
+/// or materialization fails.
+pub fn materialize_fresh_workspace(
+    snapshot: &LocalSnapshot,
+    side: SourceSide,
+) -> Result<(TempDir, PathBuf, PathBuf, usize), String> {
+    let reset_err = |e: &dyn Display| format!("{RESET_FAILED_PREFIX} {e}");
+    let dir = tempfile::tempdir().map_err(|e| reset_err(&e))?;
+    let root = dir.path().canonicalize().map_err(|e| reset_err(&e))?;
+    let workspace = root.join("src");
+    fs::create_dir(&workspace).map_err(|e| reset_err(&e))?;
+    let written = snapshot
+        .materialize(side, &workspace, MAX_BLOB_BYTES)
+        .map_err(|e| reset_err(&e))?;
+    let left_out = written.skipped.len() + written.tool_configs.len() + written.over_budget;
+    Ok((dir, root, workspace, left_out))
+}
 
 /// Inputs passed to [`IsolatedRunner::run_side`] for one side (`DiffBase` or `Head`).
 pub struct SideRunRequest<'a> {
@@ -27,6 +59,7 @@ pub struct SideRunRequest<'a> {
     pub commit_oid: &'a GitObjectId,
     pub env: &'a [(String, String)],
     pub spec: Option<&'a FocusedTestSpec>,
+    pub cancel: Option<&'a AtomicBool>,
 }
 
 /// Raw stdout and workspace summary produced by running one side of a profile.
@@ -57,14 +90,8 @@ pub struct DockerRunner;
 impl IsolatedRunner for DockerRunner {
     fn run_side(&self, req: &SideRunRequest<'_>) -> Result<SideRunOutput, String> {
         let io = |e: io::Error| e.to_string();
-        let dir = tempfile::tempdir().map_err(io)?;
-        let root = dir.path().canonicalize().map_err(io)?;
-        let workspace = root.join("src");
-        fs::create_dir(&workspace).map_err(io)?;
-        let written = req
-            .snapshot
-            .materialize(req.side, &workspace, MAX_BLOB_BYTES)
-            .map_err(|e| e.to_string())?;
+        let (_dir, root, workspace, left_out) =
+            materialize_fresh_workspace(req.snapshot, req.side)?;
         let stdout = root.join("stdout");
         let (program, rest) = req
             .argv
@@ -102,12 +129,17 @@ impl IsolatedRunner for DockerRunner {
             cpu_millis: req.profile.cpu_millis,
             pids: req.profile.pids,
         };
-        // Docker exits 125 when `docker run` itself fails (missing image, bad runtime flags),
-        // 126 when the command cannot be invoked, and 127 when it is not found in the image.
-        // Newer Docker CLIs (29+) exit 1 when the daemon socket is unreachable; probe the daemon
-        // only on that cold empty-stdout failure path so real test failures stay distinguishable.
-        let exit = match sandbox::run_isolated(&req.profile.image, &job, &isolation, &stdout) {
+        let exit = match sandbox::run_isolated_cancellable(
+            &req.profile.image,
+            &job,
+            &isolation,
+            &stdout,
+            req.cancel,
+        ) {
             Ok(()) => None,
+            Err(SandboxError::Cancelled { program }) => {
+                return Err(format!("{CANCELLED_PREFIX} {program} cancelled"));
+            }
             Err(SandboxError::Exited { status, output, .. })
                 if matches!(status.code(), Some(125..=127)) =>
             {
@@ -137,16 +169,19 @@ impl IsolatedRunner for DockerRunner {
                 String::new()
             },
             exit,
-            left_out: written.skipped.len() + written.tool_configs.len() + written.over_budget,
+            left_out,
         })
     }
 }
 
 /// Everything executing one or more profiles produced: normalized CI facts (keeping head and
-/// base observations strictly distinct), structured comparisons, and gaps for refused/failed runs.
+/// base observations strictly distinct), structured comparisons, multi-round stability decisions,
+/// replayable round sequences, and gaps for refused/failed runs.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ProfileRunOutcome {
     pub facts: Vec<CiFacts>,
     pub comparisons: Vec<ObservationComparison>,
+    pub decisions: Vec<RuntimeDecision>,
+    pub sequences: Vec<SavedRoundSequence>,
     pub gaps: Vec<CiGap>,
 }

@@ -1,7 +1,10 @@
 //! Storing a run: the durable session around analysis, its artifacts and terminal state.
 
 use std::fmt::Display;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use sych_adapters::execution::IsolatedRunner;
 use sych_adapters::git::LocalSnapshot;
 use sych_core::analysis::{Discovered, PriorRevisionContext};
 use sych_core::broker::{ContextPackets, EvidencePacket, Limits, RelatedContext};
@@ -129,6 +132,10 @@ pub(super) struct Session<'a> {
     pub(super) execution: &'a Execution,
     /// Whether the reviewed head comes from a fork.
     pub(super) fork: HeadFork,
+    /// Optional runner seam override for deterministic tests; production uses `DockerRunner`.
+    pub(super) isolated_runner: Option<Arc<dyn IsolatedRunner>>,
+    /// Cooperative cancellation flag shared across review phases and blocking runners.
+    pub(super) cancel_flag: Arc<AtomicBool>,
     pub(super) now: Timestamp,
 }
 
@@ -280,7 +287,8 @@ impl Session<'_> {
             }
         };
         self.apply_parent_ci_reuse(&storage, &run).await;
-        let cancelled = async {
+        let cancel_flag = Arc::clone(&self.cancel_flag);
+        let cancelled = async move {
             match &mut cancel {
                 // Cancelled when the flag flips or its sender (the worker) is gone.
                 Some(cancel) => {
@@ -297,6 +305,7 @@ impl Session<'_> {
                     signal::ctrl_c().await.ok();
                 }
             }
+            cancel_flag.store(true, Ordering::SeqCst);
         };
         let saved = tokio::select! {
             saved = self.analyze_and_store(&storage, &run, compared.as_ref()) => saved.map_err(|e| Stopped::Failed(format!("{e:#}"))),
@@ -362,13 +371,31 @@ impl Session<'_> {
             .await;
         }
 
+        let mut saved_facts = self.facts.clone();
+        if let Some(a) = &analysis {
+            saved_facts
+                .runtime_decisions
+                .extend(a.outcome.extra_decisions.iter().cloned());
+            saved_facts
+                .runtime_comparisons
+                .extend(a.outcome.extra_comparisons.iter().cloned());
+        }
+
         let now = self.now;
         self.store_inputs(storage, run, &external).await?;
         for ev in &evidence {
             let role = format!("evidence/{}", ev.id);
             put(storage, run, &role, ArtifactKind::Evidence, ev, now).await?;
         }
-        put(storage, run, "facts", ArtifactKind::Facts, &self.facts, now).await?;
+        put(
+            storage,
+            run,
+            "facts",
+            ArtifactKind::Facts,
+            &saved_facts,
+            now,
+        )
+        .await?;
         if let Some(analysis) = &analysis {
             let record = &analysis.outcome.record;
             put(
@@ -416,7 +443,7 @@ impl Session<'_> {
             discovered,
             panel_size,
             attempts,
-            facts: self.facts.clone(),
+            facts: saved_facts,
         })
     }
 }

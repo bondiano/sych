@@ -139,6 +139,8 @@ fn execution_profile(structured: bool, report: CiFormat) -> Execution {
                 compare_base: true,
                 structured_observations: structured,
                 seed: Some("checkout-v1".into()),
+                stability: None,
+                expectations: Vec::new(),
             },
         )]),
     }

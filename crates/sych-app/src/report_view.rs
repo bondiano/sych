@@ -137,6 +137,11 @@ pub fn build_with_config(
         .iter()
         .map(|cmp| cmp.clean(redactor))
         .collect();
+    view.runtime_decisions = report
+        .runtime_decisions
+        .iter()
+        .map(|d| d.clean(redactor))
+        .collect();
     for finding in &mut view.findings {
         if let Some(preview) = previews.remove(&finding.id) {
             finding.suggested_patch = preview.patch;
