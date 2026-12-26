@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "status": "CHANGED",
+  "base_identity": {
+    "commit_oid": "sha1:1111111111111111111111111111111111111111",
+    "side": "DIFF_BASE",
+    "scenario_id": "checkout_order_total",
+    "input_digest": "sha256:682acabbd4c1f66e2509e74a0a6914721c712510164b64742b68297549b38cb4",
+    "profile_name": "checkout-obs",
+    "runner_image_digest": "alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",
+    "environment_digest": "sha256:088c3c9e056db1c2281e1131096afa5a1e1b16a3e8bc9531fce601d5a8091620",
+    "seed": "checkout-v1"
+  },
+  "head_identity": {
+    "commit_oid": "sha1:2222222222222222222222222222222222222222",
+    "side": "HEAD",
+    "scenario_id": "checkout_order_total",
+    "input_digest": "sha256:682acabbd4c1f66e2509e74a0a6914721c712510164b64742b68297549b38cb4",
+    "profile_name": "checkout-obs",
+    "runner_image_digest": "alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",
+    "environment_digest": "sha256:088c3c9e056db1c2281e1131096afa5a1e1b16a3e8bc9531fce601d5a8091620",
+    "seed": "checkout-v1"
+  },
+  "base_evidence_id": "00000000-0000-0000-0000-000000000001",
+  "head_evidence_id": "00000000-0000-0000-0000-000000000002",
+  "diffs": [
+    {
+      "observation_id": "order-1",
+      "scalar_diffs": [
+        {
+          "kind": "changed",
+          "field": "discount_applied",
+          "base": {
+            "type": "bool",
+            "value": true
+          },
+          "head": {
+            "type": "bool",
+            "value": false
+          }
+        },
+        {
+          "kind": "changed",
+          "field": "order_total",
+          "base": {
+            "type": "integer",
+            "value": 900
+          },
+          "head": {
+            "type": "integer",
+            "value": 1000
+          }
+        }
+      ],
+      "event_diff": {
+        "kind": "CONTENT_CHANGED",
+        "first_divergent_index": 1,
+        "base_len": 2,
+        "head_len": 2,
+        "base_events": [
+          {
+            "name": "cart_priced",
+            "attributes": {
+              "items": {
+                "type": "integer",
+                "value": 2
+              }
+            }
+          },
+          {
+            "name": "order_created",
+            "attributes": {
+              "total": {
+                "type": "integer",
+                "value": 900
+              }
+            }
+          }
+        ],
+        "head_events": [
+          {
+            "name": "cart_priced",
+            "attributes": {
+              "items": {
+                "type": "integer",
+                "value": 2
+              }
+            }
+          },
+          {
+            "name": "order_created",
+            "attributes": {
+              "total": {
+                "type": "integer",
+                "value": 1000
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

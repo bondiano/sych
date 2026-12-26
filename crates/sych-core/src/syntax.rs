@@ -15,6 +15,7 @@ use crate::deploy_context::DeployContextFacts;
 use crate::effects::EffectLedger;
 use crate::error_contract::ErrorContractFacts;
 use crate::invariants::InvariantFacts;
+use crate::runtime_obs::ObservationComparison;
 use crate::semantic::facts_evidence_id;
 use crate::{
     BindingKind, CodeRef, Completeness, Evidence, EvidenceBinding, EvidenceId, EvidenceKind,
@@ -245,6 +246,9 @@ pub struct RunFacts {
     /// idempotency) and correlated existing test references.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invariants: Option<Box<InvariantFacts>>,
+    /// Structured runtime observation comparisons between `DIFF_BASE` and `HEAD`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runtime_comparisons: Vec<ObservationComparison>,
 }
 
 impl SyntaxFacts {

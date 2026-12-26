@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "scenario_id": "outbox_event_order",
+  "seed": "relay-v1",
+  "observations": [
+    {
+      "id": "relay-1",
+      "exit_code": 0,
+      "scalars": {
+        "published_count": 1
+      },
+      "events": [
+        "publish",
+        "commit",
+        "ack"
+      ]
+    }
+  ]
+}

@@ -14,6 +14,7 @@ use sych_core::deploy_context::DeployContextFacts;
 use sych_core::effects::EffectLedger;
 use sych_core::error_contract::ErrorContractFacts;
 use sych_core::invariants::InvariantFacts;
+use sych_core::runtime_obs::ObservationComparison;
 use sych_core::{
     CiCheckRun, CiFacts, CodeRef, DiffManifest, Evidence, EvidenceManifest, ExternalInputManifest,
     HistoryFinding, LintFacts, Obligation, ObligationStatus, PolicySnapshot, PolicySource,
@@ -70,6 +71,9 @@ pub struct Report {
     /// Bounded source-backed business-invariant facts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invariant_facts: Option<Box<InvariantFacts>>,
+    /// Structured `DIFF_BASE` vs `HEAD` runtime observation comparisons.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runtime_comparisons: Vec<ObservationComparison>,
     pub context_packets: Vec<EvidencePacket>,
     pub review_result: ReviewResult,
 }
@@ -100,6 +104,7 @@ mod deploy_context;
 mod error_contract;
 mod invariants;
 mod project;
+mod runtime_obs;
 
 use architecture::{architecture, explanation};
 use ci::ci_evidence;
@@ -108,6 +113,7 @@ use deploy_context::deploy_context;
 use error_contract::error_contracts;
 use invariants::business_invariants;
 use project::{write_markdown_project, write_summary_project};
+use runtime_obs::runtime_observations;
 
 /// Bidi overrides and isolates can make reviewed text read differently than it runs.
 fn is_bidi_control(c: char) -> bool {
@@ -885,6 +891,7 @@ pub fn markdown(report: &Report, view: &ReportView) -> String {
     error_contracts(&mut out, report.error_contract_facts.as_ref());
     deploy_context(&mut out, report.deploy_context_facts.as_ref());
     business_invariants(&mut out, report, view);
+    runtime_observations(&mut out, &report.runtime_comparisons);
     ci_evidence(&mut out, &report.ci_facts, &report.ci_checks);
     out.push_str("\n## Gaps\n\n");
     list(

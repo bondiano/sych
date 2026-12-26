@@ -3,8 +3,8 @@
 use super::{CiBindingKind, CiFacts, CiFormat, CiManifest, CiOrigin, CiProvider, STALE, UNBOUND};
 use crate::{
     BindingKind, Completeness, Evidence, EvidenceBinding, EvidenceId, EvidenceKind, GitObjectId,
-    Producer, SchemaVersion, SourceSnapshot, Timestamp, TrustClass, Validity, canonical_sha256,
-    derived_uuid,
+    Producer, SchemaVersion, SourceSide, SourceSnapshot, Timestamp, TrustClass, Validity,
+    canonical_sha256, derived_uuid,
 };
 
 impl CiFacts {
@@ -30,8 +30,13 @@ impl CiFacts {
 
     /// Bound to the reviewed head only when the manifest says the head was tested, or an
     /// authenticated origin proved a source-head checkout or a merge-result checkout whose
-    /// target parent matches the reviewed target tip.
+    /// target parent matches the reviewed target tip. Observations recorded for `DiffBase` can
+    /// never satisfy a head-bound check.
     pub fn bound_to(&self, snapshot: &SourceSnapshot) -> bool {
+        if self.side == Some(SourceSide::DiffBase) {
+            return false;
+        }
+
         if let Some(origin) = &self.origin {
             let head_ok = origin.binding != CiBindingKind::Unverified
                 && snapshot.head.hex() == origin.source_head_sha;
@@ -73,7 +78,8 @@ impl CiFacts {
     /// environment/command/config did not match expectations with a limitation; the planner has
     /// only these facts, not the snapshot.
     pub fn head_bound(&self) -> bool {
-        !self.has_mismatch_limitation()
+        self.side != Some(SourceSide::DiffBase)
+            && !self.has_mismatch_limitation()
             && !self
                 .limitations
                 .iter()
@@ -90,9 +96,17 @@ impl CiFacts {
     /// Who stands behind the report: Sych's own check, an authenticated CI job or the author.
     fn trust(&self, limitations: &mut Vec<String>) -> TrustClass {
         if let Some(runner) = &self.runner {
-            limitations.push(format!(
-                "TARGETED_CHECK {runner}: run by Sych in an isolated container on the pinned head"
-            ));
+            if self.side == Some(SourceSide::DiffBase) {
+                limitations.push(format!(
+                    "DIFF_BASE_OBSERVATION {runner}: run by Sych in an isolated container on \
+                     diff_base; cannot satisfy a head-bound check"
+                ));
+            } else {
+                limitations.push(format!(
+                    "TARGETED_CHECK {runner}: run by Sych in an isolated container on the pinned head"
+                ));
+            }
+
             TrustClass::DerivedLocal
         } else if let Some(origin) = &self.origin {
             // Provenance, not oracle independence.
@@ -133,7 +147,8 @@ impl CiFacts {
             | CiFormat::Lcov
             | CiFormat::Cobertura
             | CiFormat::GoTestJson
-            | CiFormat::GoCover => EvidenceKind::Test,
+            | CiFormat::GoCover
+            | CiFormat::RuntimeObservation => EvidenceKind::Test,
             CiFormat::TerraformPlan | CiFormat::KubernetesRendered | CiFormat::DbSchemaSnapshot => {
                 EvidenceKind::Infrastructure
             }
@@ -156,6 +171,7 @@ impl CiFacts {
             CiFormat::KubernetesRendered => "kubernetes_rendered",
             CiFormat::DbSchemaSnapshot => "db_schema_snapshot",
             CiFormat::DbModelManifest => "db_model_manifest",
+            CiFormat::RuntimeObservation => "runtime_observation",
         }
     }
 

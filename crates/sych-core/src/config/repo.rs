@@ -151,6 +151,7 @@ pub enum ReportFormat {
     KubernetesRendered,
     DbSchemaSnapshot,
     DbModelManifest,
+    RuntimeObservation,
 }
 
 /// A report ID only; the server maps it to trusted job selectors.

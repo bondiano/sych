@@ -26,9 +26,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::db_schema::{DbModelManifest, DbSchemaSnapshot};
 use crate::kubernetes::RenderedManifests;
+use crate::runtime_obs::RuntimeObservationReport;
 use crate::terraform::TerraformPlan;
 use crate::{
-    CodeRef, GitObjectId, RunId, SchemaVersion, Sha256Digest, SourceSnapshotId, safe_http_url,
+    CodeRef, GitObjectId, RunId, SchemaVersion, Sha256Digest, SourceSide, SourceSnapshotId,
+    safe_http_url,
 };
 
 pub(crate) fn is_zero_u32<T: Default + PartialEq>(n: &T) -> bool {
@@ -186,6 +188,8 @@ pub enum CiFormat {
     DbSchemaSnapshot,
     /// Normalized application model manifest (`sych schema extract` or external adapter).
     DbModelManifest,
+    /// Structured runtime observations (named scalars and ordered events) bound to one side.
+    RuntimeObservation,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -256,10 +260,16 @@ pub struct CiFacts {
     pub db_schema_snapshot: Option<Box<DbSchemaSnapshot>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub db_model_manifest: Option<Box<DbModelManifest>>,
+    /// Side observed for isolated execution (`DiffBase` or `Head`); `None` for legacy/CI reports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<SourceSide>,
+    /// Structured runtime observations parsed from `runtime_observation` or opted-in `sych_manifest`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_observations: Option<Box<RuntimeObservationReport>>,
 }
 
 impl CiManifest {
-    pub(crate) fn tested(&self, like: &GitObjectId) -> Option<GitObjectId> {
+    pub fn tested(&self, like: &GitObjectId) -> Option<GitObjectId> {
         let hex = self.tested_oid.rsplit(':').next().unwrap_or_default();
         GitObjectId::new(like.algorithm(), hex).ok()
     }
@@ -322,6 +332,8 @@ impl CiFacts {
             db_schema_snapshot: None,
             db_model_manifest: None,
             runner: None,
+            side: None,
+            runtime_observations: None,
         }
     }
 }

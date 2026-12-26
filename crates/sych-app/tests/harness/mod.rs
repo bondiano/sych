@@ -411,8 +411,8 @@ pub async fn run_reusing(
         fork: HeadFork::SameRepo,
     };
     let outcome = match replay {
-        Some(frozen) => engine.replay(frozen).await,
-        None => engine.run().await,
+        Some(frozen) => Box::pin(engine.replay(frozen)).await,
+        None => Box::pin(engine.run()).await,
     };
     drop(engine);
     (

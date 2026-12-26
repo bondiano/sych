@@ -2,8 +2,9 @@
 //! small format a workflow or a targeted check can write without a test-report plugin.
 
 use serde::Deserialize;
-use sych_core::{CiFacts, CiTest, TestStatus};
+use sych_core::{CiFacts, CiTest, Redactor, SourceSnapshot, TestStatus};
 
+use super::runtime_obs::{WireMeta, WireObservation, attach_report, normalize_wire_observations};
 use super::{MAX_RECORDS, malformed};
 use crate::ci::CiError;
 
@@ -17,6 +18,16 @@ struct Manifest {
     tests: Vec<CiTest>,
     #[serde(default)]
     assertions: Vec<Assertion>,
+    #[serde(default)]
+    scenario_id: Option<String>,
+    #[serde(default)]
+    input_digest: Option<String>,
+    #[serde(default)]
+    environment_digest: Option<String>,
+    #[serde(default)]
+    seed: Option<String>,
+    #[serde(default)]
+    observations: Vec<WireObservation>,
 }
 
 /// The events a check expected and the ones it recorded, in order (failure/retry/cancel traces).
@@ -36,7 +47,12 @@ struct Command {
     exit_code: i32,
 }
 
-pub fn parse(text: &str, facts: &mut CiFacts) -> Result<(), CiError> {
+pub fn parse(
+    text: &str,
+    snapshot: &SourceSnapshot,
+    facts: &mut CiFacts,
+    redactor: &Redactor,
+) -> Result<(), CiError> {
     let m: Manifest = serde_json::from_str(text).map_err(|e| malformed(facts, &e))?;
     if m.schema_version != 1 {
         return Err(malformed(
@@ -86,5 +102,17 @@ pub fn parse(text: &str, facts: &mut CiFacts) -> Result<(), CiError> {
     }
 
     facts.tests = all.into_iter().take(MAX_RECORDS).collect();
+    if !m.observations.is_empty() {
+        let meta = WireMeta {
+            scenario_id: m.scenario_id,
+            input_digest: m.input_digest,
+            environment_digest: m.environment_digest,
+            seed: m.seed,
+        };
+        let normalized = normalize_wire_observations(m.observations, redactor)
+            .map_err(|detail| malformed(facts, &detail))?;
+        attach_report(snapshot, facts, &meta, normalized, redactor);
+    }
+
     Ok(())
 }

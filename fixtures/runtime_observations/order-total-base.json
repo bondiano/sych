@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "scenario_id": "checkout_order_total",
+  "seed": "checkout-v1",
+  "observations": [
+    {
+      "id": "order-1",
+      "exit_code": 0,
+      "scalars": {
+        "order_total": 900,
+        "currency": "USD",
+        "discount_applied": true
+      },
+      "events": [
+        {
+          "name": "cart_priced",
+          "attributes": {
+            "items": 2
+          }
+        },
+        {
+          "name": "order_created",
+          "attributes": {
+            "total": 900
+          }
+        }
+      ]
+    }
+  ]
+}

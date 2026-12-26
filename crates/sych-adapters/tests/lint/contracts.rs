@@ -127,6 +127,7 @@ pub fn empty_facts(lint: Vec<LintFacts>) -> RunFacts {
         error_contracts: None,
         deploy_context: None,
         invariants: None,
+        runtime_comparisons: Vec::new(),
     }
 }
 

@@ -124,6 +124,49 @@ Failed on the head`.
 
 Without runtime evidence the verifier keeps a bounded static argument or a concrete `UNKNOWN`; generating new tests is optional and never done by the tour reader.
 
+### Structured runtime observations
+
+Profiles can opt into structured `DIFF_BASE` vs `HEAD` observations by setting `structured_observations: true` (with
+`report: runtime_observation` or `report: sych_manifest`, and `compare_base: true`) plus an optional deterministic
+`seed`. Profiles that do not opt in keep their exact previous output and `PolicySnapshotId`.
+
+- Each side runs in its own fresh materialized workspace with `SYCH_OBSERVATION_SIDE` (`diff_base` or `head`),
+  `SYCH_OBSERVATION_COMMIT`, `SYCH_OBSERVATION_SCENARIO`, `SYCH_OBSERVATION_INPUT_DIGEST`,
+  `SYCH_OBSERVATION_ENV_DIGEST`, and optional `SYCH_OBSERVATION_SEED`.
+- The `runtime_observation` JSON schema (`schema_version: 1`, see `schemas/runtime-observation.schema.json`) records
+  named scalar values (`null`, `bool`, integer, finite decimal, or bounded redacted string) and ordered event
+  sequences (`string` or `{name, attributes}`). `sych_manifest` also accepts an optional `observations` array without
+  changing existing manifests that omit it.
+- Sych binds every report authoritatively to its actual commit (`DIFF_BASE` or `HEAD`), side, scenario ID, input
+  digest, profile name, runner image digest, environment digest, and seed. Base and head evidence records stay
+  strictly separate throughout storage and reporting; base evidence can never satisfy a head-bound check. If the base
+  side fails to start or only one report parses, usable head evidence remains available and the comparison is marked
+  `INCOMPLETE` with a typed gap code.
+- `sych-core` compares matching observations purely (`schemas/observation-comparison.schema.json`), surfacing scalar
+  diffs, ordered event diffs (`ORDER_CHANGED` when the same events occur in a different order vs `CONTENT_CHANGED`),
+  redacted bounded values, truncation markers, and explicit gaps (`MISSING_BASE_OBSERVATION`,
+  `MISSING_HEAD_OBSERVATION`, `DUPLICATE_OBSERVATION_ID`, `INPUT_DIGEST_MISMATCH`, `ENVIRONMENT_DIGEST_MISMATCH`,
+  `SEED_MISMATCH`, etc.). A raw comparison difference alone is informational evidence and never alters `Recommendation`,
+  `blocked_by`, or merge policy.
+
+Working example: [`examples/personal/runtime-observations.yaml`](../examples/personal/runtime-observations.yaml).
+
+```yaml
+execution:
+  enabled: false
+  allowed_profiles: [checkout-obs]
+  profiles:
+    checkout-obs:
+      image: "alpine:3.20@sha256:<digest>"
+      executable: /bin/sh
+      args: [-eu, { param: fixture, one_of: [scripts/observe-checkout.sh] }]
+      timeout_seconds: 60
+      report: runtime_observation
+      compare_base: true
+      structured_observations: true
+      seed: "checkout-v1"
+```
+
 ```yaml
 execution:
   enabled: false

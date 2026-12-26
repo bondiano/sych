@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::architecture::ArchitectureFacts;
 use crate::invariants::InvariantLink;
+use crate::runtime_obs::ObservationComparison;
 use crate::{
     AlsoFinding, CandidateId, CodeRef, Coverage, Evidence, ExecutionOutcome, Finding,
     FindingCategory, FindingId, HistoryStatus, Lifecycle, Obligation, ObligationId,
@@ -47,6 +48,9 @@ pub struct ReportView {
     /// Selection provenance, continuation state, and advisory synthesis of a `--project` model run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_review: Option<ProjectReviewMeta>,
+    /// Bounded structured runtime observation comparisons (`DIFF_BASE` vs `HEAD`), when collected.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runtime_comparisons: Vec<ObservationComparison>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -458,6 +462,7 @@ impl ReportView {
             evidence: Vec::new(),
             project_history: result.project_history.as_ref().map(ProjectHistory::clean),
             project_review: result.project_review.as_ref().map(ProjectReviewMeta::clean),
+            runtime_comparisons: Vec::new(),
         }
     }
 }

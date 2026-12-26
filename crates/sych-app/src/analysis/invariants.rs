@@ -17,7 +17,9 @@ use sych_core::invariants::{
     FocusedTestSpec, InvariantFacts, InvariantSettings, InvariantVerifyMode,
 };
 use sych_core::model::{AttemptRecord, Ledger, ModelProvider};
-use sych_core::{Candidate, CiFacts, Evidence, RepoPath, Timestamp, VerificationStatus};
+use sych_core::{
+    Candidate, CiFacts, Evidence, RepoPath, SourceSide, Timestamp, VerificationStatus,
+};
 
 use super::parts::{note, record};
 use super::{Engine, Outcome, ReviewScope};
@@ -241,7 +243,12 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             return;
         }
 
-        for ci in self.facts.ci.iter().filter(|c| c.runner.is_some()) {
+        for ci in self
+            .facts
+            .ci
+            .iter()
+            .filter(|c| c.runner.is_some() && c.side != Some(SourceSide::DiffBase))
+        {
             let id = ci.evidence_id();
             if let Some(ev) = self.evidence.iter().find(|e| e.id == id) {
                 context.add_executed_test_evidence(ev, ci);

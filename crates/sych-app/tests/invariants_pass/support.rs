@@ -409,5 +409,7 @@ fn isolated_failing_ci(snap: &LocalSnapshot) -> CiFacts {
         kubernetes: None,
         db_schema_snapshot: None,
         db_model_manifest: None,
+        side: None,
+        runtime_observations: None,
     }
 }

@@ -252,6 +252,7 @@ pub async fn report_of(
         error_contract_facts: facts.error_contracts,
         deploy_context_facts: facts.deploy_context,
         invariant_facts: facts.invariants,
+        runtime_comparisons: facts.runtime_comparisons,
         context_packets: packets.packets,
         review_result,
     })

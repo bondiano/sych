@@ -7,8 +7,8 @@ use thiserror::Error;
 
 use crate::{
     BindingKind, Evidence, EvidenceId, EvidenceKind, EvidenceManifestId, PolicySnapshotId,
-    SchemaVersion, Sha256Digest, SourceSnapshotId, Timestamp, Validity, canonical_sha256,
-    derived_uuid,
+    SchemaVersion, Sha256Digest, SourceSnapshotId, Timestamp, TrustClass, Validity,
+    canonical_sha256, derived_uuid,
 };
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -138,11 +138,17 @@ impl EvidenceManifest {
                     .inputs
                     .iter()
                     .any(|i| i.evidence_id == ev.id && i.artifact_sha256 == ev.artifact_sha256);
-                if !frozen {
+                if frozen {
+                    EvidenceOrigin::ExternalInput
+                } else if ev.binding.kind == BindingKind::Environment
+                    && ev.trust_class == TrustClass::DerivedLocal
+                {
+                    // Sych's own isolated checks run during analysis on the pinned snapshot are
+                    // derived in-run rather than late external CI inputs.
+                    EvidenceOrigin::Derived
+                } else {
                     return Err(FreezeError::LateExternalInput(ev.id));
                 }
-
-                EvidenceOrigin::ExternalInput
             } else {
                 EvidenceOrigin::Derived
             };

@@ -415,6 +415,7 @@ async fn local_cli_review_persists_deploy_context_evidence_and_renders_markdown_
         ci_gaps: Vec::new(),
         checks: Vec::new(),
         execution: None,
+        isolated_runner: None,
         intent: None,
         intent_file: None,
         remote_repository: None,

@@ -212,6 +212,8 @@ fn isolated_ci(snap: &SourceSnapshot, failed: bool, runner: Option<&str>) -> CiF
         kubernetes: None,
         db_schema_snapshot: None,
         db_model_manifest: None,
+        side: None,
+        runtime_observations: None,
     }
 }
 
