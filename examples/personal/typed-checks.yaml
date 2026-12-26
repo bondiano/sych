@@ -1,0 +1,111 @@
+# Example server config with an opt-in typed HTTP, read-only SQL, and functional check profile (#369).
+# Keep `execution.enabled: false` until an operator explicitly approves the pinned image and script.
+schema_version: 1
+mode: personal
+
+storage:
+  database_url_env: SYCH_DATABASE_URL
+  artifact_store:
+    kind: local
+    path: "./.sych-data/artifacts"
+
+execution:
+  enabled: false
+  allowed_profiles: [order-idempotency]
+  profiles:
+    order-idempotency:
+      image: "alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc"
+      executable: /bin/sh
+      args:
+        - -eu
+        - scripts/run-typed-checks.sh
+      timeout_seconds: 60
+      report: runtime_observation
+      compare_base: true
+      structured_observations: true
+      seed: "orders-v1"
+      memory_mb: 512
+      cpu_millis: 1000
+      pids: 64
+      stability:
+        schema_version: 1
+        initial_base_rounds: 2
+        initial_head_rounds: 1
+        confirm_head_rounds: 2
+        max_rounds_per_side: 4
+        max_total_elapsed_ms: 120000
+      expectations:
+        - kind: scalar_equals
+          observation_id: create_order_retry
+          field: http.status
+          expected: { type: integer, value: 200 }
+        - kind: scalar_equals
+          observation_id: db_order_count
+          field: orders_count
+          expected: { type: integer, value: 1 }
+        - kind: event_count_equals
+          observation_id: emitted_events
+          event_name: order_created
+          expected_count: 1
+      typed_checks:
+        http:
+          base_url: "http://127.0.0.1:8080"
+          allowed_methods: [GET, POST]
+          allowed_path_prefixes: [/orders]
+          allowed_request_headers: [Idempotency-Key]
+          max_request_body_bytes: 16384
+          max_response_body_bytes: 65536
+          timeout_ms: 5000
+        sql:
+          database_path: data/orders.sqlite
+          max_rows: 32
+          timeout_ms: 5000
+          queries:
+            orders_by_key:
+              sql: "SELECT COUNT(*) AS orders_count FROM orders WHERE idempotency_key = ?1"
+              params:
+                key: text
+              max_rows: 1
+        functional:
+          timeout_ms: 5000
+          actions:
+            drain_order_events:
+              description: "Collect ordered domain events emitted for an idempotency key"
+              inputs:
+                key: text
+              expected_events: [order_created]
+        checks:
+          - kind: http
+            id: create_order_first
+            method: POST
+            path: /orders
+            headers:
+              Idempotency-Key: "order-retry-1"
+            body:
+              sku: "widget-a"
+              qty: 1
+            extract_json:
+              order_id: /order_id
+          - kind: http
+            id: create_order_retry
+            method: POST
+            path: /orders
+            headers:
+              Idempotency-Key: "order-retry-1"
+            body:
+              sku: "widget-a"
+              qty: 1
+            extract_json:
+              order_id: /order_id
+          - kind: read_only_sql
+            id: db_order_count
+            query_id: orders_by_key
+            params:
+              key: { type: text, value: "order-retry-1" }
+            max_rows: 1
+          - kind: functional
+            id: emitted_events
+            action_id: drain_order_events
+            inputs:
+              key: { type: text, value: "order-retry-1" }
+            expected_events: [order_created]

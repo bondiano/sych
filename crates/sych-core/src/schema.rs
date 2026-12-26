@@ -11,6 +11,7 @@ use crate::eval_quality::{EvalComparisonDocument, EvalStageInput, EvalThresholds
 use crate::kept_checks::{KeptCheck, KeptCheckReplayResult};
 use crate::runtime_decision::{RuntimeDecision, SavedRoundSequence};
 use crate::runtime_obs::{ObservationComparison, RuntimeObservationReport};
+use crate::typed_checks::TypedCheckPlan;
 
 use crate::{
     DiffManifest, Evidence, EvidenceManifest, ExternalInputManifest, PolicySnapshot, ReportView,
@@ -22,7 +23,7 @@ fn with_name<T: JsonSchema>(name: &'static str) -> (&'static str, Schema) {
 }
 
 /// `(file stem, schema)` for every external versioned document.
-pub fn document_schemas() -> [(&'static str, Schema); 27] {
+pub fn document_schemas() -> [(&'static str, Schema); 28] {
     [
         with_name::<SourceSnapshot>("source-snapshot"),
         with_name::<DiffManifest>("diff-manifest"),
@@ -51,5 +52,6 @@ pub fn document_schemas() -> [(&'static str, Schema); 27] {
         with_name::<SavedRoundSequence>("saved-round-sequence"),
         with_name::<KeptCheck>("kept-check"),
         with_name::<KeptCheckReplayResult>("kept-check-replay-result"),
+        with_name::<TypedCheckPlan>("typed-check-plan"),
     ]
 }

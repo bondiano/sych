@@ -58,6 +58,7 @@ pub mod suggest;
 mod syntax;
 pub mod terraform;
 pub mod tour;
+pub mod typed_checks;
 mod version;
 
 pub use ci::*;

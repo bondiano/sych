@@ -111,6 +111,7 @@ fn payment_execution(enabled: bool, allowed: bool, max_kept: Option<u32>) -> Exe
                 seed: Some("default-seed".into()),
                 stability: Some(ComparisonPolicy::default()),
                 expectations: payment_expectations(),
+                typed_checks: None,
             },
         )]),
         max_kept_checks_per_review: max_kept,

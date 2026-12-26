@@ -141,6 +141,7 @@ fn execution_profile(structured: bool, report: CiFormat) -> Execution {
                 seed: Some("checkout-v1".into()),
                 stability: None,
                 expectations: Vec::new(),
+                typed_checks: None,
             },
         )]),
         max_kept_checks_per_review: None,
