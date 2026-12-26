@@ -14,7 +14,6 @@ use crate::invariants::FocusedTestSpec;
 use crate::runtime_decision::{
     ComparisonPolicy, InconclusiveReason, RuntimeDecision, RuntimeExpectation,
 };
-use crate::typed_checks::TypedCheckPlan;
 use crate::{
     Evidence, EvidenceId, FindingId, KeptCheckId, Redactor, ResultId, RunId, SchemaVersion,
     Sha256Digest, Timestamp, neutralize_prose,
@@ -64,9 +63,6 @@ pub struct KeptScenario {
     pub policy: ComparisonPolicy,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<String>,
-    /// Optional closed typed-check plan attached when the originating profile uses `#369`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub typed_checks: Option<TypedCheckPlan>,
 }
 
 /// Persisted kept regression check scoped strictly to one tenant, repository, and access scope.
@@ -288,5 +284,4 @@ pub struct EligibilityContext<'a> {
     pub policy: Option<&'a ComparisonPolicy>,
     pub fallback_profile: Option<(&'a str, &'a str)>,
     pub fallback_seed: Option<&'a str>,
-    pub typed_checks: Option<&'a TypedCheckPlan>,
 }

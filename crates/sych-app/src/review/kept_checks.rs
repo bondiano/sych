@@ -84,7 +84,7 @@ pub(super) fn run_relevant(input: &KeptReplayInput<'_>) -> KeptReplayOutput {
             execution: &replay_execution,
             check: &req,
             spec: Some(&check.scenario.focused_test),
-            typed_checks: check.scenario.typed_checks.as_ref(),
+            typed_checks: None,
             policy: &policy,
             expectations: &check.scenario.expectations,
             redactor: input.redactor,

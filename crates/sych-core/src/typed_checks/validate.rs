@@ -2,12 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use crate::config::endpoint::is_loopback_http;
 use crate::is_secret_path;
 
 use super::helpers::{
-    is_valid_header_name, path_matches_prefix, sql_lexical_read_only_check, validate_json_pointer,
-    validate_relative_path,
+    is_loopback_http, is_valid_header_name, path_matches_prefix, sql_lexical_read_only_check,
+    validate_json_pointer, validate_relative_path,
 };
 use super::{
     ApprovedSqlQuery, FunctionalCheckPolicy, FunctionalCheckSpec, HttpCheckPolicy, HttpCheckSpec,

@@ -1,5 +1,25 @@
 //! Low-level lexical and path validation helpers for typed checks (`#369`).
 
+use url::{Host, Url};
+
+/// Returns `true` only for a loopback `http://` URL (`localhost`, `127.0.0.0/8`, `::1`) with no
+/// embedded userinfo (`user:pass@host`).
+pub(super) fn is_loopback_http(text: &str) -> bool {
+    let Ok(url) = Url::parse(text) else {
+        return false;
+    };
+    if url.scheme() != "http" || !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+
+    match url.host() {
+        Some(Host::Domain(domain)) => domain == "localhost",
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    }
+}
+
 pub(super) fn validate_relative_path(path: &str) -> Result<(), String> {
     if !path.starts_with('/') {
         return Err(format!(

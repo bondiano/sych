@@ -184,7 +184,6 @@ fn eligibility_accepts_confirmed_executed_regression_and_refuses_static_and_hypo
             policy: Some(&ComparisonPolicy::default()),
             fallback_profile: None,
             fallback_seed: None,
-            typed_checks: None,
         },
     )
     .expect("confirmed executed regression is eligible");
@@ -207,7 +206,6 @@ fn eligibility_accepts_confirmed_executed_regression_and_refuses_static_and_hypo
                 policy: None,
                 fallback_profile: None,
                 fallback_seed: None,
-                typed_checks: None,
             },
         ),
         Err(KeepRefusalReason::NotExecutedRegression)
@@ -229,7 +227,6 @@ fn eligibility_accepts_confirmed_executed_regression_and_refuses_static_and_hypo
                 policy: None,
                 fallback_profile: None,
                 fallback_seed: None,
-                typed_checks: None,
             },
         ),
         Err(KeepRefusalReason::MissingFocusedTest)
@@ -246,7 +243,6 @@ fn eligibility_accepts_confirmed_executed_regression_and_refuses_static_and_hypo
                 policy: None,
                 fallback_profile: None,
                 fallback_seed: None,
-                typed_checks: None,
             },
         ),
         Err(KeepRefusalReason::UnreproducedCounterexample)
@@ -261,7 +257,6 @@ fn canonical_dedup_key_scope_selection_and_classification_are_deterministic() {
         expectations: Vec::new(),
         policy: ComparisonPolicy::default(),
         seed: Some("s1".into()),
-        typed_checks: None,
     };
     let k1 = canonical_dedup_key(
         "prof",

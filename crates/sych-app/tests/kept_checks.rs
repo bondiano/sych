@@ -143,7 +143,6 @@ fn sample_check(name: &str, action: &str, state: KeptCheckState) -> KeptCheck {
         expectations: payment_expectations(),
         policy: ComparisonPolicy::default(),
         seed: Some("kept-seed-42".into()),
-        typed_checks: None,
     };
     let scope_paths = vec!["src/payments/webhook.rs".into()];
     KeptCheck {

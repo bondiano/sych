@@ -34,7 +34,6 @@ fn sample_check(repo_id: i64, access_scope: &str, run_id: RunId, now: Timestamp)
         }],
         policy: ComparisonPolicy::default(),
         seed: Some("seed-1".into()),
-        typed_checks: None,
     };
     let scope_paths = vec!["src/payments/webhook.rs".into()];
     KeptCheck {

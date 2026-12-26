@@ -3884,18 +3884,6 @@
         ],
         "type": "object"
       },
-      "HttpMethod": {
-        "description": "Closed set of HTTP methods permitted for typed HTTP checks.",
-        "enum": [
-          "GET",
-          "HEAD",
-          "POST",
-          "PUT",
-          "PATCH",
-          "DELETE"
-        ],
-        "type": "string"
-      },
       "InconclusiveReason": {
         "description": "Concrete reason a multi-round check terminated without a definitive stable verdict.",
         "enum": [
@@ -4575,17 +4563,6 @@
               "string",
               "null"
             ]
-          },
-          "typed_checks": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TypedCheckPlan"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Optional closed typed-check plan attached when the originating profile uses `#369`."
           }
         },
         "required": [
@@ -8942,161 +8919,6 @@
           "HUMAN_ATTESTATION"
         ],
         "type": "string"
-      },
-      "TypedCheckPlan": {
-        "additionalProperties": false,
-        "description": "Ordered sequence of typed checks executed inside one clean isolated round.",
-        "properties": {
-          "checks": {
-            "items": {
-              "$ref": "#/components/schemas/TypedCheckSpec"
-            },
-            "type": "array"
-          },
-          "schema_version": {
-            "$ref": "#/components/schemas/SchemaVersion"
-          }
-        },
-        "required": [
-          "schema_version",
-          "checks"
-        ],
-        "type": "object"
-      },
-      "TypedCheckSpec": {
-        "description": "One machine-checkable runtime check inside a [`TypedCheckPlan`].",
-        "oneOf": [
-          {
-            "additionalProperties": false,
-            "description": "Bounded HTTP request and structured observation extractor against an approved loopback fixture.",
-            "properties": {
-              "body": true,
-              "extract_headers": {
-                "description": "Explicitly allowlisted response headers to emit as `header.<lowercase-name>`.",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "extract_json": {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "description": "Output scalar name -> RFC 6901 JSON Pointer (`/field/sub`) extracted from a JSON response.",
-                "type": "object"
-              },
-              "headers": {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "id": {
-                "description": "Stable observation ID emitted into `ScenarioObservation.id`.",
-                "type": "string"
-              },
-              "kind": {
-                "const": "http",
-                "type": "string"
-              },
-              "method": {
-                "$ref": "#/components/schemas/HttpMethod"
-              },
-              "path": {
-                "description": "Relative route starting with `/` (never a full URL, host, userinfo, or `..` traversal).",
-                "type": "string"
-              },
-              "query": {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "type": "object"
-              }
-            },
-            "required": [
-              "kind",
-              "id",
-              "method",
-              "path"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Read-only parameterized SQL observation referencing an admin-approved query ID (never raw SQL).",
-            "properties": {
-              "id": {
-                "description": "Stable observation ID emitted into `ScenarioObservation.id`.",
-                "type": "string"
-              },
-              "kind": {
-                "const": "read_only_sql",
-                "type": "string"
-              },
-              "max_rows": {
-                "format": "uint32",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "params": {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/ScalarValue"
-                },
-                "type": "object"
-              },
-              "query_id": {
-                "description": "Identifier of a pre-approved parameterized read-only query in `ReadOnlySqlPolicy.queries`.",
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind",
-              "id",
-              "query_id"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Named functional fixture action with typed inputs and ordered event trace expectations.",
-            "properties": {
-              "action_id": {
-                "description": "Identifier of a pre-approved fixture action in `FunctionalCheckPolicy.actions`.",
-                "type": "string"
-              },
-              "expected_events": {
-                "description": "Optional ordered event names expected to appear in the action's event trace.",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "id": {
-                "description": "Stable observation ID emitted into `ScenarioObservation.id`.",
-                "type": "string"
-              },
-              "inputs": {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/ScalarValue"
-                },
-                "type": "object"
-              },
-              "kind": {
-                "const": "functional",
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind",
-              "id",
-              "action_id"
-            ],
-            "type": "object"
-          }
-        ]
       },
       "UnresolvedPublication": {
         "description": "`GET /v1/publications`: a publication operation no one has settled yet.",
