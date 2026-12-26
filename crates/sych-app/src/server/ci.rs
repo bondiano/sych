@@ -76,6 +76,7 @@ const fn format(f: ReportFormat) -> CiFormat {
         ReportFormat::KubernetesRendered => CiFormat::KubernetesRendered,
         ReportFormat::DbSchemaSnapshot => CiFormat::DbSchemaSnapshot,
         ReportFormat::DbModelManifest => CiFormat::DbModelManifest,
+        ReportFormat::RuntimeObservation => CiFormat::RuntimeObservation,
     }
 }
 

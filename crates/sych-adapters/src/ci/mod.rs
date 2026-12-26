@@ -13,13 +13,15 @@ mod junit;
 mod kubernetes;
 pub mod normalize;
 mod outcomes;
+mod runtime_obs;
 mod terraform;
 
 use std::fmt::Display;
 use std::path::Path;
 
 use sych_core::{
-    CiFacts, CiFormat, CiManifest, CiOrigin, RepoPath, STALE, SourceSide, TestStatus, UNBOUND,
+    CiFacts, CiFormat, CiManifest, CiOrigin, Redactor, RepoPath, STALE, SourceSide, TestStatus,
+    UNBOUND,
 };
 use thiserror::Error;
 
@@ -117,6 +119,14 @@ fn detect_sych_json(text: &str) -> Option<CiFormat> {
         return Some(CiFormat::SychManifest);
     }
 
+    if obj
+        .get("observations")
+        .is_some_and(serde_json::Value::is_array)
+        && obj.contains_key("schema_version")
+    {
+        return Some(CiFormat::RuntimeObservation);
+    }
+
     if obj.get("dialect").is_some_and(serde_json::Value::is_string)
         && obj.get("schemas").is_some_and(serde_json::Value::is_array)
     {
@@ -143,6 +153,15 @@ pub fn import(
     import_as(snapshot, name, text, manifest, None, None)
 }
 
+/// Optional side and redaction context for [`import_with_options`].
+pub(crate) struct ImportOptions<'a> {
+    pub(crate) manifest: Option<&'a CiManifest>,
+    pub(crate) format: Option<CiFormat>,
+    pub(crate) origin: Option<CiOrigin>,
+    pub(crate) side: Option<SourceSide>,
+    pub(crate) redactor: &'a Redactor,
+}
+
 /// Normalizes one report. `name` is the file name shown in the result; `format` is the declared
 /// format of an expected report (detected when `None`); `origin` binds an authenticated one.
 pub fn import_as(
@@ -153,14 +172,37 @@ pub fn import_as(
     format: Option<CiFormat>,
     origin: Option<CiOrigin>,
 ) -> Result<CiFacts, CiError> {
-    let format = format
+    import_with_options(
+        snapshot,
+        name,
+        text,
+        ImportOptions {
+            manifest,
+            format,
+            origin,
+            side: None,
+            redactor: Redactor::builtin(),
+        },
+    )
+}
+
+/// Normalizes one report with an optional explicit [`SourceSide`] binding and custom [`Redactor`].
+pub(crate) fn import_with_options(
+    snapshot: &LocalSnapshot,
+    name: &str,
+    text: &str,
+    opts: ImportOptions<'_>,
+) -> Result<CiFacts, CiError> {
+    let format = opts
+        .format
         .or_else(|| detect(text))
         .ok_or_else(|| CiError::UnknownFormat(name.to_owned()))?;
     let report = Path::new(name)
         .file_name()
         .map_or_else(|| name.to_owned(), |n| n.to_string_lossy().into_owned());
     let mut facts = CiFacts::new(snapshot.snapshot.id.clone(), format, report);
-    facts.manifest = manifest.cloned();
+    facts.manifest = opts.manifest.cloned();
+    facts.side = opts.side;
     match format {
         CiFormat::CargoJson => cargo::parse(text, &mut facts),
         CiFormat::Junit => junit::parse(text, &mut facts)?,
@@ -168,7 +210,9 @@ pub fn import_as(
         CiFormat::GitlabCodeQuality => findings::code_quality(text, &mut facts)?,
         CiFormat::Lcov => coverage::lcov(text, &mut facts)?,
         CiFormat::Cobertura => coverage::cobertura(text, &mut facts)?,
-        CiFormat::SychManifest => outcomes::parse(text, &mut facts)?,
+        CiFormat::SychManifest => {
+            outcomes::parse(text, &snapshot.snapshot, &mut facts, opts.redactor)?;
+        }
         CiFormat::GoTestJson => golang::test_json(text, &mut facts)?,
         CiFormat::GoCover => golang::cover(text, root_module(snapshot).as_deref(), &mut facts)?,
         CiFormat::GoVetJson => golang::vet_json(text, &mut facts)?,
@@ -176,20 +220,29 @@ pub fn import_as(
         CiFormat::KubernetesRendered => kubernetes::parse(text, &mut facts)?,
         CiFormat::DbSchemaSnapshot => db_schema::parse_snapshot(text, &mut facts)?,
         CiFormat::DbModelManifest => db_schema::parse_manifest(text, &mut facts)?,
+        CiFormat::RuntimeObservation => {
+            runtime_obs::parse(text, &snapshot.snapshot, &mut facts, opts.redactor)?;
+        }
     }
-    facts.origin = origin;
+    facts.origin = opts.origin;
     if facts.manifest.is_none() && facts.origin.is_none() {
         facts.limitations.push(format!(
             "{UNBOUND}: no CI manifest, so toolchain, features, target and tested commit are unknown"
         ));
     }
 
-    tracing::info!(report = %facts.report, format = ?format, bound = facts.bound_to(&snapshot.snapshot), diagnostics = facts.diagnostics.len(), tests = facts.tests.len(), "CI report imported");
+    tracing::info!(report = %facts.report, format = ?format, side = ?opts.side, bound = facts.bound_to(&snapshot.snapshot), diagnostics = facts.diagnostics.len(), tests = facts.tests.len(), "CI report imported");
     if facts.bound_to(&snapshot.snapshot) {
         for d in &mut facts.diagnostics {
             d.code_ref = repo_suffixes(&d.path)
                 .find_map(|p| snapshot.code_ref(SourceSide::Head, &p, d.line, d.line).ok());
         }
+    } else if opts.side == Some(SourceSide::DiffBase) {
+        facts.limitations.push(
+            "DIFF_BASE: the report observed diff_base rather than head; it cannot satisfy a \
+             head-bound check"
+                .into(),
+        );
     } else if facts.manifest.is_some() || facts.origin.is_some() {
         facts.limitations.push(format!(
             "{STALE}: the report tested another commit or an unproven checkout; its locations \

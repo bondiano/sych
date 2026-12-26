@@ -7,8 +7,9 @@ use std::{fs, io, mem};
 
 use anyhow::Context;
 
+use sych_adapters::execution::{self, DockerRunner};
 use sych_adapters::git::{LocalHead, LocalSnapshot};
-use sych_adapters::{error_contract, execution, invariants, rule_checks as adapter_checks, syntax};
+use sych_adapters::{error_contract, invariants, rule_checks as adapter_checks, syntax};
 use sych_core::analysis::Discovered;
 use sych_core::analysis::intent::{clean_intent, strip_intent_controls};
 use sych_core::architecture::ArchitectureFacts;
@@ -23,10 +24,11 @@ use sych_core::model::{
 };
 use sych_core::project_review::{ScipFileSignal, scip_signals};
 use sych_core::rule_checks::{RuleCheckFacts, RuleChecksInput, ScipProject, evaluate_rule_checks};
+use sych_core::runtime_obs::ObservationComparison;
 use sych_core::scan::scan;
 use sych_core::{
     Candidate, CiFacts, Coverage, Evidence, FileChange, PolicySnapshot, PolicySource,
-    Recommendation, ReviewResult, RunFacts, SchemaVersion, SnapshotHeadKind, SourceSide,
+    Recommendation, Redactor, ReviewResult, RunFacts, SchemaVersion, SnapshotHeadKind, SourceSide,
     SyntaxFacts, Timestamp, is_migration_path, plan, redact,
 };
 use sych_core::{deploy, effects};
@@ -144,23 +146,25 @@ fn collect_execution_ci(
     effective: &EffectiveConfig,
     routed: &mut routing::RoutedPlan,
     allow_execution: bool,
-) -> (Vec<CiFacts>, Vec<String>) {
+    redactor: &Redactor,
+) -> (Vec<CiFacts>, Vec<ObservationComparison>, Vec<String>) {
     let profiles = args
         .execution
         .as_ref()
         .unwrap_or(&effective.server.execution);
-    let (executed, refused, attempted) = match (&routed.execution, allow_execution) {
+    let (executed, comparisons, refused, attempted) = match (&routed.execution, allow_execution) {
         (routing::ExecutionPlan::Run(checks), true) if args.comparison.fork => {
             let refused = execution::refused_for_fork(profiles, checks);
             let attempted = refused.len();
-            (Vec::new(), refused, attempted)
+            (Vec::new(), Vec::new(), refused, attempted)
         }
         (routing::ExecutionPlan::Run(checks), true) => {
             let attempted = execution::selected_checks(profiles, checks).len();
-            let (facts, gaps) = execution::run_profiles(snap, profiles, checks);
-            (facts, gaps, attempted)
+            let runner = args.isolated_runner.as_deref().unwrap_or(&DockerRunner);
+            let out = execution::run_profiles_with_runner(snap, profiles, checks, redactor, runner);
+            (out.facts, out.comparisons, out.gaps, attempted)
         }
-        _ => (Vec::new(), Vec::new(), 0),
+        _ => (Vec::new(), Vec::new(), Vec::new(), 0),
     };
     let succeeded = attempted.saturating_sub(refused.len());
     routing::apply_execution_outcome(args, effective, succeeded, &refused, routed);
@@ -170,14 +174,15 @@ fn collect_execution_ci(
         .cloned()
         .chain(refused.iter().map(ToString::to_string))
         .collect();
-    (executed, ci_gaps)
+    (executed, comparisons, ci_gaps)
 }
 
 /// Flags steering optional fact-collection stages in [`derived_facts`].
 #[derive(Clone, Copy)]
-struct FactOptions {
+struct FactOptions<'a> {
     allow_execution: bool,
     need_project_scip: bool,
+    redactor: &'a Redactor,
 }
 
 fn collect_architecture_facts(
@@ -278,15 +283,21 @@ fn derived_facts(
     effective: &EffectiveConfig,
     syntax: Vec<SyntaxFacts>,
     routed: &mut routing::RoutedPlan,
-    options: FactOptions,
+    options: FactOptions<'_>,
     now: Timestamp,
 ) -> anyhow::Result<Collected> {
     let mut ci = ci::import(snap, &args.ci_facts, args.ci_manifest.as_deref())?;
     ci.extend(args.ci_imported.iter().cloned());
     // Off unless the server allows profiles and the routed depth requests execution;
     // a refused or failed check is a task gap (never launched during `--estimate`).
-    let (executed, mut ci_gaps) =
-        collect_execution_ci(args, snap, effective, routed, options.allow_execution);
+    let (executed, runtime_comparisons, mut ci_gaps) = collect_execution_ci(
+        args,
+        snap,
+        effective,
+        routed,
+        options.allow_execution,
+        options.redactor,
+    );
     ci.extend(executed);
     let mut ci_checks = args.ci_checks.clone();
     collect_remote_ci_checks(args, snap, effective, &mut ci_checks, &mut ci_gaps, now);
@@ -361,6 +372,7 @@ fn derived_facts(
         error_contracts,
         deploy_context,
         invariants: None,
+        runtime_comparisons,
         schema_refs: schema::schema_refs(snap),
     };
     facts.invariants = collect_invariants(args, snap, effective, routed, &facts);
@@ -825,6 +837,11 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         Some(fake) => fake.script(&snap, now).map_err(invalid_fake)?,
         None => Scripted::default(),
     };
+    let redactor = effective
+        .server
+        .redaction
+        .redactor()
+        .map_err(Failure::invalid)?;
     let deep_before_facts = routed.passes.deep_roles;
     let need_project_scip = args.project.is_some() && model.is_some();
     let (mut facts, rule_check_facts, scip_map, mut derived, external, ci_gaps) = derived_facts(
@@ -836,6 +853,7 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         FactOptions {
             allow_execution: !matches!(args.gate, Gate::Estimate),
             need_project_scip,
+            redactor: &redactor,
         },
         now,
     )
@@ -957,11 +975,6 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         unreviewed = plan.unreviewed.len(),
         "plan fixed"
     );
-    let redactor = effective
-        .server
-        .redaction
-        .redactor()
-        .map_err(Failure::invalid)?;
     let resolved_intent = intent(args, &snap)?.map(|raw| {
         let stripped = strip_intent_controls(&raw);
         redactor.redact(&stripped).into_owned()
@@ -1091,6 +1104,7 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         error_contract_facts: saved.facts.error_contracts,
         deploy_context_facts: saved.facts.deploy_context,
         invariant_facts: saved.facts.invariants,
+        runtime_comparisons: saved.facts.runtime_comparisons,
         context_packets: saved.packets,
         review_result: saved.result,
     };

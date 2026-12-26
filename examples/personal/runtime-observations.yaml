@@ -1,0 +1,29 @@
+# Example server config with an opt-in structured runtime observation profile (#367).
+# Keep `execution.enabled: false` until an operator explicitly approves the pinned image and script.
+schema_version: 1
+mode: personal
+
+storage:
+  database_url_env: SYCH_DATABASE_URL
+  artifact_store:
+    kind: local
+    path: "./.sych-data/artifacts"
+
+execution:
+  enabled: false
+  allowed_profiles: [checkout-obs]
+  profiles:
+    checkout-obs:
+      image: "alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc"
+      executable: /bin/sh
+      args:
+        - -eu
+        - { param: fixture, one_of: [scripts/observe-checkout.sh] }
+      timeout_seconds: 60
+      report: runtime_observation
+      compare_base: true
+      structured_observations: true
+      seed: "checkout-v1"
+      memory_mb: 512
+      cpu_millis: 1000
+      pids: 64

@@ -1,0 +1,251 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RuntimeObservationReport",
+  "description": "Versioned runtime observation report produced by one isolated run on one side.",
+  "type": "object",
+  "properties": {
+    "identity": {
+      "$ref": "#/$defs/ObservationIdentity"
+    },
+    "observations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ScenarioObservation"
+      }
+    },
+    "schema_version": {
+      "$ref": "#/$defs/SchemaVersion"
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "truncation_notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "identity"
+  ],
+  "$defs": {
+    "GitObjectId": {
+      "type": "string",
+      "pattern": "^(sha1:[0-9a-f]{40}|sha256:[0-9a-f]{64})$"
+    },
+    "ObservationIdentity": {
+      "description": "Provenance binding one runtime observation report to a single side and execution context.",
+      "type": "object",
+      "properties": {
+        "commit_oid": {
+          "description": "Actual Git commit observed (`DIFF_BASE` commit or `HEAD` commit).",
+          "$ref": "#/$defs/GitObjectId"
+        },
+        "environment_digest": {
+          "description": "Canonical SHA-256 digest of the execution environment and isolation bounds.",
+          "$ref": "#/$defs/Sha256Digest"
+        },
+        "input_digest": {
+          "description": "Canonical SHA-256 digest of the profile invocation and scenario input.",
+          "$ref": "#/$defs/Sha256Digest"
+        },
+        "profile_name": {
+          "description": "Approved execution profile name.",
+          "type": "string"
+        },
+        "runner_image_digest": {
+          "description": "Pinned container image reference (`name@sha256:...`).",
+          "type": "string"
+        },
+        "scenario_id": {
+          "description": "Stable scenario identifier within the check profile.",
+          "type": "string"
+        },
+        "seed": {
+          "description": "Deterministic seed supplied to or recorded by the fixture runner, when set.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "side": {
+          "description": "Reviewed side (`DiffBase` or `Head`); base and head identities stay strictly distinct.",
+          "$ref": "#/$defs/SourceSide"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "commit_oid",
+        "side",
+        "scenario_id",
+        "input_digest",
+        "profile_name",
+        "runner_image_digest",
+        "environment_digest"
+      ]
+    },
+    "ObservedEvent": {
+      "description": "One ordered event emitted by a runtime fixture.",
+      "type": "object",
+      "properties": {
+        "attributes": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ScalarValue"
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "ScalarValue": {
+      "description": "Typed scalar value captured by a structured runtime fixture.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "null"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "bool"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "integer"
+            },
+            "value": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "description": "Validated finite decimal representation (string-encoded for exact cross-language equality).",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "decimal"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "description": "Bounded, redacted UTF-8 text.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "text"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        }
+      ]
+    },
+    "ScenarioObservation": {
+      "description": "Named scalar values and ordered event sequence collected for one observation ID.",
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ObservedEvent"
+          }
+        },
+        "exit_code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "id": {
+          "type": "string"
+        },
+        "scalars": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ScalarValue"
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "truncation_notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    },
+    "SchemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "Sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "SourceSide": {
+      "type": "string",
+      "enum": [
+        "DIFF_BASE",
+        "HEAD",
+        "TARGET_TIP"
+      ]
+    }
+  }
+}

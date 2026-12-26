@@ -155,6 +155,20 @@ impl Redactor {
             Cow::Owned(assigned)
         }
     }
+
+    /// Redacts a structured key/value field: redacts secret-like values in `value`, and replaces
+    /// the entire value when `key` names a secret (e.g. `api_key`, `password`, `token`).
+    pub fn redact_field<'t>(&self, key: &str, value: &'t str) -> Cow<'t, str> {
+        let lowered = key.trim().to_ascii_lowercase();
+        if !value.trim().is_empty()
+            && !value.starts_with(MARK)
+            && is_secret_key_name(&lowered, &self.keys)
+        {
+            return Cow::Owned(MARK.to_owned());
+        }
+
+        self.redact(value)
+    }
 }
 
 fn redact_matches(re: &Regex, text: &str) -> String {

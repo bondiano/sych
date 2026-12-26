@@ -132,6 +132,11 @@ pub fn build_with_config(
     view.policy = Some(clean_policy(report, redactor));
     view.evidence = clean_evidence(&report.evidence, redactor);
     view.architecture = clean_architecture(&report.architecture_facts, redactor);
+    view.runtime_comparisons = report
+        .runtime_comparisons
+        .iter()
+        .map(|cmp| cmp.clean(redactor))
+        .collect();
     for finding in &mut view.findings {
         if let Some(preview) = previews.remove(&finding.id) {
             finding.suggested_patch = preview.patch;

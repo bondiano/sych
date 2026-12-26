@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use sych_adapters::execution::IsolatedRunner;
 use sych_adapters::github::Secret;
 use sych_core::analysis::{Discovered, PriorRevisionContext};
 use sych_core::config::{CheckRequest, Execution, RuleException, RunMode};
@@ -44,6 +45,8 @@ pub struct Request {
     pub checks: Vec<CheckRequest>,
     /// Execution profiles of one eval case instead of the server's.
     pub execution: Option<Execution>,
+    /// Optional runner seam override for deterministic tests; production always uses Docker.
+    pub isolated_runner: Option<Arc<dyn IsolatedRunner>>,
     /// The extra high-risk search; only `eval measure` turns it off, for baseline B.
     pub risk_audit: bool,
     /// Candidate verification; only `eval measure` turns it off, for baseline A.
@@ -128,6 +131,7 @@ impl Request {
             ci_manifest: None,
             checks: Vec::new(),
             execution: None,
+            isolated_runner: None,
             risk_audit: true,
             verify: true,
             ci_imported: Vec::new(),

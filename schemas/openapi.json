@@ -1048,6 +1048,51 @@
         ],
         "type": "object"
       },
+      "ComparisonGap": {
+        "additionalProperties": false,
+        "description": "Concrete gap explaining why a pair of observations could not be compared completely.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ComparisonGapCode"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "observation_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "ComparisonGapCode": {
+        "description": "Specific reason a `DIFF_BASE` vs `HEAD` comparison is incomplete or incompatible.",
+        "enum": [
+          "MISSING_BASE",
+          "MISSING_HEAD",
+          "BASE_EXECUTION_FAILED",
+          "BASE_PARSE_FAILED",
+          "HEAD_EXECUTION_FAILED",
+          "HEAD_PARSE_FAILED",
+          "INVALID_SIDE_BINDING",
+          "SCENARIO_MISMATCH",
+          "PROFILE_MISMATCH",
+          "RUNNER_IMAGE_MISMATCH",
+          "INPUT_DIGEST_MISMATCH",
+          "ENVIRONMENT_DIGEST_MISMATCH",
+          "SEED_MISMATCH",
+          "DUPLICATE_OBSERVATION_ID",
+          "MISSING_BASE_OBSERVATION",
+          "MISSING_HEAD_OBSERVATION"
+        ],
+        "type": "string"
+      },
       "ComparisonMode": {
         "description": "How `diff_base` was chosen; never an arbitrary commit.",
         "oneOf": [
@@ -2492,6 +2537,67 @@
           "OBSERVED_TRANSITION"
         ],
         "type": "string"
+      },
+      "EventDiffKind": {
+        "description": "Whether two differing event sequences hold the same multiset in a new order or changed content.",
+        "oneOf": [
+          {
+            "const": "ORDER_CHANGED",
+            "description": "Identical event multiset emitted in a different order.",
+            "type": "string"
+          },
+          {
+            "const": "CONTENT_CHANGED",
+            "description": "Events were added, removed, or changed in name or attributes.",
+            "type": "string"
+          }
+        ]
+      },
+      "EventSequenceDiff": {
+        "additionalProperties": false,
+        "description": "Bounded diff between two ordered event sequences.",
+        "properties": {
+          "base_events": {
+            "items": {
+              "$ref": "#/components/schemas/ObservedEvent"
+            },
+            "type": "array"
+          },
+          "base_len": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_divergent_index": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "head_events": {
+            "items": {
+              "$ref": "#/components/schemas/ObservedEvent"
+            },
+            "type": "array"
+          },
+          "head_len": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EventDiffKind"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "first_divergent_index",
+          "base_len",
+          "head_len"
+        ],
+        "type": "object"
       },
       "Evidence": {
         "properties": {
@@ -4361,6 +4467,220 @@
         ],
         "type": "object"
       },
+      "ObservationComparison": {
+        "additionalProperties": false,
+        "description": "Stored and rendered comparison of one `DIFF_BASE` vs `HEAD` observation pair.",
+        "properties": {
+          "base_evidence_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "base_identity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ObservationIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diffs": {
+            "items": {
+              "$ref": "#/components/schemas/ObservationDiff"
+            },
+            "type": "array"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/ComparisonGap"
+            },
+            "type": "array"
+          },
+          "head_evidence_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "head_identity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ObservationIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schema_version": {
+            "$ref": "#/components/schemas/SchemaVersion"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ObservationComparisonStatus"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "truncation_notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "schema_version",
+          "status"
+        ],
+        "type": "object"
+      },
+      "ObservationComparisonStatus": {
+        "description": "Outcome of comparing one `DIFF_BASE` and `HEAD` structured observation pair.",
+        "oneOf": [
+          {
+            "const": "IDENTICAL",
+            "description": "Both sides matched identities, contained no gaps, and produced identical values and order.",
+            "type": "string"
+          },
+          {
+            "const": "CHANGED",
+            "description": "Both sides were comparable and differed in exit code, scalars, or event sequence/order.",
+            "type": "string"
+          },
+          {
+            "const": "INCOMPLETE",
+            "description": "One side was missing/unparseable, identities mismatched, or observations had gaps.",
+            "type": "string"
+          }
+        ]
+      },
+      "ObservationDiff": {
+        "additionalProperties": false,
+        "description": "Bounded differences found on one matched observation ID.",
+        "properties": {
+          "event_diff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventSequenceDiff"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exit_code_base": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "exit_code_head": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "observation_id": {
+            "type": "string"
+          },
+          "scalar_diffs": {
+            "items": {
+              "$ref": "#/components/schemas/ScalarDiff"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "truncation_notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "observation_id"
+        ],
+        "type": "object"
+      },
+      "ObservationIdentity": {
+        "additionalProperties": false,
+        "description": "Provenance binding one runtime observation report to a single side and execution context.",
+        "properties": {
+          "commit_oid": {
+            "$ref": "#/components/schemas/GitObjectId",
+            "description": "Actual Git commit observed (`DIFF_BASE` commit or `HEAD` commit)."
+          },
+          "environment_digest": {
+            "$ref": "#/components/schemas/Sha256Digest",
+            "description": "Canonical SHA-256 digest of the execution environment and isolation bounds."
+          },
+          "input_digest": {
+            "$ref": "#/components/schemas/Sha256Digest",
+            "description": "Canonical SHA-256 digest of the profile invocation and scenario input."
+          },
+          "profile_name": {
+            "description": "Approved execution profile name.",
+            "type": "string"
+          },
+          "runner_image_digest": {
+            "description": "Pinned container image reference (`name@sha256:...`).",
+            "type": "string"
+          },
+          "scenario_id": {
+            "description": "Stable scenario identifier within the check profile.",
+            "type": "string"
+          },
+          "seed": {
+            "description": "Deterministic seed supplied to or recorded by the fixture runner, when set.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "side": {
+            "$ref": "#/components/schemas/SourceSide",
+            "description": "Reviewed side (`DiffBase` or `Head`); base and head identities stay strictly distinct."
+          }
+        },
+        "required": [
+          "commit_oid",
+          "side",
+          "scenario_id",
+          "input_digest",
+          "profile_name",
+          "runner_image_digest",
+          "environment_digest"
+        ],
+        "type": "object"
+      },
+      "ObservedEvent": {
+        "additionalProperties": false,
+        "description": "One ordered event emitted by a runtime fixture.",
+        "properties": {
+          "attributes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ScalarValue"
+            },
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "Overview": {
         "description": "What every tour of the result must show, whatever its route.",
         "properties": {
@@ -5671,6 +5991,13 @@
             ],
             "description": "Selection provenance, continuation state, and advisory synthesis of a `--project` model run."
           },
+          "runtime_comparisons": {
+            "description": "Bounded structured runtime observation comparisons (`DIFF_BASE` vs `HEAD`), when collected.",
+            "items": {
+              "$ref": "#/components/schemas/ObservationComparison"
+            },
+            "type": "array"
+          },
           "schema_version": {
             "$ref": "#/components/schemas/SchemaVersion"
           }
@@ -6602,6 +6929,159 @@
           "unknown_cost_attempts"
         ],
         "type": "object"
+      },
+      "ScalarDiff": {
+        "description": "Difference on one named scalar field between `DIFF_BASE` and `HEAD`.",
+        "oneOf": [
+          {
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "head": {
+                "$ref": "#/components/schemas/ScalarValue"
+              },
+              "kind": {
+                "const": "added",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "field",
+              "head"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "base": {
+                "$ref": "#/components/schemas/ScalarValue"
+              },
+              "field": {
+                "type": "string"
+              },
+              "kind": {
+                "const": "removed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "field",
+              "base"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "base": {
+                "$ref": "#/components/schemas/ScalarValue"
+              },
+              "field": {
+                "type": "string"
+              },
+              "head": {
+                "$ref": "#/components/schemas/ScalarValue"
+              },
+              "kind": {
+                "const": "changed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "field",
+              "base",
+              "head"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ScalarValue": {
+        "description": "Typed scalar value captured by a structured runtime fixture.",
+        "oneOf": [
+          {
+            "properties": {
+              "type": {
+                "const": "null",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "bool",
+                "type": "string"
+              },
+              "value": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "integer",
+                "type": "string"
+              },
+              "value": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Validated finite decimal representation (string-encoded for exact cross-language equality).",
+            "properties": {
+              "type": {
+                "const": "decimal",
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Bounded, redacted UTF-8 text.",
+            "properties": {
+              "type": {
+                "const": "text",
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "SchemaCheckRequest": {
         "additionalProperties": false,

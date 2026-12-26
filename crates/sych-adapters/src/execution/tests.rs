@@ -1,9 +1,15 @@
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use sych_core::config::ProfileArg;
+use sych_core::config::{ExecutionProfile, ProfileArg};
 use sych_core::invariants::{FocusedTestSpec, InvariantDomain};
-use sych_core::{CiFormat, TestStatus};
+use sych_core::runtime_obs::{
+    ComparisonGapCode, ObservationComparisonStatus, ScalarDiff, ScalarValue,
+};
+use sych_core::{CiFormat, CiTest, TestStatus};
 
 use super::*;
 use crate::git::SnapshotRequest;
@@ -66,6 +72,8 @@ fn execution(args: Vec<ProfileArg>) -> Execution {
         cpu_millis: 500,
         pids: 64,
         compare_base: false,
+        structured_observations: false,
+        seed: None,
     };
     Execution {
         enabled: true,
@@ -298,4 +306,218 @@ fn a_retry_trace_on_base_and_head_names_the_broken_event_order() {
         f.limitations
     );
     assert!(f.bound_to(&snap.snapshot));
+}
+
+#[derive(Default)]
+struct CountingRunner {
+    calls: AtomicUsize,
+    head_stdout: Option<Result<String, String>>,
+    base_stdout: Option<Result<String, String>>,
+}
+
+impl IsolatedRunner for CountingRunner {
+    fn run_side(&self, req: &SideRunRequest<'_>) -> Result<SideRunOutput, String> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let side_env = req
+            .env
+            .iter()
+            .find(|(k, _)| k == "SYCH_OBSERVATION_SIDE")
+            .map(|(_, v)| v.as_str());
+        let commit_env = req
+            .env
+            .iter()
+            .find(|(k, _)| k == "SYCH_OBSERVATION_COMMIT")
+            .map(|(_, v)| v.as_str());
+        match req.side {
+            SourceSide::Head => {
+                assert_eq!(side_env, Some("head"));
+                assert_eq!(commit_env, Some(req.snapshot.snapshot.head.hex()));
+                let stdout = self
+                    .head_stdout
+                    .clone()
+                    .unwrap_or_else(|| Ok(String::new()))?;
+                Ok(SideRunOutput {
+                    stdout,
+                    exit: None,
+                    left_out: 0,
+                })
+            }
+            SourceSide::DiffBase => {
+                assert_eq!(side_env, Some("diff_base"));
+                assert_eq!(commit_env, Some(req.snapshot.snapshot.diff_base.hex()));
+                let stdout = self
+                    .base_stdout
+                    .clone()
+                    .unwrap_or_else(|| Ok(String::new()))?;
+                Ok(SideRunOutput {
+                    stdout,
+                    exit: None,
+                    left_out: 0,
+                })
+            }
+            SourceSide::TargetTip => unreachable!("unexpected side"),
+        }
+    }
+}
+
+fn structured_execution(format: CiFormat, structured: bool, compare_base: bool) -> Execution {
+    let mut e = execution(vec![ProfileArg::Literal("run".into())]);
+    let p = e.profiles.get_mut("outcomes").expect("profile");
+    p.report = Some(format);
+    p.compare_base = compare_base;
+    p.structured_observations = structured;
+    p.seed = Some("seed-1".into());
+    e
+}
+
+#[test]
+fn structured_observations_keep_base_and_head_distinct_and_redact_secrets() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let snap = snapshot(dir.path());
+    let exec = structured_execution(CiFormat::RuntimeObservation, true, true);
+    let base_json = r#"{"schema_version":1,"scenario_id":"checkout","observations":[{"id":"o1","exit_code":0,"scalars":{"order_total":900,"api_key":"secret-token-12345"},"events":["price","create"]}]}"#;
+    let head_json = r#"{"schema_version":1,"scenario_id":"checkout","observations":[{"id":"o1","exit_code":0,"scalars":{"order_total":1000,"api_key":"secret-token-67890"},"events":["price","create"]}]}"#;
+
+    let runner = CountingRunner {
+        head_stdout: Some(Ok(head_json.into())),
+        base_stdout: Some(Ok(base_json.into())),
+        ..CountingRunner::default()
+    };
+    let out = run_profiles_with_runner(&snap, &exec, &[], Redactor::builtin(), &runner);
+    assert_eq!(out.gaps, Vec::new());
+    assert_eq!(out.facts.len(), 2, "head and base facts stay separate");
+    let head_f = out
+        .facts
+        .iter()
+        .find(|f| f.side == Some(SourceSide::Head))
+        .expect("head fact");
+    let base_f = out
+        .facts
+        .iter()
+        .find(|f| f.side == Some(SourceSide::DiffBase))
+        .expect("base fact");
+    assert!(head_f.bound_to(&snap.snapshot));
+    assert!(head_f.head_bound());
+    assert!(
+        !base_f.bound_to(&snap.snapshot) && !base_f.head_bound(),
+        "base evidence can never satisfy a head-bound check"
+    );
+    assert_eq!(
+        base_f.manifest.as_ref().map(|m| m.tested_oid.as_str()),
+        Some(snap.snapshot.diff_base.hex())
+    );
+    assert_eq!(
+        head_f.manifest.as_ref().map(|m| m.tested_oid.as_str()),
+        Some(snap.snapshot.head.hex())
+    );
+
+    let cmp = &out.comparisons[0];
+    assert_eq!(cmp.status, ObservationComparisonStatus::Changed);
+    assert_eq!(cmp.base_evidence_id, Some(base_f.evidence_id()));
+    assert_eq!(cmp.head_evidence_id, Some(head_f.evidence_id()));
+    assert_ne!(cmp.base_evidence_id, cmp.head_evidence_id);
+    assert_eq!(
+        cmp.diffs[0].scalar_diffs,
+        vec![ScalarDiff::Changed {
+            field: "order_total".into(),
+            base: ScalarValue::Integer(900),
+            head: ScalarValue::Integer(1000),
+        }],
+        "secret api_key values must both redact to [REDACTED] and never leak"
+    );
+    let dumped = serde_json::to_string(&out.comparisons).expect("json");
+    assert!(!dumped.contains("secret-token-"), "{dumped}");
+}
+
+#[test]
+fn structured_base_failures_keep_head_usable_and_legacy_and_refusals_hold() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let snap = snapshot(dir.path());
+    let exec = structured_execution(CiFormat::RuntimeObservation, true, true);
+    let head_json = r#"{"schema_version":1,"scenario_id":"checkout","observations":[{"id":"o1","exit_code":0,"scalars":{"order_total":1000},"events":["price","create"]}]}"#;
+
+    let base_fail = CountingRunner {
+        head_stdout: Some(Ok(head_json.into())),
+        base_stdout: Some(Err("docker failed to start base".into())),
+        ..CountingRunner::default()
+    };
+    let out_fail = run_profiles_with_runner(&snap, &exec, &[], Redactor::builtin(), &base_fail);
+    assert_eq!(out_fail.facts.len(), 1);
+    assert!(out_fail.facts[0].bound_to(&snap.snapshot));
+    assert_eq!(
+        out_fail.comparisons[0].status,
+        ObservationComparisonStatus::Incomplete
+    );
+    assert_eq!(
+        out_fail.comparisons[0].gaps[0].code,
+        ComparisonGapCode::BaseExecutionFailed
+    );
+    assert_eq!(
+        out_fail.comparisons[0].head_evidence_id,
+        Some(out_fail.facts[0].evidence_id())
+    );
+    assert!(out_fail.comparisons[0].base_evidence_id.is_none());
+
+    let base_bad = CountingRunner {
+        head_stdout: Some(Ok(head_json.into())),
+        base_stdout: Some(Ok("{not valid json".into())),
+        ..CountingRunner::default()
+    };
+    let out_bad = run_profiles_with_runner(&snap, &exec, &[], Redactor::builtin(), &base_bad);
+    assert_eq!(out_bad.facts.len(), 1);
+    assert!(out_bad.facts[0].bound_to(&snap.snapshot));
+    assert_eq!(
+        out_bad.comparisons[0].gaps[0].code,
+        ComparisonGapCode::BaseParseFailed
+    );
+
+    let disabled_runner = CountingRunner::default();
+    let off = Execution::default();
+    let _ = run_profiles_with_runner(
+        &snap,
+        &off,
+        &[CheckRequest {
+            profile: "outcomes".into(),
+            params: BTreeMap::new(),
+        }],
+        Redactor::builtin(),
+        &disabled_runner,
+    );
+    let _ = run_profiles_with_runner(
+        &snap,
+        &exec,
+        &[CheckRequest {
+            profile: "unapproved".into(),
+            params: BTreeMap::new(),
+        }],
+        Redactor::builtin(),
+        &disabled_runner,
+    );
+    assert_eq!(
+        disabled_runner.calls.load(Ordering::SeqCst),
+        0,
+        "disabled execution and unapproved profiles must launch zero processes"
+    );
+
+    let legacy_exec = structured_execution(CiFormat::SychManifest, false, true);
+    let legacy_runner = CountingRunner {
+        head_stdout: Some(Ok(
+            r#"{"schema_version":1,"commands":[{"name":"ok","exit_code":0}]}"#.into(),
+        )),
+        base_stdout: Some(Ok(
+            r#"{"schema_version":1,"commands":[{"name":"ok","exit_code":0}]}"#.into(),
+        )),
+        ..CountingRunner::default()
+    };
+    let legacy_out = run_profiles_with_runner(
+        &snap,
+        &legacy_exec,
+        &[],
+        Redactor::builtin(),
+        &legacy_runner,
+    );
+    assert_eq!(legacy_out.comparisons, Vec::new());
+    assert_eq!(legacy_out.facts.len(), 1);
+    assert!(legacy_out.facts[0].side.is_none());
+    assert!(legacy_out.facts[0].runtime_observations.is_none());
 }

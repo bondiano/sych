@@ -30,6 +30,8 @@ pub fn enabled_docker_execution() -> Execution {
                 cpu_millis: 500,
                 pids: 64,
                 compare_base: true,
+                structured_observations: false,
+                seed: None,
             },
         )]),
     }

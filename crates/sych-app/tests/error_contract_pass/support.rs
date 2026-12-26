@@ -323,6 +323,7 @@ fn prepare_inputs(
         error_contracts: ec,
         deploy_context: None,
         invariants: None,
+        runtime_comparisons: Vec::new(),
         schema_refs: Vec::new(),
     };
     (effective, policy_snap, facts, derived, external)
@@ -408,6 +409,7 @@ fn finish_report(parts: ReportParts<'_>, outcome: &Outcome) -> (ReviewResult, Re
         error_contract_facts: parts.facts.error_contracts,
         deploy_context_facts: parts.facts.deploy_context,
         invariant_facts: parts.facts.invariants,
+        runtime_comparisons: parts.facts.runtime_comparisons,
         context_packets: parts.packets,
         review_result: result.clone(),
     };

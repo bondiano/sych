@@ -48,6 +48,14 @@ pub struct ExecutionProfile {
     /// failure/retry/cancel trace shows what the change broke rather than what was broken.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub compare_base: bool,
+    /// Opt-in structured runtime observations (named scalars and ordered events) bound to each
+    /// side's commit and compared in `sych-core`. Omitted when false to keep existing configs
+    /// and policy hashes identical.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub structured_observations: bool,
+    /// Optional deterministic seed passed as `SYCH_OBSERVATION_SEED` to structured fixtures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<String>,
 }
 
 const fn memory_mb() -> u32 {
@@ -227,6 +235,25 @@ impl Execution {
                 out.push((
                     format!("execution.profiles.{name}.compare_base"),
                     "needs a report to compare",
+                ));
+            }
+
+            if p.structured_observations
+                && !matches!(
+                    p.report,
+                    Some(CiFormat::SychManifest | CiFormat::RuntimeObservation)
+                )
+            {
+                out.push((
+                    format!("execution.profiles.{name}.structured_observations"),
+                    "requires report to be sych_manifest or runtime_observation",
+                ));
+            }
+
+            if p.seed.as_deref().is_some_and(|s| s.trim().is_empty()) {
+                out.push((
+                    format!("execution.profiles.{name}.seed"),
+                    "must not be empty when set",
                 ));
             }
 

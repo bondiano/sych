@@ -5,17 +5,24 @@ use std::fmt::Write;
 use super::Context;
 use crate::model::DataBlock;
 use crate::{
-    BindingKind, CiFacts, Evidence, EvidenceId, EvidenceKind, TestStatus, TrustClass, Validity,
+    BindingKind, CiFacts, Evidence, EvidenceId, EvidenceKind, SourceSide, TestStatus, TrustClass,
+    Validity,
 };
 
 impl Context {
     /// Registers isolated head-bound test execution evidence in `# Evidence ids` and as a DATA
     /// block. Marks the evidence ID as an admissible `ExecutedCounterexample` ONLY when it is a
     /// valid head-bound `Test` record from `DerivedLocal` + `BindingKind::Environment` that
-    /// observed at least one failing/errored test or `BASE_DIFFERS` regression.
+    /// observed at least one failing/errored test or `BASE_DIFFERS` regression. Diff-base
+    /// observations and raw observation diffs alone never unlock `ExecutedCounterexample`.
     pub fn add_executed_test_evidence(&mut self, evidence: &Evidence, facts: &CiFacts) -> bool {
         let runner = facts.runner.as_deref().unwrap_or(facts.report.as_str());
-        let is_isolated_valid = evidence.kind == EvidenceKind::Test
+        let head_bound = facts.side != Some(SourceSide::DiffBase)
+            && facts.head_bound()
+            && evidence.binding.tested_oid.is_some()
+            && evidence.binding.tested_oid == evidence.binding.head_oid;
+        let is_isolated_valid = head_bound
+            && evidence.kind == EvidenceKind::Test
             && evidence.trust_class == TrustClass::DerivedLocal
             && evidence.binding.kind == BindingKind::Environment
             && evidence.validity == Validity::Valid;
