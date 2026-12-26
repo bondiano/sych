@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::architecture::ArchitectureFacts;
 use crate::invariants::InvariantLink;
 use crate::kept_checks::{KeptCheckOrigin, KeptCheckReplayResult};
+use crate::requirements::RequirementsReport;
 use crate::runtime_decision::RuntimeDecision;
 use crate::runtime_obs::ObservationComparison;
 use crate::{
@@ -59,6 +60,9 @@ pub struct ReportView {
     /// Outcomes of replaying active kept regression checks (`#362`), when any ran or were skipped.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept_check_results: Vec<KeptCheckReplayResult>,
+    /// Advisory per-criterion task requirements verification (`#363`), when `--requirements-file` was provided.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requirements_check: Option<RequirementsReport>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -481,6 +485,10 @@ impl ReportView {
                 .iter()
                 .map(|r| r.clean(Redactor::builtin()))
                 .collect(),
+            requirements_check: result
+                .requirements_check
+                .as_ref()
+                .map(|r| r.clean(Redactor::builtin())),
         }
     }
 }

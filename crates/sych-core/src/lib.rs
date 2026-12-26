@@ -42,6 +42,7 @@ pub mod project_review;
 pub mod publication;
 mod reduce;
 mod report_view;
+pub mod requirements;
 mod result;
 pub mod rule_checks;
 pub mod runtime_decision;

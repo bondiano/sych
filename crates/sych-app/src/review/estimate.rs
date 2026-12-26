@@ -97,12 +97,24 @@ pub(super) fn check(
     depth: Option<&ReviewRouting>,
     scope: EstimateScope,
     project_meta: Option<&ProjectReviewMeta>,
+    has_requirements: bool,
 ) -> Result<Option<Estimate>, Failure> {
+    let build = || {
+        let mut estimate = of(plan, routing, budget, depth, scope, project_meta);
+        if has_requirements && routing.is_some() {
+            estimate.calls.push(Calls {
+                pass: "task requirements",
+                up_to: Some(2),
+            });
+        }
+
+        estimate
+    };
     match gate {
         Gate::Run => Ok(None),
-        Gate::Estimate => Ok(Some(of(plan, routing, budget, depth, scope, project_meta))),
+        Gate::Estimate => Ok(Some(build())),
         Gate::Confirm { above, ask } => {
-            let estimate = of(plan, routing, budget, depth, scope, project_meta);
+            let estimate = build();
             if estimate.above(above) && !ask(&estimate) {
                 return Err(Failure::Cancelled(
                     "not confirmed; no model was called and no run was stored".into(),

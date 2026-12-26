@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 use super::body::{agent_prompt, badge, category, details, lines, task};
 use super::prose::prose;
 use super::{Placement, Planned, reason_text, tr};
-use crate::kept_checks::{KeptCheckReplayResult, KeptCheckReplayStatus};
 use crate::model::MODEL_QUOTA_EXHAUSTED;
 use crate::{
     Candidate, Coverage, ExecutionOutcome, Finding, FindingCategory, FindingId, Lifecycle,
@@ -20,9 +19,11 @@ use crate::{
 
 mod lists;
 mod parts;
+mod sections;
 
 use lists::{optional, unknowns};
 pub use parts::{render_summary_parts, summary_part_gone};
+use sections::{kept_checks_section, requirements_section};
 
 /// What the summary needs besides the result.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,6 +145,9 @@ fn render(
     }
 
     kept_checks_section(&mut out, &result.kept_check_results, l);
+    if let Some(req) = &result.requirements_check {
+        requirements_section(&mut out, req, l);
+    }
 
     if quota_exhausted(result) {
         let _ = writeln!(
@@ -220,47 +224,6 @@ fn code_span(text: &str) -> String {
         format!("{ticks} {cleaned} {ticks}")
     } else {
         format!("{ticks}{cleaned}{ticks}")
-    }
-}
-
-fn kept_checks_section(
-    out: &mut String,
-    results: &[KeptCheckReplayResult],
-    language: ReviewLanguage,
-) {
-    if results.is_empty() {
-        return;
-    }
-
-    let _ = writeln!(
-        out,
-        "\n#### {} ({})\n",
-        tr(
-            language,
-            "Kept regression checks",
-            "Сохранённые регрессионные проверки"
-        ),
-        results.len()
-    );
-    for item in results {
-        let status = match item.status {
-            KeptCheckReplayStatus::Passed => "PASSED".to_owned(),
-            KeptCheckReplayStatus::ReintroducedRegression => "REINTRODUCED_REGRESSION".to_owned(),
-            KeptCheckReplayStatus::StaleBaseline => "STALE_BASELINE".to_owned(),
-            KeptCheckReplayStatus::Inconclusive { reason } => format!("INCONCLUSIVE ({reason:?})"),
-            KeptCheckReplayStatus::Skipped { reason } => format!("SKIPPED ({reason:?})"),
-        };
-        let origin = match item.source_change_number {
-            Some(pr) => format!("PR #{pr}, finding `{}`", item.source_finding_id),
-            None => format!("finding `{}`", item.source_finding_id),
-        };
-        let _ = writeln!(
-            out,
-            "- **{status}** `{}` ({origin}): {} — {}",
-            item.check_id,
-            prose(&item.title),
-            prose(&item.detail)
-        );
     }
 }
 

@@ -108,6 +108,7 @@ mod deploy_context;
 mod error_contract;
 mod invariants;
 mod project;
+mod requirements;
 mod runtime_obs;
 
 use architecture::{architecture, explanation};
@@ -117,6 +118,7 @@ use deploy_context::deploy_context;
 use error_contract::error_contracts;
 use invariants::business_invariants;
 use project::{write_markdown_project, write_summary_project};
+use requirements::{write_markdown_requirements, write_summary_requirements};
 use runtime_obs::{kept_checks_markdown, runtime_observations};
 
 /// Bidi overrides and isolates can make reviewed text read differently than it runs.
@@ -245,6 +247,10 @@ pub fn summary(result: &ReviewResult, head_kind: SnapshotHeadKind) -> String {
 
     if let Some(project_meta) = &result.project_review {
         write_summary_project(&mut out, project_meta, &result.findings);
+    }
+
+    if let Some(req) = &result.requirements_check {
+        write_summary_requirements(&mut out, req);
     }
 
     let u = &result.usage_summary;
@@ -901,6 +907,10 @@ pub fn markdown(report: &Report, view: &ReportView) -> String {
         &report.runtime_decisions,
     );
     kept_checks_markdown(&mut out, &r.kept_check_results);
+    if let Some(req) = &view.requirements_check {
+        write_markdown_requirements(&mut out, req, links);
+    }
+
     ci_evidence(&mut out, &report.ci_facts, &report.ci_checks);
     out.push_str("\n## Gaps\n\n");
     list(

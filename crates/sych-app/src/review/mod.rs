@@ -26,6 +26,9 @@ use sych_core::model::{
     AttemptRecord, Limits as ModelLimits, PROJECT_REVIEW_ROLES, Purpose, REVIEW_ROLES,
 };
 use sych_core::project_review::{ScipFileSignal, scip_signals};
+use sych_core::requirements::{
+    MAX_REQUIREMENTS_FILE_BYTES, RequirementsDocument, parse_requirements_markdown,
+};
 use sych_core::rule_checks::{RuleCheckFacts, RuleChecksInput, ScipProject, evaluate_rule_checks};
 use sych_core::runtime_decision::RuntimeDecision;
 use sych_core::runtime_obs::ObservationComparison;
@@ -53,6 +56,7 @@ mod ci_remote;
 mod ci_reuse;
 mod db_schema;
 mod estimate;
+mod eval_helpers;
 mod gaps;
 mod kept_checks;
 mod outcome;
@@ -641,6 +645,33 @@ const MAX_INTENT_FILE_BYTES: u64 = 1 << 20;
 /// `--intent-file`, else `args.intent` (such as a pull request's title and body), else the commit
 /// messages of the change. History that cannot be read leaves no intent rather than failing the
 /// review: intent is optional context.
+fn read_requirements(
+    args: &Request,
+    redactor: &Redactor,
+) -> anyhow::Result<Option<RequirementsDocument>> {
+    let Some(path) = &args.requirements_file else {
+        return Ok(None);
+    };
+    let max_bytes = u64::try_from(MAX_REQUIREMENTS_FILE_BYTES).unwrap_or(65_536);
+    let bytes = fs::metadata(path)
+        .and_then(|m| {
+            if m.len() > max_bytes {
+                Err(io::Error::other(format!("larger than {max_bytes} bytes")))
+            } else {
+                fs::read(path)
+            }
+        })
+        .map_err(|e| Failure::invalid(format!("--requirements-file {}: {e}", path.display())))?;
+    let raw = String::from_utf8_lossy(&bytes);
+    let label = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map_or_else(|| path.display().to_string(), str::to_owned);
+    let doc = parse_requirements_markdown(&label, &raw, redactor)
+        .map_err(|e| Failure::invalid(format!("--requirements-file {}: {e}", path.display())))?;
+    Ok(Some(doc))
+}
+
 fn intent(args: &Request, snap: &LocalSnapshot) -> anyhow::Result<Option<String>> {
     if let Some(path) = &args.intent_file {
         let read = fs::metadata(path)
@@ -984,6 +1015,7 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         (plan, None, BTreeSet::new())
     };
 
+    let requirements = read_requirements(args, &redactor)?;
     let estimate_scope = if args.project.is_some() {
         EstimateScope::Project
     } else {
@@ -997,6 +1029,7 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         routed.routing.as_ref(),
         estimate_scope,
         project_meta.as_ref(),
+        requirements.is_some(),
     )? {
         return Ok(Outcome::Estimated(Box::new(estimate)));
     }
@@ -1156,6 +1189,8 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         cancel_flag,
         kept_check_results,
         kept_check_findings,
+        requirements,
+        redactor: &redactor,
         now,
     };
     let saved =

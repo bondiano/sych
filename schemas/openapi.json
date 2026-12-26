@@ -4721,6 +4721,26 @@
         },
         "type": "object"
       },
+      "LineRange": {
+        "description": "1-based inclusive source line range inside the requirements Markdown file.",
+        "properties": {
+          "end": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "start": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "type": "object"
+      },
       "MaskedFieldAudit": {
         "additionalProperties": false,
         "description": "Audit entry recording every volatile-field masking decision (applied or refused).",
@@ -6583,6 +6603,17 @@
             ],
             "description": "Selection provenance, continuation state, and advisory synthesis of a `--project` model run."
           },
+          "requirements_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequirementsReport"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Advisory per-criterion task requirements verification (`#363`), when `--requirements-file` was provided."
+          },
           "runtime_comparisons": {
             "description": "Bounded structured runtime observation comparisons (`DIFF_BASE` vs `HEAD`), when collected.",
             "items": {
@@ -6753,6 +6784,123 @@
           "rule_version",
           "question",
           "acceptance_criterion"
+        ],
+        "type": "object"
+      },
+      "RequirementAssessmentRow": {
+        "description": "Evidence-backed assessment of one parsed task requirement criterion.",
+        "properties": {
+          "anchors": {
+            "items": {
+              "$ref": "#/components/schemas/CodeRef"
+            },
+            "type": "array"
+          },
+          "criterion_id": {
+            "type": "string"
+          },
+          "evidence_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "manual_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "remaining_question": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_lines": {
+            "$ref": "#/components/schemas/LineRange"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RequirementStatus"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "criterion_id",
+          "source_lines",
+          "text",
+          "status",
+          "rationale"
+        ],
+        "type": "object"
+      },
+      "RequirementStatus": {
+        "description": "Machine-readable assessment status of one explicit task requirement.",
+        "enum": [
+          "MET",
+          "PARTIAL",
+          "MISSING",
+          "CHECK_MANUALLY"
+        ],
+        "type": "string"
+      },
+      "RequirementsReport": {
+        "description": "Advisory per-criterion task requirements verification report attached to [`crate::ReviewResult`].",
+        "properties": {
+          "criteria_count": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "document_sha256": {
+            "$ref": "#/components/schemas/Sha256Digest"
+          },
+          "dropped_citations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "gaps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/RequirementAssessmentRow"
+            },
+            "type": "array"
+          },
+          "schema_version": {
+            "$ref": "#/components/schemas/SchemaVersion"
+          },
+          "source_label": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "truncation_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "schema_version",
+          "document_sha256",
+          "source_label",
+          "criteria_count",
+          "rows"
         ],
         "type": "object"
       },
@@ -6984,6 +7132,17 @@
               "$ref": "#/components/schemas/Candidate"
             },
             "type": "array"
+          },
+          "requirements_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequirementsReport"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Advisory per-criterion task requirements verification (`#363`), when `--requirements-file` was provided."
           },
           "result_id": {
             "format": "uuid",

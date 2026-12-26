@@ -5,6 +5,7 @@ use sych_core::analysis::{self, AssessmentRecord, Discovered};
 use sych_core::broker::OpStatus;
 use sych_core::config::{BillingKind, Enforcement, ReasoningEffort};
 use sych_core::model::{AttemptRecord, HopRecord, RoutePlan, TaskFailure};
+use sych_core::requirements::RequirementsReport;
 use sych_core::runtime_decision::RuntimeDecision;
 use sych_core::runtime_obs::ObservationComparison;
 use sych_core::{
@@ -110,6 +111,8 @@ pub struct Outcome {
     pub extra_decisions: Vec<RuntimeDecision>,
     /// Structured runtime observation comparisons generated during analysis.
     pub extra_comparisons: Vec<ObservationComparison>,
+    /// Advisory per-criterion task requirements verification report (`#363`), when requested.
+    pub requirements_check: Option<RequirementsReport>,
 }
 
 /// Whether discovery runs on every review unit or only on batches carrying prompt rules.

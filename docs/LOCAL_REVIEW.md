@@ -224,6 +224,12 @@ sych explain --run RUN_ID --obligation EFFECT-01 --format markdown
     it; the text is not a requirement and does not excuse a defect.
   - No verifier and no high-risk audit sees it, so a description can add a hypothesis, never argue one away.
   - Unreadable history leaves no description rather than failing the review.
+- `--requirements-file PATH` checks the change against explicit Markdown checklist (`- [ ]` / `- [x]`) or numbered
+  (`1.`, `2)`) task acceptance criteria and reports one traceable row per criterion (`MET`, `PARTIAL`, `MISSING`,
+  or `CHECK_MANUALLY`) with `HEAD` evidence links in JSON (`review_result.requirements_check`), Markdown
+  (`## Task requirements`), terminal summary, and GitHub summaries (`#### Task requirements`). The pass is strictly
+  advisory (never mutates policy or `review.block_on`), runs at most 1–2 bounded model calls (`requirements@1` + optional
+  broker follow-up), and incurs zero overhead when omitted ([ANALYSIS.md](ANALYSIS.md)).
 - With `--format`, `--output` and `--out-dir` omitted, a terminal writes the full bundle into `.sych-output/<run id>/`
   (writing `.sych-output/.gitignore` with `*` on first use so tracked files stay clean) and prints a short summary with
   the recommendation, coverage, severity counts, top findings with locations, run ID, and bundle paths. Piped or

@@ -90,6 +90,8 @@ pub struct Request {
     pub scripted_provider: Option<Arc<ScriptedProvider>>,
     /// The author's description of the change, instead of its commit messages.
     pub intent_file: Option<PathBuf>,
+    /// Explicit Markdown task requirements checklist or numbered criteria to verify (`#363`).
+    pub requirements_file: Option<PathBuf>,
     /// Author description of the change (such as a pull request's title and body), used instead
     /// of commit messages when `intent_file` is unset.
     pub intent: Option<String>,
@@ -156,6 +158,7 @@ impl Request {
             verification_stage_case: None,
             scripted_provider: None,
             intent_file: None,
+            requirements_file: None,
             intent: None,
             target: None,
             remote_repository: None,

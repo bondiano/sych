@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RequirementsReport",
+  "description": "Advisory per-criterion task requirements verification report attached to [`crate::ReviewResult`].",
+  "type": "object",
+  "properties": {
+    "criteria_count": {
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "document_sha256": {
+      "$ref": "#/$defs/Sha256Digest"
+    },
+    "dropped_citations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "gaps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RequirementAssessmentRow"
+      }
+    },
+    "schema_version": {
+      "$ref": "#/$defs/SchemaVersion"
+    },
+    "source_label": {
+      "type": "string"
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "truncation_note": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "document_sha256",
+    "source_label",
+    "criteria_count",
+    "rows"
+  ],
+  "$defs": {
+    "CodeRef": {
+      "description": "Exact span inside a pinned blob; resolved by the harness, never by a model.",
+      "type": "object",
+      "properties": {
+        "blob_oid": {
+          "$ref": "#/$defs/GitObjectId"
+        },
+        "content_sha256": {
+          "$ref": "#/$defs/Sha256Digest"
+        },
+        "end_line": {
+          "description": "1-based, inclusive.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "path": {
+          "$ref": "#/$defs/RepoPath"
+        },
+        "side": {
+          "$ref": "#/$defs/SourceSide"
+        },
+        "snapshot_id": {
+          "$ref": "#/$defs/SourceSnapshotId"
+        },
+        "start_line": {
+          "description": "1-based, inclusive.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "snapshot_id",
+        "side",
+        "path",
+        "blob_oid",
+        "start_line",
+        "end_line",
+        "content_sha256"
+      ]
+    },
+    "GitObjectId": {
+      "type": "string",
+      "pattern": "^(sha1:[0-9a-f]{40}|sha256:[0-9a-f]{64})$"
+    },
+    "LineRange": {
+      "description": "1-based inclusive source line range inside the requirements Markdown file.",
+      "type": "object",
+      "properties": {
+        "end": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ]
+    },
+    "RepoPath": {
+      "type": "string",
+      "minLength": 1
+    },
+    "RequirementAssessmentRow": {
+      "description": "Evidence-backed assessment of one parsed task requirement criterion.",
+      "type": "object",
+      "properties": {
+        "anchors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CodeRef"
+          }
+        },
+        "criterion_id": {
+          "type": "string"
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "manual_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rationale": {
+          "type": "string"
+        },
+        "remaining_question": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_lines": {
+          "$ref": "#/$defs/LineRange"
+        },
+        "status": {
+          "$ref": "#/$defs/RequirementStatus"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "criterion_id",
+        "source_lines",
+        "text",
+        "status",
+        "rationale"
+      ]
+    },
+    "RequirementStatus": {
+      "description": "Machine-readable assessment status of one explicit task requirement.",
+      "type": "string",
+      "enum": [
+        "MET",
+        "PARTIAL",
+        "MISSING",
+        "CHECK_MANUALLY"
+      ]
+    },
+    "SchemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "Sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "SourceSide": {
+      "type": "string",
+      "enum": [
+        "DIFF_BASE",
+        "HEAD",
+        "TARGET_TIP"
+      ]
+    },
+    "SourceSnapshotId": {
+      "description": "Content-derived identity of a [`crate::SourceSnapshot`].",
+      "$ref": "#/$defs/Sha256Digest"
+    }
+  }
+}

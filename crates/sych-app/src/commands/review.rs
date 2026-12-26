@@ -162,6 +162,7 @@ fn request(args: &ReviewArguments, resolved: target::ResolvedTarget) -> review::
         remote_ci,
         checks: args.checks.clone(),
         intent_file: args.intent_file.clone(),
+        requirements_file: args.requirements_file.clone(),
         intent,
         target: target_meta,
         remote_repository,

@@ -17,9 +17,10 @@ use sych_core::broker::EvidencePacket;
 use sych_core::config::{AggregationMode, BillingKind, Execution, Role};
 use sych_core::invariants::InvariantSettings;
 use sych_core::model::{Ledger, ModelProvider, Router};
+use sych_core::requirements::RequirementsDocument;
 use sych_core::{
     CodeRef, Evidence, FeeShare, NOT_ASSESSED, ObligationId, ObligationStatus, PlannedObligation,
-    ReviewPlan, RiskLevel, RunFacts,
+    Redactor, ReviewPlan, RiskLevel, RunFacts,
 };
 
 mod error_contract;
@@ -29,6 +30,7 @@ mod parts;
 mod passes;
 mod redo;
 mod replay;
+mod requirements;
 mod types;
 mod verify;
 
@@ -98,6 +100,10 @@ pub struct Engine<'a, P, L> {
     pub isolated_runner: Option<Arc<dyn IsolatedRunner>>,
     /// Cooperative cancellation flag propagated into isolated invariant checks.
     pub cancel_flag: Option<Arc<AtomicBool>>,
+    /// Explicit parsed task requirements document (`--requirements-file`), when provided (`#363`).
+    pub requirements: Option<&'a RequirementsDocument>,
+    /// Configured secret redactor for sanitizing model-produced requirements prose.
+    pub redactor: &'a Redactor,
 }
 
 fn needs_assessment(planned: &PlannedObligation) -> bool {
@@ -222,6 +228,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         self.searches(searching, &mut out).await;
         self.run_business_invariants(&batches, audit_keeps, &mut out)
             .await;
+        self.run_requirements_check(&mut out).await;
         out.findings = merge_overlapping(out.findings);
         out.record.candidates.clone_from(&out.candidates);
         out

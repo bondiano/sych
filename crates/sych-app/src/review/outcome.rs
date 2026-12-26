@@ -1,27 +1,22 @@
 //! Packets, model passes and the reduced result of one run.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context as _;
 
-use sych_adapters::git::LocalSnapshot;
-use sych_core::analysis::{Discovered, merge_overlapping, packet_evidence};
+use sych_core::analysis::{Context as AnalysisContext, merge_overlapping, packet_evidence};
 use sych_core::broker::{
     BrokerInput, EvidencePacket, PacketResolution, SeedMode, build_packets_with_context,
     context_limited,
 };
 use sych_core::config::{Budget, Role};
-use sych_core::eval_quality::VerificationStageCase;
 use sych_core::model::{Limits as ModelLimits, Purpose};
-use sych_core::{
-    Candidate, CandidateId, CandidateProvenance, CodeRef, VerificationStatus, derived_uuid,
-};
+use sych_core::requirements::{RequirementsReport, ValidationFlags, validate_requirements_draft};
 use sych_core::{
     DEFAULT_ATTENTION_THRESHOLD, Evidence, EvidenceManifest, ExecutionOutcome,
-    ExternalInputManifest, Provenance, ReduceInput, ResultId, ReviewResult, RunInfo, Timestamp,
-    UsageSummary, finalize, reduce,
+    ExternalInputManifest, Finding, Provenance, ReduceInput, ResultId, ReviewResult, RunInfo,
+    Timestamp, UsageSummary, finalize, reduce,
 };
 use sych_storage::{RunHandle, RunLedger, Storage};
 
@@ -29,6 +24,7 @@ use crate::analysis::{DiscoveryScope, Engine, Outcome, PassStatus, ReviewScope};
 use crate::backend::{Resolved, Routing};
 
 use super::checkpoints;
+use super::eval_helpers::resolve_stage_verification_case;
 use super::project;
 use super::routing;
 use super::session::Session;
@@ -227,6 +223,8 @@ impl Session<'_> {
             fork: self.fork,
             isolated_runner: self.isolated_runner.clone(),
             cancel_flag: Some(Arc::clone(&self.cancel_flag)),
+            requirements: self.requirements.as_ref(),
+            redactor: self.redactor,
         };
         let mut outcome = if let Some(stage_case) = self.verification_stage_case {
             let frozen = resolve_stage_verification_case(self.snap, packets, stage_case)?;
@@ -309,23 +307,7 @@ impl Session<'_> {
             questions.extend(a.outcome.questions.iter().cloned());
         }
 
-        let mut model_findings = findings.to_vec();
-        if !self.kept_check_findings.is_empty() {
-            model_findings.extend(self.kept_check_findings.iter().cloned());
-            model_findings = merge_overlapping(model_findings);
-        }
-
-        if let Some(meta) = &self.project_meta
-            && !self.prior_model_findings.is_empty()
-        {
-            model_findings.extend(project::carry_forward_findings(
-                self.snap,
-                &meta.carried_forward,
-                &self.prior_model_findings,
-            ));
-            model_findings = merge_overlapping(model_findings);
-        }
-
+        let model_findings = self.merged_model_findings(findings);
         let findings = self.with_static(&model_findings, now);
 
         let reduced = reduce(&ReduceInput {
@@ -361,7 +343,55 @@ impl Session<'_> {
         result
             .kept_check_results
             .clone_from(&self.kept_check_results);
+        result.requirements_check = self.requirements_report(analysis);
         Ok((external, evidence, result, all))
+    }
+
+    fn merged_model_findings(&self, findings: &[Finding]) -> Vec<Finding> {
+        let mut model_findings = findings.to_vec();
+        if !self.kept_check_findings.is_empty() {
+            model_findings.extend(self.kept_check_findings.iter().cloned());
+            model_findings = merge_overlapping(model_findings);
+        }
+
+        if let Some(meta) = &self.project_meta
+            && !self.prior_model_findings.is_empty()
+        {
+            model_findings.extend(project::carry_forward_findings(
+                self.snap,
+                &meta.carried_forward,
+                &self.prior_model_findings,
+            ));
+            model_findings = merge_overlapping(model_findings);
+        }
+
+        model_findings
+    }
+
+    fn requirements_report(&self, analysis: Option<&ModelAnalysis>) -> Option<RequirementsReport> {
+        match (
+            self.requirements.as_ref(),
+            analysis.and_then(|a| a.outcome.requirements_check.as_ref()),
+        ) {
+            (_, Some(report)) => Some(report.clone()),
+            (Some(doc), None) => Some(validate_requirements_draft(
+                doc,
+                None,
+                &AnalysisContext::new(self.language),
+                self.snap,
+                &ValidationFlags {
+                    context_truncated: false,
+                    budget_exhausted: false,
+                    model_unavailable: true,
+                    gaps: vec![
+                        "requirements check requires a configured model profile (skipped under `--models fake`)"
+                            .into(),
+                    ],
+                },
+                self.redactor,
+            )),
+            (None, None) => None,
+        }
     }
 }
 
@@ -442,108 +472,4 @@ fn execution_outcome(
         }
         _ => ExecutionOutcome::PlanExecuted,
     }
-}
-
-/// Resolves a versioned [`VerificationStageCase`] against this case's pinned [`LocalSnapshot`]
-/// and built [`EvidencePacket`]s so the production verifier evaluates the exact fixed candidates
-/// against the case's own evidence with zero discovery calls.
-fn resolve_stage_verification_case(
-    snap: &LocalSnapshot,
-    packets: &[EvidencePacket],
-    stage_case: &VerificationStageCase,
-) -> anyhow::Result<Vec<Discovered>> {
-    if packets.is_empty() {
-        anyhow::bail!(
-            "case `{}` has no context packets to replay verification candidates",
-            stage_case.case_id
-        );
-    }
-
-    let mut by_batch: BTreeMap<Vec<usize>, Vec<Candidate>> = BTreeMap::new();
-    for (idx, sym) in stage_case.candidates.iter().enumerate() {
-        let mut anchors: Vec<CodeRef> = Vec::with_capacity(sym.anchors.len());
-        for loc in &sym.anchors {
-            let code_ref = snap
-                .code_ref(loc.side, &loc.path, loc.start_line, loc.end_line)
-                .map_err(|e| {
-                    anyhow::anyhow!(
-                        "case `{}` candidate `{}` anchor `{}:{}-{}`: {e}",
-                        stage_case.case_id,
-                        sym.id,
-                        loc.path,
-                        loc.start_line,
-                        loc.end_line
-                    )
-                })?;
-            anchors.push(code_ref);
-        }
-
-        let mut batch: Vec<usize> = packets
-            .iter()
-            .enumerate()
-            .filter_map(|(pi, packet)| {
-                let touches = packet.fragments.iter().any(|frag| {
-                    anchors
-                        .iter()
-                        .any(|anchor| frag.code_ref.path == anchor.path)
-                });
-                touches.then_some(pi)
-            })
-            .collect();
-        if batch.is_empty() {
-            batch.push(0);
-        }
-
-        let provenance = sym.provenance_slot.map(|slot| CandidateProvenance {
-            slot,
-            profile: sym
-                .provenance_profile
-                .clone()
-                .unwrap_or_else(|| "stage-input".into()),
-            model: sym.provenance_model.clone(),
-            attempt_id: None,
-        });
-        let candidate = Candidate {
-            id: CandidateId(derived_uuid(&[
-                "stage_verification",
-                &stage_case.case_id,
-                &sym.id,
-                &idx.to_string(),
-            ])),
-            origin: sych_core::CandidateOrigin::Model,
-            category: sym.category,
-            proposed_severity: sym.proposed_severity,
-            claim: sym.claim.clone(),
-            causal_chain: sym.causal_chain.clone(),
-            anchors,
-            consequences: if sym.consequence.is_empty() {
-                Vec::new()
-            } else {
-                vec![sym.consequence.clone()]
-            },
-            conditions: sym.conditions.clone(),
-            refutation: sym.disproof_question.clone(),
-            evidence_ids: Vec::new(),
-            obligation_ids: Vec::new(),
-            preference_ids: Vec::new(),
-            verification_status: VerificationStatus::Pending,
-            limitations: Vec::new(),
-            verdicts: Vec::new(),
-            provenance,
-            cluster_id: None,
-            supporters: Vec::new(),
-            pre_filter: None,
-            invariant: None,
-        };
-        by_batch.entry(batch).or_default().push(candidate);
-    }
-
-    Ok(by_batch
-        .into_iter()
-        .map(|(batch, candidates)| Discovered {
-            batch,
-            candidates,
-            ..Discovered::default()
-        })
-        .collect())
 }

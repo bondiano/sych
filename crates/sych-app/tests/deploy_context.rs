@@ -338,6 +338,8 @@ async fn run_scripted_engine_with(
         fork: HeadFork::SameRepo,
         isolated_runner: None,
         cancel_flag: None,
+        requirements: None,
+        redactor: sych_core::Redactor::builtin(),
     };
     let _ = engine.run().await;
     OUTGOING.with(|buf| buf.borrow().join("\n"))

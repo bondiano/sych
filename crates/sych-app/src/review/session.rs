@@ -14,17 +14,19 @@ use sych_core::eval_quality::VerificationStageCase;
 use sych_core::invariants::InvariantSettings;
 use sych_core::kept_checks::KeptCheckReplayResult;
 use sych_core::model::AttemptRecord;
+use sych_core::requirements::RequirementsDocument;
 use sych_core::rule_checks::RuleChecksOutput;
 use sych_core::{
     Candidate, Evidence, EvidenceManifest, ExternalInputManifest, Finding, PolicySnapshot,
-    ProjectReviewMeta, ReviewPlan, ReviewResult, ReviewRouting, ReviewTarget, RunFacts, RunId,
-    SchemaVersion, SourceSnapshot, Timestamp,
+    ProjectReviewMeta, Redactor, ReviewPlan, ReviewResult, ReviewRouting, ReviewTarget, RunFacts,
+    RunId, SchemaVersion, SourceSnapshot, Timestamp,
 };
 use sych_storage::{
     ArtifactKind, LocalHeadPin, Partition, RunHandle, Storage, StoreConfig, TENANT_LOCAL,
 };
 use tokio::{signal, time};
 
+use super::eval_helpers::collect_eval_stats;
 use super::persist::put;
 use super::project_history::{self, ComparedProjectRun};
 use super::{Parent, Target};
@@ -141,6 +143,10 @@ pub(super) struct Session<'a> {
     pub(super) kept_check_results: Vec<KeptCheckReplayResult>,
     /// Reintroduced kept-check findings.
     pub(super) kept_check_findings: Vec<Finding>,
+    /// Explicit parsed task requirements document (`--requirements-file`), when provided (`#363`).
+    pub(super) requirements: Option<RequirementsDocument>,
+    /// Configured secret redactor for sanitizing model-produced requirements prose.
+    pub(super) redactor: &'a Redactor,
     pub(super) now: Timestamp,
 }
 
@@ -451,38 +457,4 @@ impl Session<'_> {
             facts: saved_facts,
         })
     }
-}
-
-fn collect_eval_stats(
-    analysis: Option<&super::outcome::ModelAnalysis>,
-    replay: Option<&[Discovered]>,
-    model: Option<&Routing>,
-) -> (Vec<Discovered>, Vec<usize>, usize, Vec<AttemptRecord>) {
-    // Only general searches count: a risk audit looks for its rule alone. A replay searches
-    // nothing, so the packets its frozen discoveries searched stand in.
-    let discovered: Vec<Discovered> = analysis
-        .iter()
-        .flat_map(|a| a.outcome.record.discovered.iter().cloned())
-        .chain(replay.unwrap_or_default().iter().cloned())
-        .collect();
-    let mut searched: Vec<usize> = discovered
-        .iter()
-        .filter(|d| d.audit.is_none())
-        .flat_map(|d| d.batch.iter().copied())
-        .collect();
-    searched.sort_unstable();
-    searched.dedup();
-    let configured_slots = model.map_or(1, |m| m.plan.reviewer_panel.len().max(1));
-    let discovered_slots = discovered
-        .iter()
-        .filter(|d| d.audit.is_none())
-        .filter_map(|d| d.slot)
-        .map(|s| usize::try_from(s).unwrap_or(0) + 1)
-        .max()
-        .unwrap_or(1);
-    let panel_size = configured_slots.max(discovered_slots);
-    let attempts = analysis
-        .map(|a| a.outcome.record.attempts.clone())
-        .unwrap_or_default();
-    (discovered, searched, panel_size, attempts)
 }

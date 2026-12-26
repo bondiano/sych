@@ -240,6 +240,7 @@ pub struct ReviewArguments {
             "ci_facts",
             "ci_manifest",
             "intent_file",
+            "requirements_file",
             "schema_lint",
             "db_dsn",
             "db_model_manifest",
@@ -314,6 +315,9 @@ pub struct ReviewArguments {
     /// The author's description of the change, instead of its commit messages
     #[arg(long, value_name = "PATH")]
     pub intent_file: Option<PathBuf>,
+    /// Explicit Markdown task requirements checklist or numbered criteria to check against HEAD
+    #[arg(long, value_name = "PATH", conflicts_with = "project")]
+    pub requirements_file: Option<PathBuf>,
     /// Override `.sych/config.yaml` `schema_lint.enabled` for this local review
     #[arg(long, value_enum)]
     pub schema_lint: Option<Switch>,

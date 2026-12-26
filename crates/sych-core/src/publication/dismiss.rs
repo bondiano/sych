@@ -333,6 +333,7 @@ mod tests {
             project_history: None,
             project_review: None,
             kept_check_results: Vec::new(),
+            requirements_check: None,
         }
     }
 

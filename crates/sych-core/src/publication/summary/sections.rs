@@ -1,0 +1,101 @@
+//! Advisory summary sections for kept regression checks (`#362`) and explicit task requirements (`#363`).
+
+use std::fmt::Write;
+
+use crate::ReviewLanguage;
+use crate::kept_checks::{KeptCheckReplayResult, KeptCheckReplayStatus};
+use crate::requirements::RequirementsReport;
+
+use super::super::prose::prose;
+use super::super::tr;
+
+pub(super) fn kept_checks_section(
+    out: &mut String,
+    results: &[KeptCheckReplayResult],
+    language: ReviewLanguage,
+) {
+    if results.is_empty() {
+        return;
+    }
+
+    let _ = writeln!(
+        out,
+        "\n#### {} ({})\n",
+        tr(
+            language,
+            "Kept regression checks",
+            "Сохранённые регрессионные проверки"
+        ),
+        results.len()
+    );
+    for item in results {
+        let status = match item.status {
+            KeptCheckReplayStatus::Passed => "PASSED".to_owned(),
+            KeptCheckReplayStatus::ReintroducedRegression => "REINTRODUCED_REGRESSION".to_owned(),
+            KeptCheckReplayStatus::StaleBaseline => "STALE_BASELINE".to_owned(),
+            KeptCheckReplayStatus::Inconclusive { reason } => format!("INCONCLUSIVE ({reason:?})"),
+            KeptCheckReplayStatus::Skipped { reason } => format!("SKIPPED ({reason:?})"),
+        };
+        let origin = match item.source_change_number {
+            Some(pr) => format!("PR #{pr}, finding `{}`", item.source_finding_id),
+            None => format!("finding `{}`", item.source_finding_id),
+        };
+        let _ = writeln!(
+            out,
+            "- **{status}** `{}` ({origin}): {} — {}",
+            item.check_id,
+            prose(&item.title),
+            prose(&item.detail)
+        );
+    }
+}
+
+pub(super) fn requirements_section(
+    out: &mut String,
+    report: &RequirementsReport,
+    language: ReviewLanguage,
+) {
+    let c = report.counts();
+    let _ = writeln!(
+        out,
+        "\n#### {} ({}: {} MET, {} PARTIAL, {} MISSING, {} CHECK\\_MANUALLY)\n",
+        tr(language, "Task requirements", "Требования задачи"),
+        prose(&report.source_label),
+        c.met,
+        c.partial,
+        c.missing,
+        c.check_manually
+    );
+    for row in &report.rows {
+        let anchors: Vec<String> = row
+            .anchors
+            .iter()
+            .map(|a| format!("{}:{}-{}", a.path, a.start_line, a.end_line))
+            .collect();
+        let evidence = if anchors.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", anchors.join(", "))
+        };
+        let extra = match (&row.manual_reason, &row.remaining_question) {
+            (Some(reason), Some(q)) => format!(" [{reason}] {}", prose(q)),
+            (Some(reason), None) => format!(" [{reason}]"),
+            (None, Some(q)) => format!(" — {}", prose(q)),
+            (None, None) => String::new(),
+        };
+        let _ = writeln!(
+            out,
+            "- **{}** `{}` ({}) {}: {}{}{}",
+            row.status.as_str(),
+            prose(&row.criterion_id),
+            row.source_lines.display(),
+            prose(&row.text),
+            prose(&row.rationale),
+            evidence,
+            extra
+        );
+    }
+    if let Some(note) = &report.truncation_note {
+        let _ = writeln!(out, "\n_{}_", prose(note));
+    }
+}
