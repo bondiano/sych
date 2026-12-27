@@ -193,6 +193,9 @@ SSE chat completions parsing shared with OpenRouter lives in `sych_adapters::cha
 - **Headers.** `User-Agent: sych/<version>`; `x-opencode-session` is the gateway task id (`TaskId`): the first
   attempt and its repair go in the same session, the next task gets a new one. The key comes from `api_key_env`;
   OpenCode auth files are not read.
+- **Reasoning.** Set `reasoning_effort` on the profile to send the same field in Chat Completions.
+  Leave it unset for the model default. Choose a level from the [Go catalog](https://opencode.ai/inference/go/v1/models)
+  for that model: for example, `deepseek-v4.1-flash` supports `low`, `high` and `max`. Only `opencode_go` accepts `max` in Sych.
 - **Schema.** Native structured output is not declared (`response_format` and `max_tokens` are not sent):
   the schema goes into the system message and the reply is validated locally, with at most one repair. Output cap and quota are soft (`subscription_observable`).
 - **Extra Usage.** Sych does not enable it and does not check it via the API (there is none). The operator confirms the setting in
