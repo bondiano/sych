@@ -467,14 +467,25 @@ fn classify_stable_pair(
     comparison: ObservationComparison,
     summary: RoundSummary,
 ) -> DecisionStep {
-    if base_violations.is_empty() && !head_violations.is_empty() {
+    // Field-scoped check: any expectation that passed on stable DIFF_BASE and failed on stable
+    // HEAD is a ConfirmedRegression even if another unrelated expectation failed on DIFF_BASE.
+    let newly_violated: Vec<ExpectationViolation> = head_violations
+        .iter()
+        .filter(|hv| {
+            !base_violations.iter().any(|bv| {
+                bv.observation_id == hv.observation_id && bv.description == hv.description
+            })
+        })
+        .cloned()
+        .collect();
+    if !newly_violated.is_empty() {
         return summary.decision(
             RuntimeVerdict::ConfirmedRegression,
             format!(
-                "stable passing baseline vs reproducibly failing head ({} expectation(s) violated)",
-                head_violations.len()
+                "stable passing baseline vs reproducibly failing head ({} newly violated expectation(s))",
+                newly_violated.len()
             ),
-            head_violations,
+            newly_violated,
             Some(comparison),
         );
     }

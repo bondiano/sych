@@ -85,6 +85,15 @@ pub(super) fn write_markdown_requirements(
             let _ = write!(notes, " Question: {}", md(q));
         }
 
+        if let Some(rt) = &row.runtime_check {
+            let _ = write!(
+                notes,
+                " Runtime: **{}** — {}",
+                rt.verdict.as_str(),
+                md(&rt.detail)
+            );
+        }
+
         let _ = writeln!(
             out,
             "| {} | {} | {} | **{}** | {} | {} |",

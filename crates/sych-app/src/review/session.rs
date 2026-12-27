@@ -16,24 +16,32 @@ use sych_core::kept_checks::KeptCheckReplayResult;
 use sych_core::model::AttemptRecord;
 use sych_core::requirements::RequirementsDocument;
 use sych_core::rule_checks::RuleChecksOutput;
+use sych_core::runtime_decision::RuntimeDecision;
+use sych_core::runtime_obs::ObservationComparison;
 use sych_core::{
     Candidate, Evidence, EvidenceManifest, ExternalInputManifest, Finding, PolicySnapshot,
     ProjectReviewMeta, Redactor, ReviewPlan, ReviewResult, ReviewRouting, ReviewTarget, RunFacts,
     RunId, SchemaVersion, SourceSnapshot, Timestamp,
 };
-use sych_storage::{
-    ArtifactKind, LocalHeadPin, Partition, RunHandle, Storage, StoreConfig, TENANT_LOCAL,
-};
+use sych_storage::{LocalHeadPin, Partition, RunHandle, Storage, StoreConfig, TENANT_LOCAL};
 use tokio::{signal, time};
 
 use super::eval_helpers::collect_eval_stats;
-use super::persist::put;
 use super::project_history::{self, ComparedProjectRun};
 use super::{Parent, Target};
-use crate::analysis::{DiscoveryScope, HeadFork};
+use crate::analysis::{AnalysisRecord, DiscoveryScope, HeadFork};
 use crate::backend::Routing;
 use crate::fake::Scripted;
 use crate::render::PolicyReview;
+
+pub(super) struct OutputBundle<'a> {
+    pub(super) evidence: &'a [Evidence],
+    pub(super) facts: &'a RunFacts,
+    pub(super) record: Option<&'a AnalysisRecord>,
+    pub(super) document: &'a ContextPackets,
+    pub(super) evidence_manifest: &'a EvidenceManifest,
+    pub(super) result: &'a ReviewResult,
+}
 
 pub(super) struct Saved {
     pub(super) external: ExternalInputManifest,
@@ -357,6 +365,8 @@ impl Session<'_> {
         compared: Option<&ComparedProjectRun>,
     ) -> anyhow::Result<Saved> {
         time::sleep(self.script.delay).await;
+        // Phase 1 (#370): derive/reuse and freeze head-blind expectations BEFORE inspecting HEAD.
+        let oracle_plan = self.prepare_expectation_oracle(storage, run).await;
         let packets = self.packets(run);
         let mut analysis = match self.model {
             Some(model) => Some(self.analyze(storage, run, model, &packets).await?),
@@ -370,6 +380,11 @@ impl Session<'_> {
         let parent = parent.map(|r| r.result_id);
         let (external, evidence_manifest, mut result, evidence) =
             self.result(run, parent, &packets, analysis.as_ref())?;
+        // Phase 2 (#370): run frozen derived scenarios and attach strictly advisory outcomes.
+        if let Some(oracle) = oracle_plan {
+            self.execute_and_attach_oracle(oracle, &mut result);
+        }
+
         if let Some(scope) = &self.snap.snapshot.project {
             self.finish_project_result(
                 storage,
@@ -382,65 +397,34 @@ impl Session<'_> {
             .await;
         }
 
-        let mut saved_facts = self.facts.clone();
-        if let Some(a) = &analysis {
-            saved_facts
-                .runtime_decisions
-                .extend(a.outcome.extra_decisions.iter().cloned());
-            saved_facts
-                .runtime_comparisons
-                .extend(a.outcome.extra_comparisons.iter().cloned());
-        }
-
-        let now = self.now;
+        let saved_facts = self.merged_facts(
+            analysis
+                .as_ref()
+                .map(|a| a.outcome.extra_decisions.as_slice())
+                .unwrap_or_default(),
+            analysis
+                .as_ref()
+                .map(|a| a.outcome.extra_comparisons.as_slice())
+                .unwrap_or_default(),
+        );
         self.store_inputs(storage, run, &external).await?;
-        for ev in &evidence {
-            let role = format!("evidence/{}", ev.id);
-            put(storage, run, &role, ArtifactKind::Evidence, ev, now).await?;
-        }
-        put(
-            storage,
-            run,
-            "facts",
-            ArtifactKind::Facts,
-            &saved_facts,
-            now,
-        )
-        .await?;
-        if let Some(analysis) = &analysis {
-            let record = &analysis.outcome.record;
-            put(
-                storage,
-                run,
-                "analysis",
-                ArtifactKind::Analysis,
-                record,
-                now,
-            )
-            .await?;
-        }
-
-        let kind = ArtifactKind::ContextPackets;
         let document = ContextPackets {
             schema_version: SchemaVersion,
             packets,
         };
-        put(storage, run, "context_packets", kind, &document, now).await?;
-        let kind = ArtifactKind::EvidenceManifest;
-        put(
+        self.store_outputs(
             storage,
             run,
-            "evidence_manifest",
-            kind,
-            &evidence_manifest,
-            now,
+            &OutputBundle {
+                evidence: &evidence,
+                facts: &saved_facts,
+                record: analysis.as_ref().map(|a| &a.outcome.record),
+                document: &document,
+                evidence_manifest: &evidence_manifest,
+                result: &result,
+            },
         )
         .await?;
-        let kind = ArtifactKind::ReviewResult;
-        let digest = put(storage, run, "review_result", kind, &result, now).await?;
-        storage
-            .complete_run(run, &result, &digest, Timestamp::now())
-            .await?;
         let (discovered, searched, panel_size, attempts) =
             collect_eval_stats(analysis.as_ref(), self.replay, self.model);
         Ok(Saved {
@@ -456,5 +440,20 @@ impl Session<'_> {
             attempts,
             facts: saved_facts,
         })
+    }
+
+    fn merged_facts(
+        &self,
+        extra_decisions: &[RuntimeDecision],
+        extra_comparisons: &[ObservationComparison],
+    ) -> RunFacts {
+        let mut saved_facts = self.facts.clone();
+        saved_facts
+            .runtime_decisions
+            .extend(extra_decisions.iter().cloned());
+        saved_facts
+            .runtime_comparisons
+            .extend(extra_comparisons.iter().cloned());
+        saved_facts
     }
 }

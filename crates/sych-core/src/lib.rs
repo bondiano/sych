@@ -15,6 +15,7 @@ pub mod effects;
 pub mod error_contract;
 pub mod eval_quality;
 mod evidence;
+pub mod expectation_oracle;
 mod finding;
 mod freeze;
 mod generic;

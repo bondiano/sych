@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use sych_core::config::{CheckRequest, Execution, ExecutionProfile};
+use sych_core::expectation_oracle::BaselineMode;
 use sych_core::invariants::FocusedTestSpec;
 use sych_core::runtime_decision::{
     ComparisonPolicy, DecisionStep, RoundOutcome, RoundRecord, RunBudgetState, RuntimeDecision,
@@ -55,6 +56,19 @@ pub struct RepeatedScenarioOutcome {
 /// Returns a [`CiGap`] when the profile is disabled, disallowed, missing, or misconfigured.
 pub fn run_repeated_scenario(
     input: &RepeatedScenarioInput<'_>,
+) -> Result<RepeatedScenarioOutcome, CiGap> {
+    run_derived_scenario_rounds(input, BaselineMode::Required)
+}
+
+/// Executes a validated profile/scenario across bounded `DIFF_BASE` and `HEAD` rounds, also
+/// supporting [`BaselineMode::OptionalForNewOperation`] where a missing `DIFF_BASE` endpoint
+/// proceeds to `policy.confirm_head_rounds` isolated `HEAD` confirmation rounds (`#370`).
+///
+/// # Errors
+/// Returns a [`CiGap`] when the profile is disabled, disallowed, missing, or misconfigured.
+pub fn run_derived_scenario_rounds(
+    input: &RepeatedScenarioInput<'_>,
+    baseline_mode: BaselineMode,
 ) -> Result<RepeatedScenarioOutcome, CiGap> {
     let name = input.check.profile.as_str();
     let label = match input.spec {
@@ -135,7 +149,75 @@ pub fn run_repeated_scenario(
         cancel: input.cancel,
     };
 
-    Ok(drive_rounds(&ctx, input.policy, input.expectations))
+    let mut out = drive_rounds(&ctx, input.policy, input.expectations);
+    if baseline_mode == BaselineMode::OptionalForNewOperation
+        && out.sequence.run_state == RunBudgetState::Active
+        && out
+            .sequence
+            .rounds
+            .iter()
+            .all(|r| r.side != SourceSide::Head)
+    {
+        append_head_confirmation_rounds(&ctx, input.policy, &mut out);
+    }
+
+    Ok(out)
+}
+
+fn append_head_confirmation_rounds(
+    ctx: &RunContext<'_>,
+    policy: &ComparisonPolicy,
+    out: &mut RepeatedScenarioOutcome,
+) {
+    let target = policy.confirm_head_rounds.max(1);
+    for round_num in 1..=target {
+        if is_cancelled(ctx.cancel) {
+            out.sequence.run_state = RunBudgetState::Cancelled;
+            break;
+        }
+
+        let started = Instant::now();
+        let res = ctx.run_and_import_round(SourceSide::Head, Some(round_num));
+        let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        match res {
+            Ok((_, round_facts)) => {
+                let ev_id = round_facts.evidence_id();
+                let outcome = match round_facts.runtime_observations.as_deref() {
+                    Some(report) => RoundOutcome::Observed {
+                        report: Box::new(report.clone()),
+                        evidence_id: Some(ev_id),
+                    },
+                    None => RoundOutcome::ParseFailed {
+                        detail: format!(
+                            "HEAD round {round_num} produced no structured observations"
+                        ),
+                    },
+                };
+                out.facts.push(round_facts);
+                out.sequence.rounds.push(RoundRecord {
+                    side: SourceSide::Head,
+                    round: round_num,
+                    elapsed_ms,
+                    outcome,
+                });
+            }
+            Err(err) => {
+                if cancelled_error(&err).is_some() {
+                    out.sequence.run_state = RunBudgetState::Cancelled;
+                    break;
+                }
+
+                let outcome = classify_side_error(&err, &mut out.gaps, ctx);
+                out.sequence.rounds.push(RoundRecord {
+                    side: SourceSide::Head,
+                    round: round_num,
+                    elapsed_ms,
+                    outcome,
+                });
+                break;
+            }
+        }
+    }
 }
 
 pub(super) fn drive_rounds(

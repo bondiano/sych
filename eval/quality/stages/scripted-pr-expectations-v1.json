@@ -1,0 +1,218 @@
+{
+  "schema_version": 1,
+  "model_name": "scripted/pr-expectations-v1",
+  "rules": [
+    {
+      "schema_name": "expectation_oracle",
+      "all_prompt_contains": [
+        "Accept order quantities between 1 and 10 inclusive via POST /orders"
+      ],
+      "reported_cost_micro_usd": 150,
+      "reply_json": {
+        "scenarios": [
+          {
+            "criterion_id": "REQ-1",
+            "supporting_excerpt": "Accept order quantities between 1 and 10 inclusive via POST /orders and reject quantities above 10 with HTTP 400.",
+            "baseline_mode": "required",
+            "checks": [
+              {
+                "kind": "http",
+                "id": "qty_9",
+                "method": "POST",
+                "path": "/orders",
+                "body": { "quantity": 9 }
+              },
+              {
+                "kind": "http",
+                "id": "qty_10",
+                "method": "POST",
+                "path": "/orders",
+                "body": { "quantity": 10 }
+              },
+              {
+                "kind": "http",
+                "id": "qty_11",
+                "method": "POST",
+                "path": "/orders",
+                "body": { "quantity": 11 }
+              }
+            ],
+            "expectations": [
+              {
+                "expectation_id": "exp-qty-9",
+                "role": "task_requirement",
+                "field_label": "POST /orders quantity=9 status",
+                "expectation": {
+                  "kind": "scalar_equals",
+                  "observation_id": "qty_9",
+                  "field": "http_status",
+                  "expected": { "type": "integer", "value": 200 }
+                }
+              },
+              {
+                "expectation_id": "exp-qty-10",
+                "role": "task_requirement",
+                "field_label": "POST /orders quantity=10 status",
+                "expectation": {
+                  "kind": "scalar_equals",
+                  "observation_id": "qty_10",
+                  "field": "http_status",
+                  "expected": { "type": "integer", "value": 200 }
+                }
+              },
+              {
+                "expectation_id": "exp-qty-11",
+                "role": "task_requirement",
+                "field_label": "POST /orders quantity=11 status",
+                "expectation": {
+                  "kind": "scalar_equals",
+                  "observation_id": "qty_11",
+                  "field": "http_status",
+                  "expected": { "type": "integer", "value": 400 }
+                }
+              }
+            ]
+          },
+          {
+            "criterion_id": "REQ-3",
+            "supporting_excerpt": "Purge all expired orders via DELETE /admin/purge.",
+            "baseline_mode": "required",
+            "checks": [
+              {
+                "kind": "http",
+                "id": "purge_expired",
+                "method": "DELETE",
+                "path": "/admin/purge"
+              }
+            ],
+            "expectations": [
+              {
+                "expectation_id": "exp-purge",
+                "role": "task_requirement",
+                "field_label": "DELETE /admin/purge status",
+                "expectation": {
+                  "kind": "scalar_equals",
+                  "observation_id": "purge_expired",
+                  "field": "http_status",
+                  "expected": { "type": "integer", "value": 204 }
+                }
+              }
+            ]
+          }
+        ],
+        "rejected": [
+          {
+            "criterion_id": "REQ-2",
+            "reason_code": "VAGUE_OR_UNTESTABLE",
+            "detail": "Subjective UX phrasing ('delightful and snappy') has no objective scalar or event oracle."
+          }
+        ]
+      }
+    },
+    {
+      "schema_name": "expectation_oracle",
+      "all_prompt_contains": [
+        "Update GET /profile to return schema_version 2"
+      ],
+      "reported_cost_micro_usd": 120,
+      "reply_json": {
+        "scenarios": [
+          {
+            "criterion_id": "REQ-1",
+            "supporting_excerpt": "Update GET /profile to return schema_version 2 while keeping currency equal to USD.",
+            "baseline_mode": "required",
+            "checks": [
+              {
+                "kind": "http",
+                "id": "profile_get",
+                "method": "GET",
+                "path": "/profile",
+                "extract_json": {
+                  "schema_version": "/schema_version",
+                  "currency": "/currency"
+                }
+              }
+            ],
+            "expectations": [
+              {
+                "expectation_id": "exp-schema-v2",
+                "role": "task_requirement",
+                "field_label": "profile.schema_version",
+                "expectation": {
+                  "kind": "scalar_equals",
+                  "observation_id": "profile_get",
+                  "field": "schema_version",
+                  "expected": { "type": "integer", "value": 2 }
+                }
+              },
+              {
+                "expectation_id": "exp-currency-usd",
+                "role": "regression_invariant",
+                "field_label": "profile.currency",
+                "expectation": {
+                  "kind": "scalar_equals",
+                  "observation_id": "profile_get",
+                  "field": "currency",
+                  "expected": { "type": "text", "value": "USD" }
+                }
+              }
+            ]
+          }
+        ],
+        "rejected": []
+      }
+    },
+    {
+      "schema_name": "expectation_oracle",
+      "all_prompt_contains": [
+        "Add brand-new GET /healthz endpoint"
+      ],
+      "reported_cost_micro_usd": 110,
+      "reply_json": {
+        "scenarios": [
+          {
+            "criterion_id": "REQ-1",
+            "supporting_excerpt": "Add brand-new GET /healthz endpoint returning HTTP 200 and scalar ok=true.",
+            "baseline_mode": "optional_for_new_operation",
+            "checks": [
+              {
+                "kind": "http",
+                "id": "healthz_get",
+                "method": "GET",
+                "path": "/healthz",
+                "extract_json": {
+                  "ok": "/ok"
+                }
+              }
+            ],
+            "expectations": [
+              {
+                "expectation_id": "exp-healthz-status",
+                "role": "task_requirement",
+                "field_label": "GET /healthz status",
+                "expectation": {
+                  "kind": "scalar_equals",
+                  "observation_id": "healthz_get",
+                  "field": "http_status",
+                  "expected": { "type": "integer", "value": 200 }
+                }
+              },
+              {
+                "expectation_id": "exp-healthz-ok",
+                "role": "task_requirement",
+                "field_label": "GET /healthz ok",
+                "expectation": {
+                  "kind": "scalar_equals",
+                  "observation_id": "healthz_get",
+                  "field": "ok",
+                  "expected": { "type": "bool", "value": true }
+                }
+              }
+            ]
+          }
+        ],
+        "rejected": []
+      }
+    }
+  ]
+}

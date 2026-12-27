@@ -47,6 +47,7 @@ pub enum EvalStageArg {
     Discovery,
     Verification,
     Deduplication,
+    Expectations,
 }
 
 impl From<EvalStageArg> for EvalStage {
@@ -56,6 +57,7 @@ impl From<EvalStageArg> for EvalStage {
             EvalStageArg::Discovery => Self::Discovery,
             EvalStageArg::Verification => Self::Verification,
             EvalStageArg::Deduplication => Self::Deduplication,
+            EvalStageArg::Expectations => Self::Expectations,
         }
     }
 }
@@ -90,7 +92,7 @@ pub struct EvalMeasureArguments {
     /// candidates that run discovered, with no new search, instead of `--runs` new reviews
     #[arg(long, value_name = "REPORT", conflicts_with = "runs")]
     pub replay: Option<PathBuf>,
-    /// Pipeline stage to evaluate (`all`, `discovery`, `verification`, `deduplication`)
+    /// Pipeline stage to evaluate (`all`, `discovery`, `verification`, `deduplication`, `expectations`)
     #[arg(long, value_enum, default_value = "all")]
     pub stage: EvalStageArg,
     /// Versioned stage boundary input (`EvalStageInput` JSON) for verification or deduplication

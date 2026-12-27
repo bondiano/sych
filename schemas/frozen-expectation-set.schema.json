@@ -1,0 +1,556 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FrozenExpectationSet",
+  "description": "Immutable, versioned expectation set frozen BEFORE any `HEAD` code or observation is inspected.",
+  "type": "object",
+  "properties": {
+    "builder_version": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "cache_digest": {
+      "$ref": "#/$defs/Sha256Digest"
+    },
+    "derived_scenarios": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DerivedRequirementScenario"
+      }
+    },
+    "profile_name": {
+      "type": "string"
+    },
+    "rejected_criteria": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RejectedCriterion"
+      }
+    },
+    "requirements_sha256": {
+      "$ref": "#/$defs/Sha256Digest"
+    },
+    "schema_version": {
+      "$ref": "#/$defs/SchemaVersion"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "builder_version",
+    "cache_digest",
+    "requirements_sha256",
+    "profile_name"
+  ],
+  "$defs": {
+    "BaselineMode": {
+      "description": "Whether `DIFF_BASE` must support the checked operation or may lack a brand-new endpoint.",
+      "type": "string",
+      "enum": [
+        "required",
+        "optional_for_new_operation"
+      ]
+    },
+    "DerivedRequirementScenario": {
+      "description": "One validated executable scenario derived from a cited task requirement criterion.",
+      "type": "object",
+      "properties": {
+        "baseline_mode": {
+          "$ref": "#/$defs/BaselineMode",
+          "default": "required"
+        },
+        "criterion_id": {
+          "type": "string"
+        },
+        "expectations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TaggedExpectation"
+          }
+        },
+        "source_lines": {
+          "$ref": "#/$defs/LineRange"
+        },
+        "supporting_excerpt": {
+          "type": "string"
+        },
+        "typed_plan": {
+          "$ref": "#/$defs/TypedCheckPlan"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "criterion_id",
+        "source_lines",
+        "supporting_excerpt",
+        "typed_plan",
+        "expectations"
+      ]
+    },
+    "ExpectationRole": {
+      "description": "Distinguishes a stated requirement change from an unrelated invariant that must not regress.",
+      "type": "string",
+      "enum": [
+        "regression_invariant",
+        "task_requirement"
+      ]
+    },
+    "HttpMethod": {
+      "description": "Closed set of HTTP methods permitted for typed HTTP checks.",
+      "type": "string",
+      "enum": [
+        "GET",
+        "HEAD",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE"
+      ]
+    },
+    "LineRange": {
+      "description": "1-based inclusive source line range inside the requirements Markdown file.",
+      "type": "object",
+      "properties": {
+        "end": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ]
+    },
+    "ObservedEvent": {
+      "description": "One ordered event emitted by a runtime fixture.",
+      "type": "object",
+      "properties": {
+        "attributes": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ScalarValue"
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "RejectedCriterion": {
+      "description": "Criterion that could not yield a valid executable scenario, with a machine-readable reason.",
+      "type": "object",
+      "properties": {
+        "criterion_id": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "reason_code": {
+          "type": "string"
+        },
+        "source_lines": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineRange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "criterion_id",
+        "reason_code",
+        "detail"
+      ]
+    },
+    "RuntimeExpectation": {
+      "description": "Explicit assertion that distinguishes a confirmed regression from a plain behavioral change.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "expected": {
+              "$ref": "#/$defs/ScalarValue"
+            },
+            "field": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "scalar_equals"
+            },
+            "observation_id": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "observation_id",
+            "field",
+            "expected"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "expected": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ObservedEvent"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "events_equal"
+            },
+            "observation_id": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "observation_id",
+            "expected"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "event_name": {
+              "type": "string"
+            },
+            "expected_count": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "event_count_equals"
+            },
+            "observation_id": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "observation_id",
+            "event_name",
+            "expected_count"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "expected": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "kind": {
+              "type": "string",
+              "const": "exit_code_equals"
+            },
+            "observation_id": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "observation_id",
+            "expected"
+          ]
+        }
+      ]
+    },
+    "ScalarValue": {
+      "description": "Typed scalar value captured by a structured runtime fixture.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "null"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "bool"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "integer"
+            },
+            "value": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "description": "Validated finite decimal representation (string-encoded for exact cross-language equality).",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "decimal"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "description": "Bounded, redacted UTF-8 text.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "text"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        }
+      ]
+    },
+    "SchemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "Sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "TaggedExpectation": {
+      "description": "Single field-scoped expectation paired with its role (`TaskRequirement` vs `RegressionInvariant`).",
+      "type": "object",
+      "properties": {
+        "expectation": {
+          "$ref": "#/$defs/RuntimeExpectation"
+        },
+        "expectation_id": {
+          "type": "string"
+        },
+        "field_label": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/ExpectationRole"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "expectation_id",
+        "role",
+        "field_label",
+        "expectation"
+      ]
+    },
+    "TypedCheckPlan": {
+      "description": "Ordered sequence of typed checks executed inside one clean isolated round.",
+      "type": "object",
+      "properties": {
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TypedCheckSpec"
+          }
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "checks"
+      ]
+    },
+    "TypedCheckSpec": {
+      "description": "One machine-checkable runtime check inside a [`TypedCheckPlan`].",
+      "oneOf": [
+        {
+          "description": "Bounded HTTP request and structured observation extractor against an approved loopback fixture.",
+          "type": "object",
+          "properties": {
+            "body": true,
+            "extract_headers": {
+              "description": "Explicitly allowlisted response headers to emit as `header.<lowercase-name>`.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "extract_json": {
+              "description": "Output scalar name -> RFC 6901 JSON Pointer (`/field/sub`) extracted from a JSON response.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "headers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "id": {
+              "description": "Stable observation ID emitted into `ScenarioObservation.id`.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "http"
+            },
+            "method": {
+              "$ref": "#/$defs/HttpMethod"
+            },
+            "path": {
+              "description": "Relative route starting with `/` (never a full URL, host, userinfo, or `..` traversal).",
+              "type": "string"
+            },
+            "query": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "method",
+            "path"
+          ]
+        },
+        {
+          "description": "Read-only parameterized SQL observation referencing an admin-approved query ID (never raw SQL).",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "Stable observation ID emitted into `ScenarioObservation.id`.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "read_only_sql"
+            },
+            "max_rows": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/ScalarValue"
+              }
+            },
+            "query_id": {
+              "description": "Identifier of a pre-approved parameterized read-only query in `ReadOnlySqlPolicy.queries`.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "query_id"
+          ]
+        },
+        {
+          "description": "Named functional fixture action with typed inputs and ordered event trace expectations.",
+          "type": "object",
+          "properties": {
+            "action_id": {
+              "description": "Identifier of a pre-approved fixture action in `FunctionalCheckPolicy.actions`.",
+              "type": "string"
+            },
+            "expected_events": {
+              "description": "Optional ordered event names expected to appear in the action's event trace.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "id": {
+              "description": "Stable observation ID emitted into `ScenarioObservation.id`.",
+              "type": "string"
+            },
+            "inputs": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/ScalarValue"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "functional"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "action_id"
+          ]
+        }
+      ]
+    }
+  }
+}

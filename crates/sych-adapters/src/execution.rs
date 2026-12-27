@@ -20,7 +20,10 @@ use sych_core::{CiFacts, CiGap, Redactor, SourceSide};
 
 use crate::git::LocalSnapshot;
 
-pub use repeated::{RepeatedScenarioInput, RepeatedScenarioOutcome, run_repeated_scenario};
+pub use repeated::{
+    RepeatedScenarioInput, RepeatedScenarioOutcome, run_derived_scenario_rounds,
+    run_repeated_scenario,
+};
 #[cfg(test)]
 use run::differs;
 use run::run_one_with_spec;
@@ -117,6 +120,17 @@ fn selected(execution: &Execution, checks: &[CheckRequest]) -> Vec<CheckRequest>
     execution
         .allowed_profiles
         .iter()
+        .filter(|p| {
+            // Profiles configured strictly as head-blind `#370` operation contracts (no static
+            // checks or profile expectations) are driven only by validated derived scenarios.
+            !execution.profiles.get(p.as_str()).is_some_and(|prof| {
+                prof.expectations.is_empty()
+                    && prof
+                        .typed_checks
+                        .as_ref()
+                        .is_some_and(|t| t.derive_expectations && t.checks.is_empty())
+            })
+        })
         .map(|p| CheckRequest {
             profile: p.clone(),
             params: BTreeMap::new(),

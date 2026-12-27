@@ -721,6 +721,14 @@
         }
       ]
     },
+    "ExpectationRole": {
+      "description": "Distinguishes a stated requirement change from an unrelated invariant that must not regress.",
+      "type": "string",
+      "enum": [
+        "regression_invariant",
+        "task_requirement"
+      ]
+    },
     "ExpectationViolation": {
       "description": "Record of one explicit [`RuntimeExpectation`] that failed against an observed report.",
       "type": "object",
@@ -761,6 +769,48 @@
         "period",
         "amount",
         "allocated"
+      ]
+    },
+    "FieldExpectationOutcome": {
+      "description": "Per-expectation field-scoped evaluation record proving field A never excuses field B.",
+      "type": "object",
+      "properties": {
+        "base_passed": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "expectation_id": {
+          "type": "string"
+        },
+        "field_label": {
+          "type": "string"
+        },
+        "head_passed": {
+          "type": "boolean"
+        },
+        "observation_id": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/ExpectationRole"
+        },
+        "verdict": {
+          "$ref": "#/$defs/RequirementRuntimeVerdict"
+        }
+      },
+      "required": [
+        "expectation_id",
+        "observation_id",
+        "field_label",
+        "role",
+        "head_passed",
+        "verdict",
+        "detail"
       ]
     },
     "Finding": {
@@ -2129,6 +2179,17 @@
             "null"
           ]
         },
+        "runtime_check": {
+          "description": "Optional advisory runtime verification outcome derived by the `#370` head-blind oracle.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RequirementRuntimeOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "source_lines": {
           "$ref": "#/$defs/LineRange"
         },
@@ -2145,6 +2206,112 @@
         "text",
         "status",
         "rationale"
+      ]
+    },
+    "RequirementRuntimeOutcome": {
+      "description": "Advisory runtime verification result attached to one [`super::RequirementAssessmentRow`].",
+      "type": "object",
+      "properties": {
+        "cache_digest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sha256Digest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "field_outcomes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FieldExpectationOutcome"
+          }
+        },
+        "gap_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "supporting_excerpt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verdict": {
+          "$ref": "#/$defs/RequirementRuntimeVerdict"
+        }
+      },
+      "required": [
+        "verdict",
+        "detail"
+      ]
+    },
+    "RequirementRuntimeVerdict": {
+      "description": "Verdict emitted for a requirement-derived runtime scenario or individual field assertion.",
+      "oneOf": [
+        {
+          "description": "Stated task requirement passed on stable `HEAD` with no unrelated regressions.",
+          "type": "string",
+          "const": "INTENDED_CHANGE_MATCHED"
+        },
+        {
+          "description": "Unrelated invariant passed on stable `DIFF_BASE` and reproducibly broke on `HEAD`.",
+          "type": "string",
+          "const": "CONFIRMED_REGRESSION"
+        },
+        {
+          "description": "Explicit task requirement failed reproducibly on stable `HEAD`.",
+          "type": "string",
+          "const": "REQUIREMENT_MISMATCH"
+        },
+        {
+          "description": "Regression invariant already failed identically on stable `DIFF_BASE`.",
+          "type": "string",
+          "const": "PRE_EXISTING_FAILURE"
+        },
+        {
+          "description": "New operation without a `DIFF_BASE` baseline satisfied all requirements on stable `HEAD`.",
+          "type": "string",
+          "const": "REQUIREMENT_SATISFIED_NO_BASELINE"
+        },
+        {
+          "description": "New operation without a `DIFF_BASE` baseline reproducibly violated a requirement on `HEAD`.",
+          "type": "string",
+          "const": "REQUIREMENT_VIOLATED_NO_BASELINE"
+        },
+        {
+          "description": "`DIFF_BASE` rounds conflicted on decisive fields.",
+          "type": "string",
+          "const": "FLAKY_BASE"
+        },
+        {
+          "description": "`HEAD` rounds conflicted on decisive fields.",
+          "type": "string",
+          "const": "FLAKY_HEAD"
+        },
+        {
+          "description": "Runtime verification could not reach a stable classification.",
+          "type": "string",
+          "const": "INCONCLUSIVE"
+        },
+        {
+          "description": "Runtime verification was intentionally skipped (fork, disabled execution, revoked profile).",
+          "type": "string",
+          "const": "SKIPPED"
+        }
       ]
     },
     "RequirementStatus": {

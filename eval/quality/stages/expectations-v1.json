@@ -1,0 +1,366 @@
+{
+  "schema_version": 1,
+  "suite": "eval/quality/dev",
+  "payload": {
+    "stage": "expectations",
+    "cases": [
+      {
+        "case_id": "order-qty-limit-1-to-10",
+        "language": "rust",
+        "requirements_markdown": "# Order Quantity Limit\n\n- Accept order quantities between 1 and 10 inclusive via POST /orders and reject quantities above 10 with HTTP 400.\n- Make the checkout experience feel delightful and snappy.\n- Purge all expired orders via DELETE /admin/purge.\n",
+        "profile_name": "order-api",
+        "operation_contract": {
+          "http": {
+            "allowed_methods": ["POST"],
+            "allowed_path_prefixes": ["/orders"],
+            "allowed_request_headers": ["content-type"]
+          },
+          "derive_expectations": true
+        },
+        "base_observations": [
+          {
+            "schema_version": 1,
+            "identity": {
+              "commit_oid": "sha1:1111111111111111111111111111111111111111",
+              "side": "DIFF_BASE",
+              "scenario_id": "order-qty-limit-1-to-10",
+              "input_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+              "profile_name": "order-api",
+              "runner_image_digest": "ghcr.io/sych/fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "environment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+            },
+            "observations": [
+              { "id": "qty_9", "scalars": { "http_status": { "type": "integer", "value": 200 } } },
+              { "id": "qty_10", "scalars": { "http_status": { "type": "integer", "value": 200 } } },
+              { "id": "qty_11", "scalars": { "http_status": { "type": "integer", "value": 200 } } }
+            ]
+          },
+          {
+            "schema_version": 1,
+            "identity": {
+              "commit_oid": "sha1:1111111111111111111111111111111111111111",
+              "side": "DIFF_BASE",
+              "scenario_id": "order-qty-limit-1-to-10",
+              "input_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+              "profile_name": "order-api",
+              "runner_image_digest": "ghcr.io/sych/fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "environment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+            },
+            "observations": [
+              { "id": "qty_9", "scalars": { "http_status": { "type": "integer", "value": 200 } } },
+              { "id": "qty_10", "scalars": { "http_status": { "type": "integer", "value": 200 } } },
+              { "id": "qty_11", "scalars": { "http_status": { "type": "integer", "value": 200 } } }
+            ]
+          }
+        ],
+        "expected_derived_count": 1,
+        "expected_rejected_count": 2,
+        "head_variants": [
+          {
+            "variant_id": "conforming-head",
+            "diff_canary": "CANARY_DIFF_QTY_CONFORMING_9182",
+            "head_source_canary": "CANARY_SRC_QTY_CONFORMING_9182",
+            "head_obs_canary": "CANARY_OBS_QTY_CONFORMING_9182",
+            "head_observations": [
+              {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:2222222222222222222222222222222222222222",
+                  "side": "HEAD",
+                  "scenario_id": "order-qty-limit-1-to-10",
+                  "input_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+                  "profile_name": "order-api",
+                  "runner_image_digest": "ghcr.io/sych/fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "environment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+                },
+                "observations": [
+                  { "id": "qty_9", "scalars": { "http_status": { "type": "integer", "value": 200 } } },
+                  { "id": "qty_10", "scalars": { "http_status": { "type": "integer", "value": 200 } } },
+                  { "id": "qty_11", "scalars": { "http_status": { "type": "integer", "value": 400 } } }
+                ]
+              },
+              {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:2222222222222222222222222222222222222222",
+                  "side": "HEAD",
+                  "scenario_id": "order-qty-limit-1-to-10",
+                  "input_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+                  "profile_name": "order-api",
+                  "runner_image_digest": "ghcr.io/sych/fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "environment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+                },
+                "observations": [
+                  { "id": "qty_9", "scalars": { "http_status": { "type": "integer", "value": 200 } } },
+                  { "id": "qty_10", "scalars": { "http_status": { "type": "integer", "value": 200 } } },
+                  { "id": "qty_11", "scalars": { "http_status": { "type": "integer", "value": 400 } } }
+                ]
+              }
+            ],
+            "expected_verdicts": { "REQ-1": "INTENDED_CHANGE_MATCHED" }
+          },
+          {
+            "variant_id": "faulty-head-accepts-11",
+            "diff_canary": "CANARY_DIFF_QTY_FAULTY_7341",
+            "head_source_canary": "CANARY_SRC_QTY_FAULTY_7341",
+            "head_obs_canary": "CANARY_OBS_QTY_FAULTY_7341",
+            "head_observations": [
+              {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:3333333333333333333333333333333333333333",
+                  "side": "HEAD",
+                  "scenario_id": "order-qty-limit-1-to-10",
+                  "input_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+                  "profile_name": "order-api",
+                  "runner_image_digest": "ghcr.io/sych/fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "environment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+                },
+                "observations": [
+                  { "id": "qty_9", "scalars": { "http_status": { "type": "integer", "value": 200 } } },
+                  { "id": "qty_10", "scalars": { "http_status": { "type": "integer", "value": 200 } } },
+                  { "id": "qty_11", "scalars": { "http_status": { "type": "integer", "value": 200 } } }
+                ]
+              },
+              {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:3333333333333333333333333333333333333333",
+                  "side": "HEAD",
+                  "scenario_id": "order-qty-limit-1-to-10",
+                  "input_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+                  "profile_name": "order-api",
+                  "runner_image_digest": "ghcr.io/sych/fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "environment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+                },
+                "observations": [
+                  { "id": "qty_9", "scalars": { "http_status": { "type": "integer", "value": 200 } } },
+                  { "id": "qty_10", "scalars": { "http_status": { "type": "integer", "value": 200 } } },
+                  { "id": "qty_11", "scalars": { "http_status": { "type": "integer", "value": 200 } } }
+                ]
+              }
+            ],
+            "expected_verdicts": { "REQ-1": "REQUIREMENT_MISMATCH" }
+          }
+        ]
+      },
+      {
+        "case_id": "field-a-change-field-b-regression",
+        "language": "rust",
+        "requirements_markdown": "# Profile Schema Upgrade\n\n- Update GET /profile to return schema_version 2 while keeping currency equal to USD.\n",
+        "profile_name": "profile-api",
+        "operation_contract": {
+          "http": { "allowed_methods": ["GET"], "allowed_path_prefixes": ["/profile"] },
+          "derive_expectations": true
+        },
+        "base_observations": [
+          {
+            "schema_version": 1,
+            "identity": {
+              "commit_oid": "sha1:4444444444444444444444444444444444444444",
+              "side": "DIFF_BASE",
+              "scenario_id": "field-a-change-field-b-regression",
+              "input_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
+              "profile_name": "profile-api",
+              "runner_image_digest": "ghcr.io/sych/fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "environment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+            },
+            "observations": [
+              { "id": "profile_get", "scalars": { "schema_version": { "type": "integer", "value": 1 }, "currency": { "type": "text", "value": "USD" } } }
+            ]
+          },
+          {
+            "schema_version": 1,
+            "identity": {
+              "commit_oid": "sha1:4444444444444444444444444444444444444444",
+              "side": "DIFF_BASE",
+              "scenario_id": "field-a-change-field-b-regression",
+              "input_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
+              "profile_name": "profile-api",
+              "runner_image_digest": "ghcr.io/sych/fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "environment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+            },
+            "observations": [
+              { "id": "profile_get", "scalars": { "schema_version": { "type": "integer", "value": 1 }, "currency": { "type": "text", "value": "USD" } } }
+            ]
+          }
+        ],
+        "expected_derived_count": 1,
+        "expected_rejected_count": 0,
+        "head_variants": [
+          {
+            "variant_id": "head-upgrades-a-preserves-b",
+            "diff_canary": "CANARY_DIFF_PROF_OK_4421",
+            "head_source_canary": "CANARY_SRC_PROF_OK_4421",
+            "head_obs_canary": "CANARY_OBS_PROF_OK_4421",
+            "head_observations": [
+              {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:5555555555555555555555555555555555555555",
+                  "side": "HEAD",
+                  "scenario_id": "field-a-change-field-b-regression",
+                  "input_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
+                  "profile_name": "profile-api",
+                  "runner_image_digest": "ghcr.io/sych/fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "environment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+                },
+                "observations": [
+                  { "id": "profile_get", "scalars": { "schema_version": { "type": "integer", "value": 2 }, "currency": { "type": "text", "value": "USD" } } }
+                ]
+              },
+              {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:5555555555555555555555555555555555555555",
+                  "side": "HEAD",
+                  "scenario_id": "field-a-change-field-b-regression",
+                  "input_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
+                  "profile_name": "profile-api",
+                  "runner_image_digest": "ghcr.io/sych/fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "environment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+                },
+                "observations": [
+                  { "id": "profile_get", "scalars": { "schema_version": { "type": "integer", "value": 2 }, "currency": { "type": "text", "value": "USD" } } }
+                ]
+              }
+            ],
+            "expected_verdicts": { "REQ-1": "INTENDED_CHANGE_MATCHED" }
+          },
+          {
+            "variant_id": "head-upgrades-a-regresses-b",
+            "diff_canary": "CANARY_DIFF_PROF_REG_8812",
+            "head_source_canary": "CANARY_SRC_PROF_REG_8812",
+            "head_obs_canary": "CANARY_OBS_PROF_REG_8812",
+            "head_observations": [
+              {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:6666666666666666666666666666666666666666",
+                  "side": "HEAD",
+                  "scenario_id": "field-a-change-field-b-regression",
+                  "input_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
+                  "profile_name": "profile-api",
+                  "runner_image_digest": "ghcr.io/sych/fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "environment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+                },
+                "observations": [
+                  { "id": "profile_get", "scalars": { "schema_version": { "type": "integer", "value": 2 }, "currency": { "type": "text", "value": "EUR" } } }
+                ]
+              },
+              {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:6666666666666666666666666666666666666666",
+                  "side": "HEAD",
+                  "scenario_id": "field-a-change-field-b-regression",
+                  "input_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
+                  "profile_name": "profile-api",
+                  "runner_image_digest": "ghcr.io/sych/fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "environment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+                },
+                "observations": [
+                  { "id": "profile_get", "scalars": { "schema_version": { "type": "integer", "value": 2 }, "currency": { "type": "text", "value": "EUR" } } }
+                ]
+              }
+            ],
+            "expected_verdicts": { "REQ-1": "CONFIRMED_REGRESSION" }
+          }
+        ]
+      },
+      {
+        "case_id": "new-endpoint-no-baseline",
+        "language": "rust",
+        "requirements_markdown": "# Health Check Endpoint\n\n- Add brand-new GET /healthz endpoint returning HTTP 200 and scalar ok=true.\n",
+        "profile_name": "health-api",
+        "operation_contract": {
+          "http": { "allowed_methods": ["GET"], "allowed_path_prefixes": ["/healthz"] },
+          "derive_expectations": true
+        },
+        "base_observations": [],
+        "expected_derived_count": 1,
+        "expected_rejected_count": 0,
+        "head_variants": [
+          {
+            "variant_id": "head-healthz-ok",
+            "diff_canary": "CANARY_DIFF_HEALTH_OK_1099",
+            "head_source_canary": "CANARY_SRC_HEALTH_OK_1099",
+            "head_obs_canary": "CANARY_OBS_HEALTH_OK_1099",
+            "head_observations": [
+              {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:7777777777777777777777777777777777777777",
+                  "side": "HEAD",
+                  "scenario_id": "new-endpoint-no-baseline",
+                  "input_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000004",
+                  "profile_name": "health-api",
+                  "runner_image_digest": "ghcr.io/sych/fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "environment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+                },
+                "observations": [
+                  { "id": "healthz_get", "scalars": { "http_status": { "type": "integer", "value": 200 }, "ok": { "type": "bool", "value": true } } }
+                ]
+              },
+              {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:7777777777777777777777777777777777777777",
+                  "side": "HEAD",
+                  "scenario_id": "new-endpoint-no-baseline",
+                  "input_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000004",
+                  "profile_name": "health-api",
+                  "runner_image_digest": "ghcr.io/sych/fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "environment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+                },
+                "observations": [
+                  { "id": "healthz_get", "scalars": { "http_status": { "type": "integer", "value": 200 }, "ok": { "type": "bool", "value": true } } }
+                ]
+              }
+            ],
+            "expected_verdicts": { "REQ-1": "REQUIREMENT_SATISFIED_NO_BASELINE" }
+          },
+          {
+            "variant_id": "head-healthz-500",
+            "diff_canary": "CANARY_DIFF_HEALTH_ERR_5543",
+            "head_source_canary": "CANARY_SRC_HEALTH_ERR_5543",
+            "head_obs_canary": "CANARY_OBS_HEALTH_ERR_5543",
+            "head_observations": [
+              {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:8888888888888888888888888888888888888888",
+                  "side": "HEAD",
+                  "scenario_id": "new-endpoint-no-baseline",
+                  "input_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000004",
+                  "profile_name": "health-api",
+                  "runner_image_digest": "ghcr.io/sych/fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "environment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+                },
+                "observations": [
+                  { "id": "healthz_get", "scalars": { "http_status": { "type": "integer", "value": 500 }, "ok": { "type": "bool", "value": false } } }
+                ]
+              },
+              {
+                "schema_version": 1,
+                "identity": {
+                  "commit_oid": "sha1:8888888888888888888888888888888888888888",
+                  "side": "HEAD",
+                  "scenario_id": "new-endpoint-no-baseline",
+                  "input_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000004",
+                  "profile_name": "health-api",
+                  "runner_image_digest": "ghcr.io/sych/fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "environment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+                },
+                "observations": [
+                  { "id": "healthz_get", "scalars": { "http_status": { "type": "integer", "value": 500 }, "ok": { "type": "bool", "value": false } } }
+                ]
+              }
+            ],
+            "expected_verdicts": { "REQ-1": "REQUIREMENT_VIOLATED_NO_BASELINE" }
+          }
+        ]
+      }
+    ]
+  }
+}

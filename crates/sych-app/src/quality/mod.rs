@@ -10,6 +10,7 @@ pub mod auto_judge;
 mod ci;
 pub mod compare;
 mod dedup;
+pub mod expectations;
 pub mod judge;
 mod measure;
 mod replay;

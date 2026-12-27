@@ -239,6 +239,7 @@ fn validate_item(
         evidence_ids: resolved_evidence,
         remaining_question,
         manual_reason,
+        runtime_check: None,
     }
 }
 
@@ -279,6 +280,7 @@ fn missing_item_row(
             "Verify this requirement manually against the HEAD change.".into(),
         ),
         manual_reason: Some(reason.into()),
+        runtime_check: None,
     }
 }
 

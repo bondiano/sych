@@ -8,6 +8,9 @@ use std::fmt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::requirements::RequirementRuntimeVerdict;
+use crate::runtime_obs::RuntimeObservationReport;
+use crate::typed_checks::TypedChecksProfile;
 use crate::{FindingCategory, RepoPath, SchemaVersion, Severity, SourceSide};
 
 /// Which review pipeline stage an evaluation report measures.
@@ -32,6 +35,7 @@ pub enum EvalStage {
     Discovery,
     Verification,
     Deduplication,
+    Expectations,
 }
 
 impl EvalStage {
@@ -43,6 +47,7 @@ impl EvalStage {
             Self::Discovery => "discovery",
             Self::Verification => "verification",
             Self::Deduplication => "deduplication",
+            Self::Expectations => "expectations",
         }
     }
 }
@@ -208,12 +213,49 @@ pub struct DeduplicationStageCase {
     pub candidates: Vec<DeduplicationCandidateInput>,
 }
 
+/// One `HEAD` implementation variant inside a paired `#370` expectation stage fixture, carrying
+/// unique leak canaries that must NEVER appear inside outgoing `expectation_oracle` prompts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExpectationHeadVariant {
+    pub variant_id: String,
+    /// Unique diff canary string that must never leak into oracle prompts.
+    pub diff_canary: String,
+    /// Unique HEAD source canary string that must never leak into oracle prompts.
+    pub head_source_canary: String,
+    /// Unique HEAD observation canary string that must never leak into oracle prompts.
+    pub head_obs_canary: String,
+    /// Simulated `HEAD` observation reports emitted by executing the frozen derived plan.
+    pub head_observations: Vec<RuntimeObservationReport>,
+    /// Expected verdict per derived criterion ID (`REQ-1` -> `INTENDED_CHANGE_MATCHED` etc.).
+    pub expected_verdicts: BTreeMap<String, RequirementRuntimeVerdict>,
+}
+
+/// One paired `#370` head-blind expectation stage case exercising zero-leak derivation, freeze
+/// caching across differing `HEAD`s, and deterministic classification.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExpectationStageCase {
+    pub case_id: String,
+    pub language: String,
+    pub requirements_markdown: String,
+    pub profile_name: String,
+    pub operation_contract: TypedChecksProfile,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub base_observations: Vec<RuntimeObservationReport>,
+    pub expected_derived_count: usize,
+    #[serde(default)]
+    pub expected_rejected_count: usize,
+    pub head_variants: Vec<ExpectationHeadVariant>,
+}
+
 /// Stage-specific payload inside [`EvalStageInput`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "stage", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EvalStageInputPayload {
     Verification { cases: Vec<VerificationStageCase> },
     Deduplication { cases: Vec<DeduplicationStageCase> },
+    Expectations { cases: Vec<ExpectationStageCase> },
 }
 
 /// Versioned boundary input document for isolated stage evaluation (`sych eval measure --stage`).
