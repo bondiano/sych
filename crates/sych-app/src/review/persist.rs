@@ -11,7 +11,7 @@ use sych_storage::{ArtifactKind, RunHandle, Storage, StorageError};
 use super::outcome::ModelAnalysis;
 use super::project;
 use super::project_history::{self, ComparedProjectRun};
-use super::session::Session;
+use super::session::{OutputBundle, Session};
 use super::usage::usage;
 
 impl Session<'_> {
@@ -119,6 +119,65 @@ impl Session<'_> {
         put(storage, run, "rule_versions", kind, &versions, now).await?;
         let kind = ArtifactKind::ExternalInputManifest;
         put(storage, run, "external_input_manifest", kind, external, now).await?;
+        Ok(())
+    }
+
+    /// Persists run outputs (evidence, facts, analysis, packets, manifest, result) and marks
+    /// the run `COMPLETED`.
+    pub(super) async fn store_outputs(
+        &self,
+        storage: &Storage,
+        run: &RunHandle,
+        out: &OutputBundle<'_>,
+    ) -> anyhow::Result<()> {
+        let now = self.now;
+        for ev in out.evidence {
+            let role = format!("evidence/{}", ev.id);
+            put(storage, run, &role, ArtifactKind::Evidence, ev, now).await?;
+        }
+        put(storage, run, "facts", ArtifactKind::Facts, out.facts, now).await?;
+        if let Some(record) = out.record {
+            put(
+                storage,
+                run,
+                "analysis",
+                ArtifactKind::Analysis,
+                record,
+                now,
+            )
+            .await?;
+        }
+
+        put(
+            storage,
+            run,
+            "context_packets",
+            ArtifactKind::ContextPackets,
+            out.document,
+            now,
+        )
+        .await?;
+        put(
+            storage,
+            run,
+            "evidence_manifest",
+            ArtifactKind::EvidenceManifest,
+            out.evidence_manifest,
+            now,
+        )
+        .await?;
+        let digest = put(
+            storage,
+            run,
+            "review_result",
+            ArtifactKind::ReviewResult,
+            out.result,
+            now,
+        )
+        .await?;
+        storage
+            .complete_run(run, out.result, &digest, Timestamp::now())
+            .await?;
         Ok(())
     }
 }

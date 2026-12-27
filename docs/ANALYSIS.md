@@ -272,6 +272,33 @@ exactly these spans if no required span was excluded, otherwise `PARTIAL`. The p
     reasons rather than blaming the change with `MISSING`.
   - When `--requirements-file` is omitted, zero file reads, zero model calls, and zero prompt changes occur. Editing
     only `task.md` invalidates only the `requirements@1` checkpoint while reusing unchanged code-review checkpoints.
+- **Head-blind executable expectations (`typed_checks.derive_expectations`)**
+  ([`expectation_oracle.rs`](../crates/sych-core/src/expectation_oracle.rs)): when both `--requirements-file` and an
+  approved execution profile with `typed_checks.derive_expectations: true` are active, Sych derives executable typed
+  checks and field-scoped assertions **before** inspecting the PR diff, `HEAD` source, `HEAD` observations, or prior
+  findings.
+  - `ExpectationDerivationInput` accepts only the parsed `RequirementsDocument`, the approved `TypedChecksProfile`
+    contract, and strictly `DIFF_BASE` observations; its constructor rejects any non-`DIFF_BASE` observation.
+  - Derived scenarios are validated deterministically before `HEAD` runs: each must quote an exact verbatim substring
+    of an existing `REQ-N` criterion, stay inside the profile's approved HTTP/SQL/functional contract, and reference
+    only declared check IDs. Fabricated quotes (`FABRICATED_QUOTE`), vague/subjective criteria
+    (`VAGUE_OR_UNTESTABLE`), unapproved operations (`UNSUPPORTED_OPERATION`), and unknown observation IDs
+    (`INVENTED_OBSERVATION`) produce zero executable checks and zero runner calls.
+  - Validated expectations are frozen into `ArtifactKind::ExpectationSet` under `expectations/<cache_digest>` keyed
+    by `(requirements_sha256, contract_digest, base_digest, builder_version)`. Runs with identical requirements,
+    contract, and `DIFF_BASE` inputs reuse the frozen set across differing `HEAD` implementations with zero repeat
+    oracle calls; editing cited requirement text changes `cache_digest` and triggers fresh derivation.
+  - Execution runs inside the isolated `#369` + `#368` multi-round runner (zero processes on forks, disabled
+    execution, revoked profiles, or exhausted budgets) and attaches strictly advisory field-scoped
+    `RequirementRuntimeOutcome` records to `requirements_check.rows[].runtime_check`. Each assertion carries an
+    `ExpectationRole` (`task_requirement` vs `regression_invariant`), so satisfying a stated change on field A never
+    excuses an unintended regression on unrelated field B (`CONFIRMED_REGRESSION`). Brand-new operations marked
+    `baseline_mode: optional_for_new_operation` missing on `DIFF_BASE` confirm against stable `HEAD` rounds and emit
+    `REQUIREMENT_SATISFIED_NO_BASELINE` or `REQUIREMENT_VIOLATED_NO_BASELINE` without claiming a proven baseline
+    regression.
+  - Paired zero-leakage stage fixtures run in CI via `sych eval measure --stage expectations` using
+    `LeakCheckingProvider` (hard-failing if any planted diff, `HEAD` source, or `HEAD` observation canary appears in
+    an `expectation_oracle` prompt).
 
 ## Artifacts and usage
 

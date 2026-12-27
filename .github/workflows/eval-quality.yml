@@ -70,6 +70,15 @@ jobs:
             --revision "$HEAD_SHA" \
             --output "$out/deduplication.json"
 
+          ./target/debug/sych eval measure \
+            --suite eval/quality/dev \
+            --config "$out/config-pr.yaml" \
+            --stage expectations \
+            --stage-input eval/quality/stages/expectations-v1.json \
+            --provider-script eval/quality/stages/scripted-pr-expectations-v1.json \
+            --revision "$HEAD_SHA" \
+            --output "$out/expectations.json"
+
           ./target/debug/sych eval compare \
             eval/quality/stages/baseline-pr-verification-v1.json \
             "$out/verification.json" \
@@ -84,14 +93,23 @@ jobs:
             --markdown-summary "$out/deduplication-summary.md" \
             --output "$out/deduplication-compare.json"
 
+          ./target/debug/sych eval compare \
+            eval/quality/stages/baseline-pr-expectations-v1.json \
+            "$out/expectations.json" \
+            --thresholds eval/quality/stages/thresholds-pr-v1.yaml \
+            --markdown-summary "$out/expectations-summary.md" \
+            --output "$out/expectations-compare.json"
+
           {
             cat "$out/verification-summary.md"
             printf '\n---\n\n'
             cat "$out/deduplication-summary.md"
+            printf '\n---\n\n'
+            cat "$out/expectations-summary.md"
           } >> "$GITHUB_STEP_SUMMARY"
 
           mkdir -p eval-artifacts
-          cp "$out/verification-compare.json" "$out/deduplication-compare.json" eval-artifacts/
+          cp "$out/verification-compare.json" "$out/deduplication-compare.json" "$out/expectations-compare.json" eval-artifacts/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -219,6 +237,23 @@ jobs:
                   --markdown-summary "$out/dedup-summary.md" \
                   --output "eval-scheduled-artifacts/deduplication-compare.json"
                 cat "$out/dedup-summary.md" >> "$GITHUB_STEP_SUMMARY"
+                ;;
+              expectations)
+                ./target/debug/sych eval measure \
+                  --suite eval/quality/dev \
+                  --config eval/quality/stages/config-pr.yaml \
+                  --stage expectations \
+                  --stage-input eval/quality/stages/expectations-v1.json \
+                  --provider-script eval/quality/stages/scripted-pr-expectations-v1.json \
+                  --revision "$HEAD_SHA" \
+                  --output "$out/expectations.json"
+                ./target/debug/sych eval compare \
+                  eval/quality/stages/baseline-pr-expectations-v1.json \
+                  "$out/expectations.json" \
+                  --thresholds eval/quality/stages/thresholds-pr-v1.yaml \
+                  --markdown-summary "$out/expectations-summary.md" \
+                  --output "eval-scheduled-artifacts/expectations-compare.json"
+                cat "$out/expectations-summary.md" >> "$GITHUB_STEP_SUMMARY"
                 ;;
               discovery)
                 ./target/debug/sych eval measure \

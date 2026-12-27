@@ -22,7 +22,7 @@ use tempfile::TempDir;
 
 use jobs::{
     CaseInput, MeasureJob, build_jobs, config_digests, export_verification_case,
-    run_deduplication_stage, suite_digest,
+    run_deduplication_stage, run_expectations_stage, suite_digest,
 };
 
 use super::score::{Measured, RunReport, Totals, candidate_remarks, remarks, score};
@@ -335,6 +335,10 @@ pub fn measure(args: &MeasureArguments<'_>) -> anyhow::Result<ExitCode> {
         return run_deduplication_stage(args);
     }
 
+    if args.stage == EvalStage::Expectations {
+        return run_expectations_stage(args);
+    }
+
     let scripted = args
         .provider_script
         .map(ScriptedProvider::from_file)
@@ -354,7 +358,7 @@ pub fn measure(args: &MeasureArguments<'_>) -> anyhow::Result<ExitCode> {
         EvalStage::Discovery => false,
         EvalStage::Verification => true,
         EvalStage::All => args.verify,
-        EvalStage::Deduplication => unreachable!(),
+        EvalStage::Deduplication | EvalStage::Expectations => unreachable!(),
     };
     if args.replay.is_some() && !effective_verify {
         return Err(Failure::invalid(

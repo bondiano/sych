@@ -135,6 +135,8 @@ pub enum ArtifactKind {
     Checkpoint,
     /// A guided tour of the run's result; one per generation, never rewritten.
     Tour,
+    /// Frozen head-blind executable expectations derived before observing `HEAD` (`#370`).
+    ExpectationSet,
 }
 
 impl ArtifactKind {
@@ -152,6 +154,7 @@ impl ArtifactKind {
             Self::ReviewResult => "review_result",
             Self::Checkpoint => "checkpoint",
             Self::Tour => "tour",
+            Self::ExpectationSet => "expectation_set",
         }
     }
 
@@ -498,6 +501,40 @@ impl Storage {
         let digest: String = row.get(0);
         let key: Option<String> = row.get(1);
         self.read_document(&digest, key)
+    }
+
+    /// Reads the latest completed artifact stored under `role` inside `partition`, returning
+    /// `Ok(None)` when absent or when the underlying artifact bytes have been pruned.
+    pub async fn load_latest_role_artifact<T: DeserializeOwned>(
+        &self,
+        partition: &Partition,
+        role: &str,
+    ) -> Result<Option<T>, StorageError> {
+        let row = sqlx::query(
+            "SELECT ra.sha256, a.store_key FROM run_artifacts ra
+             JOIN runs r ON r.id = ra.run_id
+             LEFT JOIN artifacts a ON a.tenant_id = ra.tenant_id
+                 AND a.access_scope = ra.access_scope AND a.sha256 = ra.sha256
+             WHERE ra.tenant_id = $1 AND ra.access_scope = $2 AND ra.role = $3
+                 AND r.state = 'COMPLETED'
+             ORDER BY r.created_at DESC, ra.run_id DESC
+             LIMIT 1",
+        )
+        .bind(&partition.tenant_id)
+        .bind(&partition.access_scope)
+        .bind(role)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let digest: String = row.get(0);
+        let key: Option<String> = row.get(1);
+        match self.read_document(&digest, key) {
+            Ok(doc) => Ok(Some(doc)),
+            Err(StorageError::ArtifactUnavailable(_)) => Ok(None),
+            Err(err) => Err(err),
+        }
     }
 
     fn read_document<T: DeserializeOwned>(

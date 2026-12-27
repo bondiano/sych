@@ -31,7 +31,7 @@ use super::session::Session;
 use super::usage::usage;
 
 impl Session<'_> {
-    fn purpose(&self) -> Purpose {
+    pub(super) fn purpose(&self) -> Purpose {
         if self.project() {
             Purpose::Project
         } else {

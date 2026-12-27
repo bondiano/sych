@@ -464,3 +464,77 @@ async fn documents_load_by_role_prefix_only_in_their_partition() {
         .expect("load");
     assert!(none.is_empty(), "another access scope sees nothing");
 }
+
+#[tokio::test]
+async fn expectation_set_loads_latest_by_role_within_partition_only() {
+    let (_dir, storage) = migrated().await;
+    let role = "expectations/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    let run1 = storage
+        .begin_run(
+            &partition(),
+            "main...head-a",
+            &SourceSnapshotId(sha256(b"snap-a")),
+            &PolicySnapshotId(sha256(b"policy")),
+            at(10),
+        )
+        .await
+        .expect("begin run1");
+    let doc1 = serde_json::json!({ "schema_version": 1, "version": "first" });
+    storage
+        .put_artifact(&run1, role, ArtifactKind::ExpectationSet, &doc1, at(10))
+        .await
+        .expect("put run1");
+    // Uncompleted run must not be served yet.
+    let pending: Option<serde_json::Value> = storage
+        .load_latest_role_artifact(&run1.partition, role)
+        .await
+        .expect("load pending");
+    assert!(pending.is_none());
+    complete(&storage, &run1).await;
+
+    let run2 = storage
+        .begin_run(
+            &partition(),
+            "main...head-b",
+            &SourceSnapshotId(sha256(b"snap-b")),
+            &PolicySnapshotId(sha256(b"policy")),
+            at(20),
+        )
+        .await
+        .expect("begin run2");
+    let doc2 = serde_json::json!({ "schema_version": 1, "version": "second" });
+    storage
+        .put_artifact(&run2, role, ArtifactKind::ExpectationSet, &doc2, at(20))
+        .await
+        .expect("put run2");
+    complete(&storage, &run2).await;
+
+    let latest: Option<serde_json::Value> = storage
+        .load_latest_role_artifact(&run2.partition, role)
+        .await
+        .expect("load latest");
+    assert_eq!(
+        latest.as_ref().and_then(|v| v["version"].as_str()),
+        Some("second")
+    );
+
+    let missing: Option<serde_json::Value> = storage
+        .load_latest_role_artifact(&run2.partition, "expectations/nonexistent")
+        .await
+        .expect("load missing");
+    assert!(missing.is_none());
+
+    let other_scope = Partition {
+        access_scope: "local:other-repo".into(),
+        ..partition()
+    };
+    let isolated: Option<serde_json::Value> = storage
+        .load_latest_role_artifact(&other_scope, role)
+        .await
+        .expect("load other scope");
+    assert!(
+        isolated.is_none(),
+        "partition isolation must hide other scopes"
+    );
+}

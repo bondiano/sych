@@ -25,6 +25,9 @@
         "discovery": {
           "$ref": "#/$defs/StageThreshold"
         },
+        "expectations": {
+          "$ref": "#/$defs/StageThreshold"
+        },
         "verification": {
           "$ref": "#/$defs/StageThreshold"
         }

@@ -21,6 +21,60 @@
     "payload"
   ],
   "$defs": {
+    "ApprovedFunctionalAction": {
+      "description": "Admin-approved functional fixture action registered on an execution profile.",
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expected_events": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ScalarType"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ApprovedSqlQuery": {
+      "description": "Admin-approved read-only parameterized SQL query registered on an execution profile.",
+      "type": "object",
+      "properties": {
+        "max_rows": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "params": {
+          "description": "Parameter declarations validated before execution against the SQL placeholders.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ScalarType"
+          }
+        },
+        "sql": {
+          "description": "Single read-only `SELECT`/`WITH` query; single-param queries may use `?`/`?1`, multi-param queries must use named `:param` placeholders.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sql"
+      ]
+    },
     "DeduplicationCandidateInput": {
       "description": "One confirmed candidate entering the production deduplication/merging code paths\n(`validate_verdicts` duplicate absorption + `merge_overlapping`).",
       "type": "object",
@@ -195,7 +249,125 @@
             "stage",
             "cases"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "cases": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ExpectationStageCase"
+              }
+            },
+            "stage": {
+              "type": "string",
+              "const": "expectations"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "stage",
+            "cases"
+          ]
         }
+      ]
+    },
+    "ExpectationHeadVariant": {
+      "description": "One `HEAD` implementation variant inside a paired `#370` expectation stage fixture, carrying\nunique leak canaries that must NEVER appear inside outgoing `expectation_oracle` prompts.",
+      "type": "object",
+      "properties": {
+        "diff_canary": {
+          "description": "Unique diff canary string that must never leak into oracle prompts.",
+          "type": "string"
+        },
+        "expected_verdicts": {
+          "description": "Expected verdict per derived criterion ID (`REQ-1` -> `INTENDED_CHANGE_MATCHED` etc.).",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/RequirementRuntimeVerdict"
+          }
+        },
+        "head_obs_canary": {
+          "description": "Unique HEAD observation canary string that must never leak into oracle prompts.",
+          "type": "string"
+        },
+        "head_observations": {
+          "description": "Simulated `HEAD` observation reports emitted by executing the frozen derived plan.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuntimeObservationReport"
+          }
+        },
+        "head_source_canary": {
+          "description": "Unique HEAD source canary string that must never leak into oracle prompts.",
+          "type": "string"
+        },
+        "variant_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "variant_id",
+        "diff_canary",
+        "head_source_canary",
+        "head_obs_canary",
+        "head_observations",
+        "expected_verdicts"
+      ]
+    },
+    "ExpectationStageCase": {
+      "description": "One paired `#370` head-blind expectation stage case exercising zero-leak derivation, freeze\ncaching across differing `HEAD`s, and deterministic classification.",
+      "type": "object",
+      "properties": {
+        "base_observations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuntimeObservationReport"
+          }
+        },
+        "case_id": {
+          "type": "string"
+        },
+        "expected_derived_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "expected_rejected_count": {
+          "type": "integer",
+          "format": "uint",
+          "default": 0,
+          "minimum": 0
+        },
+        "head_variants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExpectationHeadVariant"
+          }
+        },
+        "language": {
+          "type": "string"
+        },
+        "operation_contract": {
+          "$ref": "#/$defs/TypedChecksProfile"
+        },
+        "profile_name": {
+          "type": "string"
+        },
+        "requirements_markdown": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "case_id",
+        "language",
+        "requirements_markdown",
+        "profile_name",
+        "operation_contract",
+        "expected_derived_count",
+        "head_variants"
       ]
     },
     "ExpectedDefectRef": {
@@ -238,9 +410,433 @@
         "NIT"
       ]
     },
+    "FunctionalCheckPolicy": {
+      "description": "Trusted server policy bounding functional checks inside an execution profile.",
+      "type": "object",
+      "properties": {
+        "actions": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ApprovedFunctionalAction"
+          }
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 10000,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "actions"
+      ]
+    },
+    "GitObjectId": {
+      "type": "string",
+      "pattern": "^(sha1:[0-9a-f]{40}|sha256:[0-9a-f]{64})$"
+    },
+    "HttpCheckPolicy": {
+      "description": "Trusted server policy bounding HTTP checks inside an execution profile.",
+      "type": "object",
+      "properties": {
+        "allowed_methods": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HttpMethod"
+          }
+        },
+        "allowed_path_prefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowed_request_headers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "base_url": {
+          "description": "Optional loopback-only base URL (`http://127.0.0.1:<port>` or `http://localhost:<port>`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_request_body_bytes": {
+          "type": "integer",
+          "format": "uint",
+          "default": 65536,
+          "minimum": 0
+        },
+        "max_response_body_bytes": {
+          "type": "integer",
+          "format": "uint",
+          "default": 262144,
+          "minimum": 0
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 10000,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "allowed_methods",
+        "allowed_path_prefixes"
+      ]
+    },
+    "HttpMethod": {
+      "description": "Closed set of HTTP methods permitted for typed HTTP checks.",
+      "type": "string",
+      "enum": [
+        "GET",
+        "HEAD",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE"
+      ]
+    },
+    "ObservationIdentity": {
+      "description": "Provenance binding one runtime observation report to a single side and execution context.",
+      "type": "object",
+      "properties": {
+        "commit_oid": {
+          "description": "Actual Git commit observed (`DIFF_BASE` commit or `HEAD` commit).",
+          "$ref": "#/$defs/GitObjectId"
+        },
+        "environment_digest": {
+          "description": "Canonical SHA-256 digest of the execution environment and isolation bounds.",
+          "$ref": "#/$defs/Sha256Digest"
+        },
+        "input_digest": {
+          "description": "Canonical SHA-256 digest of the profile invocation and scenario input.",
+          "$ref": "#/$defs/Sha256Digest"
+        },
+        "profile_name": {
+          "description": "Approved execution profile name.",
+          "type": "string"
+        },
+        "runner_image_digest": {
+          "description": "Pinned container image reference (`name@sha256:...`).",
+          "type": "string"
+        },
+        "scenario_id": {
+          "description": "Stable scenario identifier within the check profile.",
+          "type": "string"
+        },
+        "seed": {
+          "description": "Deterministic seed supplied to or recorded by the fixture runner, when set.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "side": {
+          "description": "Reviewed side (`DiffBase` or `Head`); base and head identities stay strictly distinct.",
+          "$ref": "#/$defs/SourceSide"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "commit_oid",
+        "side",
+        "scenario_id",
+        "input_digest",
+        "profile_name",
+        "runner_image_digest",
+        "environment_digest"
+      ]
+    },
+    "ObservedEvent": {
+      "description": "One ordered event emitted by a runtime fixture.",
+      "type": "object",
+      "properties": {
+        "attributes": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ScalarValue"
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "ReadOnlySqlPolicy": {
+      "description": "Trusted server policy bounding read-only SQL checks inside an execution profile.",
+      "type": "object",
+      "properties": {
+        "database_path": {
+          "description": "Optional workspace-relative path to a disposable SQLite fixture database.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepoPath"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_rows": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 64,
+          "minimum": 0
+        },
+        "queries": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ApprovedSqlQuery"
+          }
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 10000,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "queries"
+      ]
+    },
     "RepoPath": {
       "type": "string",
       "minLength": 1
+    },
+    "RequirementRuntimeVerdict": {
+      "description": "Verdict emitted for a requirement-derived runtime scenario or individual field assertion.",
+      "oneOf": [
+        {
+          "description": "Stated task requirement passed on stable `HEAD` with no unrelated regressions.",
+          "type": "string",
+          "const": "INTENDED_CHANGE_MATCHED"
+        },
+        {
+          "description": "Unrelated invariant passed on stable `DIFF_BASE` and reproducibly broke on `HEAD`.",
+          "type": "string",
+          "const": "CONFIRMED_REGRESSION"
+        },
+        {
+          "description": "Explicit task requirement failed reproducibly on stable `HEAD`.",
+          "type": "string",
+          "const": "REQUIREMENT_MISMATCH"
+        },
+        {
+          "description": "Regression invariant already failed identically on stable `DIFF_BASE`.",
+          "type": "string",
+          "const": "PRE_EXISTING_FAILURE"
+        },
+        {
+          "description": "New operation without a `DIFF_BASE` baseline satisfied all requirements on stable `HEAD`.",
+          "type": "string",
+          "const": "REQUIREMENT_SATISFIED_NO_BASELINE"
+        },
+        {
+          "description": "New operation without a `DIFF_BASE` baseline reproducibly violated a requirement on `HEAD`.",
+          "type": "string",
+          "const": "REQUIREMENT_VIOLATED_NO_BASELINE"
+        },
+        {
+          "description": "`DIFF_BASE` rounds conflicted on decisive fields.",
+          "type": "string",
+          "const": "FLAKY_BASE"
+        },
+        {
+          "description": "`HEAD` rounds conflicted on decisive fields.",
+          "type": "string",
+          "const": "FLAKY_HEAD"
+        },
+        {
+          "description": "Runtime verification could not reach a stable classification.",
+          "type": "string",
+          "const": "INCONCLUSIVE"
+        },
+        {
+          "description": "Runtime verification was intentionally skipped (fork, disabled execution, revoked profile).",
+          "type": "string",
+          "const": "SKIPPED"
+        }
+      ]
+    },
+    "RuntimeObservationReport": {
+      "description": "Versioned runtime observation report produced by one isolated run on one side.",
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/ObservationIdentity"
+        },
+        "observations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScenarioObservation"
+          }
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "truncation_notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "identity"
+      ]
+    },
+    "ScalarType": {
+      "description": "Typed scalar kind for validating SQL bind parameters and functional check inputs.",
+      "type": "string",
+      "enum": [
+        "null",
+        "bool",
+        "integer",
+        "decimal",
+        "text"
+      ]
+    },
+    "ScalarValue": {
+      "description": "Typed scalar value captured by a structured runtime fixture.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "null"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "bool"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "integer"
+            },
+            "value": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "description": "Validated finite decimal representation (string-encoded for exact cross-language equality).",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "decimal"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "description": "Bounded, redacted UTF-8 text.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "text"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        }
+      ]
+    },
+    "ScenarioObservation": {
+      "description": "Named scalar values and ordered event sequence collected for one observation ID.",
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ObservedEvent"
+          }
+        },
+        "exit_code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "id": {
+          "type": "string"
+        },
+        "scalars": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ScalarValue"
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "truncation_notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
     },
     "SchemaVersion": {
       "type": "integer",
@@ -255,6 +851,10 @@
         "HIGH",
         "CRITICAL"
       ]
+    },
+    "Sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
     },
     "SourceSide": {
       "type": "string",
@@ -376,6 +976,189 @@
         "start_line",
         "end_line"
       ]
+    },
+    "TypedCheckSpec": {
+      "description": "One machine-checkable runtime check inside a [`TypedCheckPlan`].",
+      "oneOf": [
+        {
+          "description": "Bounded HTTP request and structured observation extractor against an approved loopback fixture.",
+          "type": "object",
+          "properties": {
+            "body": true,
+            "extract_headers": {
+              "description": "Explicitly allowlisted response headers to emit as `header.<lowercase-name>`.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "extract_json": {
+              "description": "Output scalar name -> RFC 6901 JSON Pointer (`/field/sub`) extracted from a JSON response.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "headers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "id": {
+              "description": "Stable observation ID emitted into `ScenarioObservation.id`.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "http"
+            },
+            "method": {
+              "$ref": "#/$defs/HttpMethod"
+            },
+            "path": {
+              "description": "Relative route starting with `/` (never a full URL, host, userinfo, or `..` traversal).",
+              "type": "string"
+            },
+            "query": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "method",
+            "path"
+          ]
+        },
+        {
+          "description": "Read-only parameterized SQL observation referencing an admin-approved query ID (never raw SQL).",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "Stable observation ID emitted into `ScenarioObservation.id`.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "read_only_sql"
+            },
+            "max_rows": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/ScalarValue"
+              }
+            },
+            "query_id": {
+              "description": "Identifier of a pre-approved parameterized read-only query in `ReadOnlySqlPolicy.queries`.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "query_id"
+          ]
+        },
+        {
+          "description": "Named functional fixture action with typed inputs and ordered event trace expectations.",
+          "type": "object",
+          "properties": {
+            "action_id": {
+              "description": "Identifier of a pre-approved fixture action in `FunctionalCheckPolicy.actions`.",
+              "type": "string"
+            },
+            "expected_events": {
+              "description": "Optional ordered event names expected to appear in the action's event trace.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "id": {
+              "description": "Stable observation ID emitted into `ScenarioObservation.id`.",
+              "type": "string"
+            },
+            "inputs": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/ScalarValue"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "functional"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "action_id"
+          ]
+        }
+      ]
+    },
+    "TypedChecksProfile": {
+      "description": "Opt-in typed checks configuration attached to an approved [`crate::config::ExecutionProfile`].",
+      "type": "object",
+      "properties": {
+        "checks": {
+          "description": "Static typed checks executed whenever this profile runs.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TypedCheckSpec"
+          }
+        },
+        "derive_expectations": {
+          "description": "Opt-in flag permitting the `#370` head-blind oracle to derive scenarios against this contract.",
+          "type": "boolean"
+        },
+        "functional": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FunctionalCheckPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "http": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HttpCheckPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sql": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReadOnlySqlPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
     },
     "VerificationStageCase": {
       "description": "One quality case and the fixed candidates replayed against its pinned evidence.",

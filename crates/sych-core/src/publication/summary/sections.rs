@@ -83,16 +83,28 @@ pub(super) fn requirements_section(
             (None, Some(q)) => format!(" — {}", prose(q)),
             (None, None) => String::new(),
         };
+        let runtime = row
+            .runtime_check
+            .as_ref()
+            .map(|rt| {
+                format!(
+                    " · runtime: **{}** ({})",
+                    rt.verdict.as_str(),
+                    prose(&rt.detail)
+                )
+            })
+            .unwrap_or_default();
         let _ = writeln!(
             out,
-            "- **{}** `{}` ({}) {}: {}{}{}",
+            "- **{}** `{}` ({}) {}: {}{}{}{}",
             row.status.as_str(),
             prose(&row.criterion_id),
             row.source_lines.display(),
             prose(&row.text),
             prose(&row.rationale),
             evidence,
-            extra
+            extra,
+            runtime
         );
     }
     if let Some(note) = &report.truncation_note {

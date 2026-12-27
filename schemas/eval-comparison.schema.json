@@ -354,7 +354,8 @@
         "all",
         "discovery",
         "verification",
-        "deduplication"
+        "deduplication",
+        "expectations"
       ]
     },
     "LossStage": {

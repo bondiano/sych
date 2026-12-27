@@ -5,6 +5,7 @@
 
 mod parse;
 mod prompt;
+mod runtime;
 #[cfg(test)]
 mod tests;
 mod validate;
@@ -20,6 +21,9 @@ pub use parse::parse_requirements_markdown;
 pub use prompt::{
     REQUIREMENTS_FOLLOWUP, REQUIREMENTS_PASS, REQUIREMENTS_SCHEMA, RequirementItemDraft,
     RequirementsDraft, requirements_followup_prompt, requirements_prompt,
+};
+pub use runtime::{
+    ExpectationRole, FieldExpectationOutcome, RequirementRuntimeOutcome, RequirementRuntimeVerdict,
 };
 pub use validate::{
     REASON_BUDGET_EXHAUSTED, REASON_CONTEXT_TRUNCATED, REASON_EVIDENCE_UNAVAILABLE,
@@ -116,6 +120,9 @@ pub struct RequirementAssessmentRow {
     pub remaining_question: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manual_reason: Option<String>,
+    /// Optional advisory runtime verification outcome derived by the `#370` head-blind oracle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_check: Option<RequirementRuntimeOutcome>,
 }
 
 impl RequirementAssessmentRow {
@@ -133,6 +140,7 @@ impl RequirementAssessmentRow {
             evidence_ids: self.evidence_ids.clone(),
             remaining_question: self.remaining_question.as_deref().map(clean_text),
             manual_reason: self.manual_reason.as_deref().map(clean_text),
+            runtime_check: self.runtime_check.as_ref().map(|r| r.clean(redactor)),
         }
     }
 }

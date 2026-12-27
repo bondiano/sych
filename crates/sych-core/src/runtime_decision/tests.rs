@@ -370,3 +370,50 @@ fn explicit_reasons_cover_all_inconclusive_modes_and_cancel_stops_immediately() 
         }
     );
 }
+
+#[test]
+fn base_failure_on_field_a_does_not_mask_newly_broken_field_b_on_head() {
+    let policy = ComparisonPolicy::default();
+    let make = |side, round, a, b, ev| {
+        let mut r = mk_round(side, round, a, None, ev);
+        if let RoundOutcome::Observed { report, .. } = &mut r.outcome {
+            report.observations[0]
+                .scalars
+                .insert("field_b".into(), ScalarValue::Integer(b));
+        }
+
+        r
+    };
+    // BASE fails order_total==200 (has 100), passes field_b==1.
+    // HEAD passes order_total==200, breaks field_b==2 -> MUST be ConfirmedRegression.
+    let rounds = vec![
+        make(SourceSide::DiffBase, 1, 100, 1, 1),
+        make(SourceSide::DiffBase, 2, 100, 1, 2),
+        make(SourceSide::Head, 1, 200, 2, 3),
+        make(SourceSide::Head, 2, 200, 2, 4),
+    ];
+    let expectations = vec![
+        RuntimeExpectation::ScalarEquals {
+            observation_id: "order-1".into(),
+            field: "order_total".into(),
+            expected: ScalarValue::Integer(200),
+        },
+        RuntimeExpectation::ScalarEquals {
+            observation_id: "order-1".into(),
+            field: "field_b".into(),
+            expected: ScalarValue::Integer(1),
+        },
+    ];
+    let DecisionStep::Final(decision) =
+        decide_runtime_rounds(&rounds, &expectations, &policy, RunBudgetState::Active)
+    else {
+        panic!("expected final decision");
+    };
+    assert_eq!(decision.verdict, RuntimeVerdict::ConfirmedRegression);
+    assert_eq!(decision.violated_expectations.len(), 1);
+    assert!(
+        decision.violated_expectations[0]
+            .description
+            .contains("field_b")
+    );
+}

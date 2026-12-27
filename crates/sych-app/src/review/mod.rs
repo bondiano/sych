@@ -57,6 +57,7 @@ mod ci_reuse;
 mod db_schema;
 mod estimate;
 mod eval_helpers;
+mod expectation_oracle;
 mod gaps;
 mod kept_checks;
 mod outcome;
