@@ -28,6 +28,9 @@
         "expectations": {
           "$ref": "#/$defs/StageThreshold"
         },
+        "revision_continuity": {
+          "$ref": "#/$defs/StageThreshold"
+        },
         "verification": {
           "$ref": "#/$defs/StageThreshold"
         }

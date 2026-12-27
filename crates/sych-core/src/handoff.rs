@@ -12,8 +12,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::{
     AlsoFinding, Coverage, EvidenceId, Finding, FindingCategory, FindingId, GitObjectId, Lifecycle,
     ObligationStatus, PolicySnapshotId, ReportAnchor, ReportCodeLinks, ReportFinding, ReportView,
-    ResultId, ReviewResult, ReviewTarget, RunId, Severity, SnapshotHeadKind, SourceSnapshotId,
-    Support,
+    ResultId, ReviewResult, ReviewTarget, RevisionLink, RunId, Severity, SnapshotHeadKind,
+    SourceSnapshotId, Support,
 };
 
 mod caps;
@@ -157,6 +157,9 @@ pub struct HandoffFinding {
     /// What a fix must make true; the new head's review checks it again.
     pub fix_criterion: String,
     pub limitations: Vec<String>,
+    /// Engine-validated relationship to an earlier Sych suggestion on this PR (`#364`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision_link: Option<RevisionLink>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

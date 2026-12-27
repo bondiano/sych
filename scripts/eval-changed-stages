@@ -2,7 +2,7 @@
 # Determines which review quality stages changed between two Git revisions so scheduled
 # paid evaluation runs skip unchanged stages.
 # Usage: scripts/eval-changed-stages <base-ref> [head-ref]
-# Prints space-separated subset of: discovery verification deduplication expectations (or empty if none).
+# Prints space-separated subset of: discovery verification deduplication expectations revision_continuity (or empty if none).
 set -euo pipefail
 
 if (($# < 1 || $# > 2)); then
@@ -14,7 +14,7 @@ base="$1"
 head="${2:-HEAD}"
 
 if ! git rev-parse --verify "${base}^{commit}" >/dev/null 2>&1; then
-    echo "discovery verification deduplication expectations"
+    echo "discovery verification deduplication expectations revision_continuity"
     exit 0
 fi
 
@@ -27,6 +27,7 @@ discovery=0
 verification=0
 deduplication=0
 expectations=0
+revision_continuity=0
 
 while IFS= read -r path; do
     [[ -z "$path" ]] && continue
@@ -74,6 +75,19 @@ while IFS= read -r path; do
             expectations=1
             ;;
     esac
+    case "$path" in
+        crates/sych-core/src/revision_link*|\
+        crates/sych-core/src/analysis/history*|\
+        crates/sych-core/src/analysis/verify*|\
+        crates/sych-core/src/publication/dismiss*|\
+        crates/sych-core/src/publication/body*|\
+        crates/sych-app/src/server/prior_revision*|\
+        crates/sych-app/src/quality/revision_continuity*|\
+        eval/quality/stages/revision-continuity*|\
+        eval/quality/stages/scripted-pr-revision-continuity*)
+            revision_continuity=1
+            ;;
+    esac
 done <<< "$changed"
 
 out=()
@@ -81,6 +95,7 @@ out=()
 ((verification)) && out+=("verification")
 ((deduplication)) && out+=("deduplication")
 ((expectations)) && out+=("expectations")
+((revision_continuity)) && out+=("revision_continuity")
 if ((${#out[@]} > 0)); then
     printf '%s\n' "${out[*]}"
 fi

@@ -252,6 +252,14 @@ exactly these spans if no required span was excluded, otherwise `PARTIAL`. The p
   assessment's `violating_case`. An assessment answers `VIOLATED` only with a non-blank `violating_case` naming the
   concrete input, state or event that breaks a `NOT_MET` criterion; without one it is `UNKNOWN/VIOLATION_WITHOUT_CASE`,
   so a rule is never reported broken by restating it.
+- **Cross-revision advice continuity (`revision_link.rs`)** ([`revision_link.rs`](../crates/sych-core/src/revision_link.rs)):
+  when prior-revision suggestions exist on the reviewed files/rules, the verifier may return `prior_advice`
+  (`REPEATED_OCCURRENCE | NEW_OCCURRENCE_ELSEWHERE | ADVICE_REVISION | ADVICE_REGRESSION | UNRELATED`).
+  `validate_verdicts_with_prior` validates `prior_suggestion_id` strictly against the handed-out suggestions of the same
+  PR (rejecting unknown, ambiguous, or foreign IDs while retaining any independently verified defect), requires a
+  causal trace (`STATIC_TRACE` with ≥2 anchors or `EXECUTED_COUNTEREXAMPLE`) for `ADVICE_REGRESSION` and a concrete
+  `HEAD` reason for `ADVICE_REVISION`, and populates trusted prior run/revision/comment links strictly from stored
+  state. Multi-revision paired fixtures run in CI via `sych eval measure --stage revision-continuity`.
 - **Basis and baseline.** Basis kinds: `STATIC_TRACE` (a chain of anchors from the change to the consequence),
   `SEMANTIC_ARGUMENT` (reasoning over the shown spans), `EXPLICIT_RULE` (accepted rule), `PREFERENCE` (only
   nit/improvement); `EXECUTED_COUNTEREXAMPLE` is never accepted from the model, which executes nothing. Novelty and

@@ -6,8 +6,8 @@
 use futures_util::future::LocalBoxFuture;
 use futures_util::stream::{self, StreamExt};
 use sych_core::analysis::{
-    CANDIDATE_OVERFLOW, Context, Discovered, HistoryRole, add_ci_checks, add_deploy_context,
-    with_prior_revision,
+    CANDIDATE_OVERFLOW, Context, Discovered, HistoryRole, PriorFindingSummary, add_ci_checks,
+    add_deploy_context, matched_prior_suggestions, with_prior_revision,
 };
 use sych_core::broker::{EvidencePacket, REQUIRED_OVER_BUDGET};
 use sych_core::model::{
@@ -117,6 +117,19 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         in_order(tasks, self.parallel).await
     }
 
+    pub(super) fn prior_suggestions_for(
+        &self,
+        batch: &[usize],
+        rules: &BatchRules<'_>,
+    ) -> Vec<(String, &PriorFindingSummary)> {
+        if self.prior_revision.is_empty() {
+            return Vec::new();
+        }
+
+        let (paths, rule_ids) = self.batch_paths_and_rules(batch, rules);
+        matched_prior_suggestions(self.prior_revision, &paths, &rule_ids)
+    }
+
     pub(super) fn with_prior(
         &self,
         prompt: Prompt,
@@ -128,6 +141,15 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             return prompt;
         }
 
+        let (paths, rule_ids) = self.batch_paths_and_rules(batch, rules);
+        with_prior_revision(prompt, self.prior_revision, &paths, &rule_ids, role)
+    }
+
+    fn batch_paths_and_rules<'a>(
+        &'a self,
+        batch: &[usize],
+        rules: &'a BatchRules<'a>,
+    ) -> (Vec<&'a str>, Vec<&'a str>) {
         let mut paths: Vec<&str> = Vec::new();
         for &i in batch {
             for fragment in &self.packets[i].fragments {
@@ -153,7 +175,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             .map(|o| o.obligation.rule_id.as_str())
             .chain(rules.preferences.iter().map(|p| p.rule_id.as_str()))
             .collect();
-        with_prior_revision(prompt, self.prior_revision, &paths, &rule_ids, role)
+        (paths, rule_ids)
     }
 
     pub(super) fn title(&self, batch: &[usize]) -> String {

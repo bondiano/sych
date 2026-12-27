@@ -8,7 +8,7 @@ use std::fmt::Write;
 use super::prose::prose;
 use super::tr;
 use crate::architecture::PICTURE;
-use crate::{Finding, FindingCategory, ReviewLanguage, Severity, SourceSide};
+use crate::{Finding, FindingCategory, ReviewLanguage, RevisionRelation, Severity, SourceSide};
 
 /// The severity with a colour dot; severity names stay English in every language.
 pub(crate) const fn badge(severity: Severity) -> &'static str {
@@ -67,6 +67,7 @@ fn cell(text: &str) -> String {
 /// where the explanation and consequence are one paragraph instead.
 pub(crate) fn details(out: &mut String, finding: &Finding, language: ReviewLanguage, inline: bool) {
     let l = language;
+    revision_link_note(out, finding, l);
     if inline {
         let _ = writeln!(out, "{}", paragraph(finding));
     } else {
@@ -74,6 +75,74 @@ pub(crate) fn details(out: &mut String, finding: &Finding, language: ReviewLangu
     }
 
     also_and_action(out, finding, l, inline);
+}
+
+/// Renders a concise, sanitized explanation and reference to an earlier Sych suggestion when
+/// `finding.revision_link` links this finding to earlier advice on the same PR (`#364`).
+pub(crate) fn revision_link_note(out: &mut String, finding: &Finding, l: ReviewLanguage) {
+    let Some(link) = finding
+        .revision_link
+        .as_ref()
+        .filter(|x| x.relation.is_linked())
+    else {
+        return;
+    };
+    let heading = match link.relation {
+        RevisionRelation::AdviceRegression => tr(
+            l,
+            "Regression from earlier suggestion",
+            "Регрессия от предыдущего совета",
+        ),
+        RevisionRelation::AdviceRevision => tr(
+            l,
+            "Revises earlier suggestion",
+            "Пересмотр предыдущего совета",
+        ),
+        RevisionRelation::NewOccurrenceElsewhere => tr(
+            l,
+            "New occurrence of earlier finding",
+            "Новое проявление предыдущей находки",
+        ),
+        RevisionRelation::RepeatedOccurrence => tr(
+            l,
+            "Repeated from earlier revision",
+            "Повторяется с предыдущей ревизии",
+        ),
+        RevisionRelation::Unrelated => return,
+    };
+    let mut prior_parts = Vec::new();
+    if let Some(rev) = link.prior_review_revision {
+        prior_parts.push(format!("rev {rev}"));
+    }
+
+    if let Some(title) = link.prior_title.as_deref().filter(|s| !s.trim().is_empty()) {
+        prior_parts.push(format!("“{}”", prose(title)));
+    }
+
+    if let Some(url) = link
+        .prior_comment_url
+        .as_deref()
+        .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+    {
+        prior_parts.push(format!(
+            "[{}]({url})",
+            tr(l, "earlier comment", "предыдущий комментарий")
+        ));
+    } else if let Some(cid) = link.prior_comment_id.as_deref().filter(|s| !s.is_empty()) {
+        prior_parts.push(format!("comment `{}`", prose(cid)));
+    }
+
+    let ref_suffix = if prior_parts.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", prior_parts.join(" · "))
+    };
+    let reason = prose(&link.reason);
+    if reason.is_empty() {
+        let _ = writeln!(out, "**{heading}{ref_suffix}.**\n");
+    } else {
+        let _ = writeln!(out, "**{heading}{ref_suffix}:** {reason}\n");
+    }
 }
 
 /// The explanation followed by the consequence, each ended as a sentence; their case is kept,
@@ -199,6 +268,24 @@ pub(crate) fn task(finding: &Finding, language: ReviewLanguage) -> String {
         None => String::new(),
     };
     let _ = write!(out, "{}. {}", finding.title, finding.explanation);
+    if let Some(link) = finding
+        .revision_link
+        .as_ref()
+        .filter(|x| x.relation.is_linked())
+    {
+        let tag = link.relation.as_str();
+        let rev = link
+            .prior_review_revision
+            .map(|r| format!(" (rev {r})"))
+            .unwrap_or_default();
+        let prior = link
+            .prior_title
+            .as_deref()
+            .map(|t| format!(" \"{t}\""))
+            .unwrap_or_default();
+        let _ = write!(out, " Prior advice [{tag}{rev}{prior}]: {}", link.reason);
+    }
+
     for (label, text) in [
         (tr(l, "Fix", "Исправить"), &finding.suggested_action),
         (tr(l, "Check", "Проверить"), &finding.validation_expectation),

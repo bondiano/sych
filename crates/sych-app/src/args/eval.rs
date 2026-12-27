@@ -48,6 +48,7 @@ pub enum EvalStageArg {
     Verification,
     Deduplication,
     Expectations,
+    RevisionContinuity,
 }
 
 impl From<EvalStageArg> for EvalStage {
@@ -58,6 +59,7 @@ impl From<EvalStageArg> for EvalStage {
             EvalStageArg::Verification => Self::Verification,
             EvalStageArg::Deduplication => Self::Deduplication,
             EvalStageArg::Expectations => Self::Expectations,
+            EvalStageArg::RevisionContinuity => Self::RevisionContinuity,
         }
     }
 }

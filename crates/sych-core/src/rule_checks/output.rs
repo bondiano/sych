@@ -217,6 +217,7 @@ pub(super) fn preference_findings(
             proposed_by: Vec::new(),
             invariant: None,
             kept_check: None,
+            revision_link: None,
         });
     }
     out

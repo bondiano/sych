@@ -247,6 +247,7 @@ impl CapState {
             fix_note,
             fix_criterion: view_finding.validation_expectation.clone(),
             limitations: view_finding.limitations.clone(),
+            revision_link: view_finding.revision_link.clone(),
         }
     }
 }

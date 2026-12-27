@@ -7,7 +7,10 @@
 use std::collections::BTreeSet;
 use std::mem;
 
-use crate::{CodeRef, Finding, FindingCategory, FindingId, Lifecycle, ReviewResult};
+use crate::{
+    CodeRef, Finding, FindingCategory, FindingId, Lifecycle, ReviewResult,
+    RevisionContinuityCounts, RevisionRelation, Support,
+};
 
 /// Maximum line gap between a dismissed anchor and a new anchor on the same file for
 /// topic-similarity dismissal matching.
@@ -41,12 +44,26 @@ pub fn dismiss(result: &mut ReviewResult, dismissed: &[DismissedFinding]) {
         .map(|f| f.id)
         .collect();
     result.blocked_by.retain(|id| open.contains(id));
+    result.revision_continuity = RevisionContinuityCounts::from_findings_auto(&result.findings);
 }
 
 /// Whether `finding` represents the same issue as a previously `dismissed` finding.
 pub fn matches_dismissed(finding: &Finding, dismissed: &DismissedFinding) -> bool {
     if finding.fingerprint.to_string() == dismissed.fingerprint {
         return true;
+    }
+
+    // A stale nearby/topic dismissal cannot hide a newly demonstrated failure (executed
+    // counterexample or validated advice regression/revision on a changed fingerprint).
+    if finding.support == Support::ExecutedCounterexample
+        || finding.revision_link.as_ref().is_some_and(|link| {
+            matches!(
+                link.relation,
+                RevisionRelation::AdviceRegression | RevisionRelation::AdviceRevision
+            )
+        })
+    {
+        return false;
     }
 
     if finding.category == FindingCategory::RuleViolation
@@ -291,6 +308,7 @@ mod tests {
             proposed_by: Vec::new(),
             invariant: None,
             kept_check: None,
+            revision_link: None,
         }
     }
 
@@ -334,6 +352,7 @@ mod tests {
             project_review: None,
             kept_check_results: Vec::new(),
             requirements_check: None,
+            revision_continuity: None,
         }
     }
 

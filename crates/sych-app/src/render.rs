@@ -432,6 +432,28 @@ fn finding(out: &mut String, f: &ReportFinding, links: Option<&ReportCodeLinks>)
         md(&f.title)
     );
     explanation(out, &f.explanation);
+    if let Some(link) = f.revision_link.as_ref().filter(|x| x.relation.is_linked()) {
+        let mut meta = vec![link.relation.as_str().to_owned()];
+        if let Some(rev) = link.prior_review_revision {
+            meta.push(format!("rev {rev}"));
+        }
+
+        if let Some(title) = link.prior_title.as_deref().filter(|s| !s.is_empty()) {
+            meta.push(format!("“{}”", md(title)));
+        }
+
+        if let Some(url) = link.prior_comment_url.as_deref() {
+            meta.push(format!("[earlier comment]({url})"));
+        }
+
+        let _ = writeln!(
+            out,
+            "  - prior advice ({}): {}",
+            meta.join(" · "),
+            md(&link.reason)
+        );
+    }
+
     if let Some(rule) = &f.rule_id {
         let _ = writeln!(out, "  - rule: {}", md(rule));
     }

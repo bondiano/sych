@@ -45,6 +45,7 @@ mod reduce;
 mod report_view;
 pub mod requirements;
 mod result;
+pub mod revision_link;
 pub mod rule_checks;
 pub mod runtime_decision;
 pub mod runtime_obs;
@@ -88,6 +89,9 @@ pub use project_review::{
 pub use reduce::*;
 pub use report_view::*;
 pub use result::*;
+pub use revision_link::{
+    PriorAdviceClaim, RevisionContinuityCounts, RevisionLink, RevisionRelation,
+};
 pub use secrets::{Redactor, holds_secret, is_secret_path, redact};
 pub use semantic::*;
 pub use snapshot::*;

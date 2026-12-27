@@ -18,6 +18,7 @@ use super::super::QualityCase;
 use super::super::dedup;
 use super::super::expectations;
 use super::super::replay::frozen;
+use super::super::revision_continuity;
 use super::super::score::Totals;
 use super::super::scripted_provider::ScriptedProvider;
 use super::super::stages::Spread;
@@ -203,6 +204,64 @@ pub(super) fn run_expectations_stage(args: &MeasureArguments<'_>) -> anyhow::Res
     let mut per_run = vec![Totals::default()];
     for case in &selected {
         let run = expectations::run_case(case, &scripted, 1);
+        report.totals.add(&run);
+        per_run[0].add(&run);
+        report
+            .by_language
+            .entry(case.language.clone())
+            .or_default()
+            .add(&run);
+        report.runs.push(run);
+    }
+    report.totals.finish();
+    per_run[0].finish();
+    report.spread = Spread::of(&per_run);
+    report.by_language.values_mut().for_each(Totals::finish);
+    let missing = u32::try_from(report.skipped.len()).unwrap_or(u32::MAX);
+    report.summary = report.totals.to_stage_summary(args.stage, missing);
+    emit_json(&report, args.output)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+pub(super) fn run_revision_continuity_stage(
+    args: &MeasureArguments<'_>,
+) -> anyhow::Result<ExitCode> {
+    let stage_path = args.stage_input.ok_or_else(|| {
+        Failure::invalid("--stage revision-continuity requires --stage-input <PATH>")
+    })?;
+    let script_path = args.provider_script.ok_or_else(|| {
+        Failure::invalid("--stage revision-continuity requires --provider-script <PATH>")
+    })?;
+    let scripted = Arc::new(ScriptedProvider::from_file(script_path)?);
+    let (stage_input, input_digest) = read_stage_input(stage_path)?;
+    let EvalStageInputPayload::RevisionContinuity { cases } = stage_input.payload else {
+        return Err(Failure::invalid(format!(
+            "{}: expected revision_continuity stage input",
+            stage_path.display()
+        ))
+        .into());
+    };
+
+    let (config_sha256, budget_sha256) = config_digests(args.config)?;
+    let mut report = new_report(
+        args,
+        Some(input_digest),
+        config_sha256,
+        budget_sha256,
+        scripted.model_name().to_owned(),
+    );
+    report.runs_per_case = 1;
+    let selected: Vec<_> = cases
+        .into_iter()
+        .filter(|c| args.cases.is_empty() || args.cases.contains(&c.case_id))
+        .collect();
+    if selected.is_empty() {
+        return Err(Failure::invalid("no revision-continuity stage cases selected").into());
+    }
+
+    let mut per_run = vec![Totals::default()];
+    for case in &selected {
+        let run = revision_continuity::run_case(case, &scripted, 1);
         report.totals.add(&run);
         per_run[0].add(&run);
         report

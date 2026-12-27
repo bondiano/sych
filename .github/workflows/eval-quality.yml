@@ -79,6 +79,15 @@ jobs:
             --revision "$HEAD_SHA" \
             --output "$out/expectations.json"
 
+          ./target/debug/sych eval measure \
+            --suite eval/quality/dev \
+            --config "$out/config-pr.yaml" \
+            --stage revision-continuity \
+            --stage-input eval/quality/stages/revision-continuity-v1.json \
+            --provider-script eval/quality/stages/scripted-pr-revision-continuity-v1.json \
+            --revision "$HEAD_SHA" \
+            --output "$out/revision-continuity.json"
+
           ./target/debug/sych eval compare \
             eval/quality/stages/baseline-pr-verification-v1.json \
             "$out/verification.json" \
@@ -100,16 +109,25 @@ jobs:
             --markdown-summary "$out/expectations-summary.md" \
             --output "$out/expectations-compare.json"
 
+          ./target/debug/sych eval compare \
+            eval/quality/stages/baseline-pr-revision-continuity-v1.json \
+            "$out/revision-continuity.json" \
+            --thresholds eval/quality/stages/thresholds-pr-v1.yaml \
+            --markdown-summary "$out/revision-continuity-summary.md" \
+            --output "$out/revision-continuity-compare.json"
+
           {
             cat "$out/verification-summary.md"
             printf '\n---\n\n'
             cat "$out/deduplication-summary.md"
             printf '\n---\n\n'
             cat "$out/expectations-summary.md"
+            printf '\n---\n\n'
+            cat "$out/revision-continuity-summary.md"
           } >> "$GITHUB_STEP_SUMMARY"
 
           mkdir -p eval-artifacts
-          cp "$out/verification-compare.json" "$out/deduplication-compare.json" "$out/expectations-compare.json" eval-artifacts/
+          cp "$out/verification-compare.json" "$out/deduplication-compare.json" "$out/expectations-compare.json" "$out/revision-continuity-compare.json" eval-artifacts/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -254,6 +272,23 @@ jobs:
                   --markdown-summary "$out/expectations-summary.md" \
                   --output "eval-scheduled-artifacts/expectations-compare.json"
                 cat "$out/expectations-summary.md" >> "$GITHUB_STEP_SUMMARY"
+                ;;
+              revision_continuity)
+                ./target/debug/sych eval measure \
+                  --suite eval/quality/dev \
+                  --config eval/quality/stages/config-pr.yaml \
+                  --stage revision-continuity \
+                  --stage-input eval/quality/stages/revision-continuity-v1.json \
+                  --provider-script eval/quality/stages/scripted-pr-revision-continuity-v1.json \
+                  --revision "$HEAD_SHA" \
+                  --output "$out/revision-continuity.json"
+                ./target/debug/sych eval compare \
+                  eval/quality/stages/baseline-pr-revision-continuity-v1.json \
+                  "$out/revision-continuity.json" \
+                  --thresholds eval/quality/stages/thresholds-pr-v1.yaml \
+                  --markdown-summary "$out/revision-continuity-summary.md" \
+                  --output "eval-scheduled-artifacts/revision-continuity-compare.json"
+                cat "$out/revision-continuity-summary.md" >> "$GITHUB_STEP_SUMMARY"
                 ;;
               discovery)
                 ./target/debug/sych eval measure \

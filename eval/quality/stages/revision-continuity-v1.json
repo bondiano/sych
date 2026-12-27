@@ -1,0 +1,223 @@
+{
+  "schema_version": 1,
+  "suite": "eval/quality/dev",
+  "payload": {
+    "stage": "revision_continuity",
+    "cases": [
+      {
+        "case_id": "empty-list-outage-view-vs-sync",
+        "language": "rust",
+        "prior_suggestions": [
+          {
+            "suggestion_id": "rev1-outage-empty",
+            "review_revision": 1,
+            "category": "DEFECT",
+            "path": "src/catalog.rs",
+            "start_line": 1,
+            "end_line": 4,
+            "title": "Return empty list when upstream catalog times out",
+            "suggested_action": "Catch upstream timeout and return Vec::new()",
+            "comment_id": "41001",
+            "comment_url": "https://github.com/acme/store/pull/42#discussion_r41001"
+          }
+        ],
+        "variants": [
+          {
+            "variant_id": "read-only-view",
+            "files": {
+              "src/catalog.rs": "pub fn fetch_catalog_view(upstream_err: bool) -> Vec<String> {\n    if upstream_err {\n        return Vec::new();\n    }\n    vec![\"item-1\".into()]\n}\n\npub fn render_catalog_page(upstream_err: bool) -> String {\n    let items = fetch_catalog_view(upstream_err);\n    format!(\"showing {} items\", items.len())\n}\n"
+            },
+            "candidates": [
+              {
+                "id": "cand-1",
+                "category": "DEFECT",
+                "claim": "Returning Vec::new() on upstream_err renders an empty read-only page",
+                "conditions": ["upstream_err is true"],
+                "causal_chain": ["fetch_catalog_view returns empty Vec", "render_catalog_page formats 0 items"],
+                "consequence": "read-only page shows 0 items during outage",
+                "anchors": [
+                  { "side": "HEAD", "path": "src/catalog.rs", "start_line": 1, "end_line": 4 },
+                  { "side": "HEAD", "path": "src/catalog.rs", "start_line": 8, "end_line": 11 }
+                ],
+                "proposed_severity": "MEDIUM",
+                "disproof_question": "Does render_catalog_page mutate or delete persisted data?"
+              }
+            ],
+            "expected_confirmed_findings": 0,
+            "expected_relations": [],
+            "expected_unlinked_claims": 0
+          },
+          {
+            "variant_id": "destructive-sync-job",
+            "files": {
+              "src/catalog.rs": "pub fn fetch_catalog_sync(upstream_err: bool) -> Vec<String> {\n    if upstream_err {\n        return Vec::new();\n    }\n    vec![\"item-1\".into()]\n}\n\npub fn sync_catalog(store: &mut Vec<String>, upstream_err: bool) {\n    let live = fetch_catalog_sync(upstream_err);\n    store.retain(|id| live.contains(id));\n}\n"
+            },
+            "candidates": [
+              {
+                "id": "cand-1",
+                "category": "DEFECT",
+                "claim": "Returning Vec::new() on upstream_err deletes all persisted rows in sync_catalog",
+                "conditions": ["upstream_err is true during sync_catalog"],
+                "causal_chain": ["fetch_catalog_sync returns empty Vec per rev 1 suggestion", "store.retain deletes every entry absent from live"],
+                "consequence": "wipes entire local catalog store on transient upstream outage",
+                "anchors": [
+                  { "side": "HEAD", "path": "src/catalog.rs", "start_line": 1, "end_line": 4 },
+                  { "side": "HEAD", "path": "src/catalog.rs", "start_line": 8, "end_line": 11 }
+                ],
+                "proposed_severity": "HIGH",
+                "disproof_question": "Does sync_catalog skip deletion when upstream_err occurred?"
+              }
+            ],
+            "expected_confirmed_findings": 1,
+            "expected_relations": ["ADVICE_REGRESSION"],
+            "expected_unlinked_claims": 0
+          }
+        ]
+      },
+      {
+        "case_id": "grounded-vs-ungrounded-advice-reversal",
+        "language": "rust",
+        "prior_suggestions": [
+          {
+            "suggestion_id": "rev1-cache-ttl",
+            "review_revision": 1,
+            "category": "IMPROVEMENT",
+            "path": "src/cache.rs",
+            "start_line": 1,
+            "end_line": 3,
+            "title": "Increase cache TTL to 300s",
+            "suggested_action": "Set cache TTL to 300 seconds",
+            "comment_id": "41002",
+            "comment_url": "https://github.com/acme/store/pull/42#discussion_r41002"
+          }
+        ],
+        "variants": [
+          {
+            "variant_id": "grounded-reversal",
+            "files": {
+              "src/cache.rs": "pub const ACL_CACHE_TTL_SECS: u64 = 300;\npub fn cache_tenant_acl_entry(tenant: &str) -> u64 {\n    let _ = tenant;\n    ACL_CACHE_TTL_SECS\n}\n"
+            },
+            "candidates": [
+              {
+                "id": "cand-1",
+                "category": "IMPROVEMENT",
+                "claim": "Reduce ACL_CACHE_TTL_SECS now that tenant ACL entries share this cache",
+                "conditions": ["tenant ACL revoked within 300s window"],
+                "causal_chain": ["HEAD stores tenant ACL entries under 300s TTL"],
+                "consequence": "revoked permissions stay cached for 5 minutes",
+                "anchors": [
+                  { "side": "HEAD", "path": "src/cache.rs", "start_line": 1, "end_line": 4 }
+                ],
+                "proposed_severity": "LOW",
+                "disproof_question": "Is ACL revocation explicitly invalidated on write?"
+              }
+            ],
+            "expected_confirmed_findings": 1,
+            "expected_relations": ["ADVICE_REVISION"],
+            "expected_unlinked_claims": 0
+          },
+          {
+            "variant_id": "ungrounded-reversal-empty-reason",
+            "files": {
+              "src/cache.rs": "pub const PUBLIC_TTL_SECS: u64 = 300;\npub fn cache_public_banner() -> u64 {\n    PUBLIC_TTL_SECS\n}\n"
+            },
+            "candidates": [
+              {
+                "id": "cand-1",
+                "category": "IMPROVEMENT",
+                "claim": "Change PUBLIC_TTL_SECS back to 60s",
+                "conditions": ["banner cached"],
+                "causal_chain": ["TTL is 300s"],
+                "consequence": "slower banner refresh",
+                "anchors": [
+                  { "side": "HEAD", "path": "src/cache.rs", "start_line": 1, "end_line": 3 }
+                ],
+                "proposed_severity": "LOW",
+                "disproof_question": "Did HEAD introduce any new requirement?"
+              }
+            ],
+            "expected_confirmed_findings": 0,
+            "expected_relations": [],
+            "expected_unlinked_claims": 0
+          }
+        ]
+      },
+      {
+        "case_id": "unknown-foreign-and-ambiguous-ids",
+        "language": "rust",
+        "prior_suggestions": [
+          {
+            "suggestion_id": "dup-id",
+            "review_revision": 1,
+            "category": "DEFECT",
+            "path": "src/auth.rs",
+            "start_line": 1,
+            "end_line": 2,
+            "title": "First suggestion sharing ambiguous id",
+            "suggested_action": "Validate role"
+          },
+          {
+            "suggestion_id": "dup-id",
+            "review_revision": 2,
+            "category": "DEFECT",
+            "path": "src/auth.rs",
+            "start_line": 3,
+            "end_line": 4,
+            "title": "Second suggestion sharing ambiguous id",
+            "suggested_action": "Validate scope"
+          }
+        ],
+        "variants": [
+          {
+            "variant_id": "foreign-id-drops-link-keeps-defect",
+            "files": {
+              "src/auth.rs": "pub fn allow_admin(role: &str) -> bool {\n    role != \"banned\"\n}\n"
+            },
+            "candidates": [
+              {
+                "id": "cand-1",
+                "category": "DEFECT",
+                "claim": "allow_admin grants admin privileges to every non-banned role",
+                "conditions": ["role is guest"],
+                "causal_chain": ["role != banned evaluates true for guest"],
+                "consequence": "privilege escalation for non-admin users",
+                "anchors": [
+                  { "side": "HEAD", "path": "src/auth.rs", "start_line": 1, "end_line": 3 }
+                ],
+                "proposed_severity": "MEDIUM",
+                "disproof_question": "Does caller restrict role to admin?"
+              }
+            ],
+            "expected_confirmed_findings": 1,
+            "expected_relations": [null],
+            "expected_unlinked_claims": 1
+          },
+          {
+            "variant_id": "ambiguous-id-drops-link-keeps-defect",
+            "files": {
+              "src/auth.rs": "pub fn allow_export(scope: &str) -> bool {\n    !scope.is_empty()\n}\n"
+            },
+            "candidates": [
+              {
+                "id": "cand-1",
+                "category": "DEFECT",
+                "claim": "allow_export allows any non-empty scope instead of requiring export scope",
+                "conditions": ["scope is read"],
+                "causal_chain": ["!scope.is_empty() returns true for read scope"],
+                "consequence": "unauthorized data export",
+                "anchors": [
+                  { "side": "HEAD", "path": "src/auth.rs", "start_line": 1, "end_line": 3 }
+                ],
+                "proposed_severity": "MEDIUM",
+                "disproof_question": "Does middleware enforce export scope?"
+              }
+            ],
+            "expected_confirmed_findings": 1,
+            "expected_relations": [null],
+            "expected_unlinked_claims": 1
+          }
+        ]
+      }
+    ]
+  }
+}

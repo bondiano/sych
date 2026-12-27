@@ -451,6 +451,19 @@ mod tests {
         assert!(change.contains("\"null\""), "{change}");
         let same_defect = verdict["properties"]["same_defect_as"].to_string();
         assert!(same_defect.contains("\"null\""), "{same_defect}");
+        let prior_advice = &verdict["properties"]["prior_advice"];
+        let prior_advice_str = prior_advice.to_string();
+        assert!(prior_advice_str.contains("\"null\""), "{prior_advice_str}");
+        let pa_required = prior_advice["required"].as_array().expect("pa required");
+        let pa_props = prior_advice["properties"].as_object().expect("pa props");
+        for key in pa_props.keys() {
+            assert!(
+                pa_required.iter().any(|r| r == key),
+                "missing required prior_advice property {key} in {prior_advice}"
+            );
+        }
+        let prior_id = prior_advice["properties"]["prior_suggestion_id"].to_string();
+        assert!(prior_id.contains("\"null\""), "{prior_id}");
     }
 
     #[test]
