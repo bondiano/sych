@@ -30,53 +30,53 @@
     },
     {
       "name": "oxlint",
-      "version": "1.98.0",
+      "version": "1.100.0",
       "archive": "tar-gzip",
       "binary": "oxlint",
       "targets": {
         "aarch64-linux": {
-          "url": "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.98.0/oxlint-aarch64-unknown-linux-gnu.tar.gz",
-          "sha256": "4698e95af76f890d10b1f0df689eec041071329cfc71520e9d4fb358ff9f88fc",
+          "url": "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.100.0/oxlint-aarch64-unknown-linux-gnu.tar.gz",
+          "sha256": "497cb2c5703e1ddd97c736509361982c90600570672f85ad67e2981f0ca62ea7",
           "binary": "oxlint-aarch64-unknown-linux-gnu"
         },
         "x86_64-linux": {
-          "url": "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.98.0/oxlint-x86_64-unknown-linux-gnu.tar.gz",
-          "sha256": "d2164b6549c2caf308ea755ca5aeab486fe7a0132e1bdc7f29d5f9423d1c559f",
+          "url": "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.100.0/oxlint-x86_64-unknown-linux-gnu.tar.gz",
+          "sha256": "accb79054af9ada953d475453ec1dc465cce36e07e8c7e2c2e32017fe20e87d0",
           "binary": "oxlint-x86_64-unknown-linux-gnu"
         },
         "aarch64-macos": {
-          "url": "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.98.0/oxlint-aarch64-apple-darwin.tar.gz",
-          "sha256": "4502b0981bdcb2baf3742da4a360dd27698e203b71efc40356967bbb5e9297e4",
+          "url": "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.100.0/oxlint-aarch64-apple-darwin.tar.gz",
+          "sha256": "d2d2c88510fae0adffa7a6fa0bfd76a8dda6b955f5fd6a7c839065329ff586af",
           "binary": "oxlint-aarch64-apple-darwin"
         },
         "x86_64-macos": {
-          "url": "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.98.0/oxlint-x86_64-apple-darwin.tar.gz",
-          "sha256": "43033b146465082790cefc6cd865242f4409e1b3bcd73fb72223fea3e91a7d4e",
+          "url": "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.100.0/oxlint-x86_64-apple-darwin.tar.gz",
+          "sha256": "2c465e0559931ba1cb925cc21726f4c5b89db3fa2817b427e0b33c4edf3286ad",
           "binary": "oxlint-x86_64-apple-darwin"
         }
       }
     },
     {
       "name": "arbitre",
-      "version": "3.1.0",
+      "version": "3.2.0",
       "archive": "tar-gzip",
       "binary": "arbitre",
       "targets": {
         "aarch64-linux": {
-          "url": "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_linux_arm64.tar.gz",
-          "sha256": "e0adaa491c40591e6220c27c305124bcf9dde8d0c8dfd9264965a92e7b893156"
+          "url": "https://github.com/jdx/arbitre/releases/download/v3.2.0/arbitre_3.2.0_linux_arm64.tar.gz",
+          "sha256": "3e2674a588bcec47047b0a722b144e0712b04f93f629ad6ee4b0234356c37894"
         },
         "x86_64-linux": {
-          "url": "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_linux_amd64.tar.gz",
-          "sha256": "158fc62366da34cf3461e2b606ca64026c62bbc1c85b2e4b97d31a64ed9a13e9"
+          "url": "https://github.com/jdx/arbitre/releases/download/v3.2.0/arbitre_3.2.0_linux_amd64.tar.gz",
+          "sha256": "6773f6aa86ec80d1a613f2b5e27e93ba54100581e36499bdffa4df9325d055f3"
         },
         "aarch64-macos": {
-          "url": "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_darwin_arm64.tar.gz",
-          "sha256": "930459d98e3006c5d1db3758971975f080d2e49600415a48c856d95f023f52e4"
+          "url": "https://github.com/jdx/arbitre/releases/download/v3.2.0/arbitre_3.2.0_darwin_arm64.tar.gz",
+          "sha256": "0350a73ab4ee32768699dcdf3d0d89c098061762304cc693d5ae707a78a295d8"
         },
         "x86_64-macos": {
-          "url": "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_darwin_amd64.tar.gz",
-          "sha256": "577a2c74be1db0b5051e024729a4c13ed2502eeb9cd6c3e703c5f6d57ba8cfcc"
+          "url": "https://github.com/jdx/arbitre/releases/download/v3.2.0/arbitre_3.2.0_darwin_amd64.tar.gz",
+          "sha256": "7ecc7a5ddd94ab933d98d04c0f44cbc09497742201720644562634e39223b437"
         }
       }
     },
@@ -130,29 +130,29 @@
     },
     {
       "name": "mago",
-      "version": "1.67.0",
+      "version": "1.73.0",
       "archive": "tar-gzip",
       "binary": "mago",
       "targets": {
         "aarch64-linux": {
-          "url": "https://github.com/carthage-software/mago/releases/download/1.67.0/mago-1.67.0-aarch64-unknown-linux-musl.tar.gz",
-          "sha256": "af456bd4a2c8b89eb8dfcbeb31188623381f66955b5059efb22dfea31c9ff121",
-          "binary": "mago-1.67.0-aarch64-unknown-linux-musl/mago"
+          "url": "https://github.com/carthage-software/mago/releases/download/1.73.0/mago-1.73.0-aarch64-unknown-linux-musl.tar.gz",
+          "sha256": "bd9631501f287c59f984aa07763380ce5b512bf75e5da9dbe0d49866c5997544",
+          "binary": "mago-1.73.0-aarch64-unknown-linux-musl/mago"
         },
         "x86_64-linux": {
-          "url": "https://github.com/carthage-software/mago/releases/download/1.67.0/mago-1.67.0-x86_64-unknown-linux-musl.tar.gz",
-          "sha256": "9784cf8d8e2f06a2afc0901d0950d381f1f46f2654e225b644a1a877070939d8",
-          "binary": "mago-1.67.0-x86_64-unknown-linux-musl/mago"
+          "url": "https://github.com/carthage-software/mago/releases/download/1.73.0/mago-1.73.0-x86_64-unknown-linux-musl.tar.gz",
+          "sha256": "72d9e4b13365a1c05e7f60f23911aeac3bff3c0917c5b5584cbde2db3ea1c35b",
+          "binary": "mago-1.73.0-x86_64-unknown-linux-musl/mago"
         },
         "aarch64-macos": {
-          "url": "https://github.com/carthage-software/mago/releases/download/1.67.0/mago-1.67.0-aarch64-apple-darwin.tar.gz",
-          "sha256": "b12d49b6cbcb8d8ac2d83560d1e10f109e2a41e1fcd3daf13f82efa5f764069f",
-          "binary": "mago-1.67.0-aarch64-apple-darwin/mago"
+          "url": "https://github.com/carthage-software/mago/releases/download/1.73.0/mago-1.73.0-aarch64-apple-darwin.tar.gz",
+          "sha256": "1e0e74e4d2f372b8fd5704f791e29f539f98096d74a1362e48f7ec9dcc0edea1",
+          "binary": "mago-1.73.0-aarch64-apple-darwin/mago"
         },
         "x86_64-macos": {
-          "url": "https://github.com/carthage-software/mago/releases/download/1.67.0/mago-1.67.0-x86_64-apple-darwin.tar.gz",
-          "sha256": "919156af821cfb8c8836909ab5f7ee3478ff22179afb51232a4f6d757118b34b",
-          "binary": "mago-1.67.0-x86_64-apple-darwin/mago"
+          "url": "https://github.com/carthage-software/mago/releases/download/1.73.0/mago-1.73.0-x86_64-apple-darwin.tar.gz",
+          "sha256": "b77f9975069b4dedf3ecb626ade28b25a8a42777533f6d5789598b749f2aa6cd",
+          "binary": "mago-1.73.0-x86_64-apple-darwin/mago"
         }
       }
     },
@@ -210,49 +210,49 @@
     },
     {
       "name": "squawk",
-      "version": "2.75.0",
+      "version": "2.77.0",
       "archive": "binary",
       "binary": "squawk",
       "targets": {
         "aarch64-linux": {
-          "url": "https://github.com/sbdchd/squawk/releases/download/v2.75.0/squawk-linux-arm64",
-          "sha256": "75deab7c0b2982f6806fdde1ba03d7505d06d5c906e34793d985177351d48b77"
+          "url": "https://github.com/sbdchd/squawk/releases/download/v2.77.0/squawk-linux-arm64",
+          "sha256": "adca0189c5b9d3fc87bbfbe9016d9c9bdaef8feae6b7a79a1d357e1ee1c56ebd"
         },
         "x86_64-linux": {
-          "url": "https://github.com/sbdchd/squawk/releases/download/v2.75.0/squawk-linux-x64",
-          "sha256": "def514307e277cb4cd3a9de2c5c7b8eb1b600d02466afe45266b55737a2d6cc0"
+          "url": "https://github.com/sbdchd/squawk/releases/download/v2.77.0/squawk-linux-x64",
+          "sha256": "375bf3d208936ea3832a940fbf487f9651d66504b110a8b68cb9619af37d8d77"
         },
         "aarch64-macos": {
-          "url": "https://github.com/sbdchd/squawk/releases/download/v2.75.0/squawk-darwin-arm64",
-          "sha256": "7bf59e81ba20e523cf31bfad4cb2664fec300456bf9014b35cba6d49e5d5c5aa"
+          "url": "https://github.com/sbdchd/squawk/releases/download/v2.77.0/squawk-darwin-arm64",
+          "sha256": "056e34f00423f8865a8f6620a926b21c99d90428e4dd39842fdb059b3a7e5af4"
         },
         "x86_64-macos": {
-          "url": "https://github.com/sbdchd/squawk/releases/download/v2.75.0/squawk-darwin-x64",
-          "sha256": "d688d4940b29f08a138ffe5a133e781593d790c2b5f8f301865ddbcc4c90fc2f"
+          "url": "https://github.com/sbdchd/squawk/releases/download/v2.77.0/squawk-darwin-x64",
+          "sha256": "cb4db3085c04657a28fbc6e3b3208dfce3d40385349b8731fd3afd1f7b662864"
         }
       }
     },
     {
       "name": "vacuum",
-      "version": "0.43.2",
+      "version": "0.44.0",
       "archive": "tar-gzip",
       "binary": "vacuum",
       "targets": {
         "aarch64-linux": {
-          "url": "https://github.com/daveshanley/vacuum/releases/download/v0.43.2/vacuum_0.43.2_linux_arm64.tar.gz",
-          "sha256": "d78293cd4cc4a0aa63d3cb17ecb43b7d1c51870f880588206ed3f1c3c1711150"
+          "url": "https://github.com/daveshanley/vacuum/releases/download/v0.44.0/vacuum_0.44.0_linux_arm64.tar.gz",
+          "sha256": "50e4d408202e82a40729e04bd68120dca07e8edd273e5ef58de84f658422f296"
         },
         "x86_64-linux": {
-          "url": "https://github.com/daveshanley/vacuum/releases/download/v0.43.2/vacuum_0.43.2_linux_x86_64.tar.gz",
-          "sha256": "254ddc2bdf7a410d5db4956dcbba5c916bf14d6897d9788938de6d7ea2f8e2e9"
+          "url": "https://github.com/daveshanley/vacuum/releases/download/v0.44.0/vacuum_0.44.0_linux_x86_64.tar.gz",
+          "sha256": "b983d7e6f015b5e7fd51d9f4124a4ff223bf2ac62f24095f5833ab461a551abd"
         },
         "aarch64-macos": {
-          "url": "https://github.com/daveshanley/vacuum/releases/download/v0.43.2/vacuum_0.43.2_darwin_arm64.tar.gz",
-          "sha256": "6d72c950fc2e66002b8c8d2ecd99e4cb65caf4a0abcd8c01ecc30b0fc8dac279"
+          "url": "https://github.com/daveshanley/vacuum/releases/download/v0.44.0/vacuum_0.44.0_darwin_arm64.tar.gz",
+          "sha256": "1a11878844ae78530dbd52d2598ab4e15bfad6b4b19ef94be8095091b112a252"
         },
         "x86_64-macos": {
-          "url": "https://github.com/daveshanley/vacuum/releases/download/v0.43.2/vacuum_0.43.2_darwin_x86_64.tar.gz",
-          "sha256": "0ff41193a3da000c8e4fa8d77b8e0e1546e768265529c6836e28603e0c6c8b5a"
+          "url": "https://github.com/daveshanley/vacuum/releases/download/v0.44.0/vacuum_0.44.0_darwin_x86_64.tar.gz",
+          "sha256": "93a11488b836fc147c4f89bfe1b87612ef477b9f3a58b6213cbede22ab512f2c"
         }
       }
     },
@@ -282,25 +282,25 @@
     },
     {
       "name": "hadolint",
-      "version": "2.17.0",
+      "version": "2.18.0",
       "archive": "binary",
       "binary": "hadolint",
       "targets": {
         "aarch64-linux": {
-          "url": "https://github.com/hadolint/hadolint/releases/download/v2.17.0/hadolint-linux-arm64",
-          "sha256": "10253e832d05a2a0abeae267260d2b046517b7e6249340f55672b6eb300f6ecf"
+          "url": "https://github.com/hadolint/hadolint/releases/download/v2.18.0/hadolint-linux-arm64",
+          "sha256": "61f3c19cecbc4f68966210e2af62add08648b7d321ef60e92f3710b8834cce3f"
         },
         "x86_64-linux": {
-          "url": "https://github.com/hadolint/hadolint/releases/download/v2.17.0/hadolint-linux-x86_64",
-          "sha256": "f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3"
+          "url": "https://github.com/hadolint/hadolint/releases/download/v2.18.0/hadolint-linux-x86_64",
+          "sha256": "5b4c1223c8490760ac79cc6993233a265c6f939ebd76c6abe86b4780b4753c68"
         },
         "aarch64-macos": {
-          "url": "https://github.com/hadolint/hadolint/releases/download/v2.17.0/hadolint-macos-arm64",
-          "sha256": "bb33421eb8104943f62039656aeb8396a2fbc129a3f83f658217c54ca10c04f2"
+          "url": "https://github.com/hadolint/hadolint/releases/download/v2.18.0/hadolint-macos-arm64",
+          "sha256": "0b79ded0a6621e0b5d2b03c793dfc7e3112ec6ec56e63505aa9ad16a5eb38bb1"
         },
         "x86_64-macos": {
-          "url": "https://github.com/hadolint/hadolint/releases/download/v2.17.0/hadolint-macos-x86_64",
-          "sha256": "e72f0589bdc81a19cc83e4f5ca2f8c74be812fc6c158aacc04a3b56cfe944dc4"
+          "url": "https://github.com/hadolint/hadolint/releases/download/v2.18.0/hadolint-macos-x86_64",
+          "sha256": "0c7465c4b661bf40d195cd673b9746db4c4dddb74f259ff6856af86453d135e6"
         }
       }
     },
@@ -379,21 +379,21 @@
     },
     {
       "name": "agnix",
-      "version": "0.66.2",
+      "version": "0.68.0",
       "archive": "tar-gzip",
       "binary": "agnix",
       "targets": {
         "aarch64-linux": {
-          "url": "https://github.com/agent-sh/agnix/releases/download/v0.66.2/agnix-aarch64-unknown-linux-gnu.tar.gz",
-          "sha256": "7a14d073bf241c35b97d3b28e295faa31c0f834e78927236bcfd826fe4b9f016"
+          "url": "https://github.com/agent-sh/agnix/releases/download/v0.68.0/agnix-aarch64-unknown-linux-gnu.tar.gz",
+          "sha256": "baf22cd6d85430e4a03d72e0be9839c286993bc1f8ef8d94941163fac9ee3c0f"
         },
         "x86_64-linux": {
-          "url": "https://github.com/agent-sh/agnix/releases/download/v0.66.2/agnix-x86_64-unknown-linux-gnu.tar.gz",
-          "sha256": "d70ee23c2be12a78137d8ba8bf6188e2deaf1cef44abb3a8d87236932a7772c3"
+          "url": "https://github.com/agent-sh/agnix/releases/download/v0.68.0/agnix-x86_64-unknown-linux-gnu.tar.gz",
+          "sha256": "2845274d9550ccff6d47a2d6c94b68997465bcfd2efd72feb2ccd18dba8571d0"
         },
         "aarch64-macos": {
-          "url": "https://github.com/agent-sh/agnix/releases/download/v0.66.2/agnix-aarch64-apple-darwin.tar.gz",
-          "sha256": "9f67316d5c54c15bc18fe2ecd37e4ad49bf53a427f76413c8bf1bb68dc66b9b8"
+          "url": "https://github.com/agent-sh/agnix/releases/download/v0.68.0/agnix-aarch64-apple-darwin.tar.gz",
+          "sha256": "f8f2292b4550dd5b196f021d48edac22a2fda2438f8ed0a1a7eda037ad29b527"
         }
       }
     }
