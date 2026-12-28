@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EnvironmentRecipe",
+  "description": "Approved target-branch recipe describing how to prepare a clean, reusable runtime template.",
+  "type": "object",
+  "properties": {
+    "dependency_inputs": {
+      "description": "Repository-relative dependency lockfiles or fixture inputs hashed into [`EnvironmentId`].",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RepoPath"
+      }
+    },
+    "name": {
+      "type": "string"
+    },
+    "platform": {
+      "description": "Target execution platform (e.g. `linux/amd64`).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "prepare_steps": {
+      "description": "Ordered declarative preparation steps executed only on a cold template build.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RecipeStep"
+      }
+    },
+    "profile_name": {
+      "description": "Operator-approved execution profile in trusted `sych.yaml` that owns this recipe.",
+      "type": "string"
+    },
+    "schema_version": {
+      "$ref": "#/$defs/SchemaVersion",
+      "default": 1
+    },
+    "seed": {
+      "description": "Optional deterministic fixture seed folded into [`EnvironmentId`].",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "services": {
+      "description": "Disposable services started and readiness-checked during environment preparation.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ServiceSpec"
+      }
+    },
+    "template_ttl_seconds": {
+      "description": "Maximum age of a cached clean template before expiry and reclamation.",
+      "type": "integer",
+      "format": "uint32",
+      "default": 3600,
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "profile_name"
+  ],
+  "$defs": {
+    "RecipeStep": {
+      "description": "One bounded declarative preparation step inside an approved target-branch recipe.",
+      "oneOf": [
+        {
+          "description": "Copy a declared repository-relative file into the clean template workspace.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "copy_file"
+            },
+            "source": {
+              "$ref": "#/$defs/RepoPath"
+            },
+            "target": {
+              "$ref": "#/$defs/RepoPath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "source",
+            "target"
+          ]
+        },
+        {
+          "description": "Seed a disposable fixture file or database inside the template workspace.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "seed_fixture"
+            },
+            "schema_path": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RepoPath"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "seed_path": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RepoPath"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "target": {
+              "$ref": "#/$defs/RepoPath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "target"
+          ]
+        },
+        {
+          "description": "Run a literal pre-approved absolute command inside the pinned image during cold prep.",
+          "type": "object",
+          "properties": {
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "executable": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "prepare_command"
+            },
+            "timeout_seconds": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "executable",
+            "timeout_seconds"
+          ]
+        }
+      ]
+    },
+    "RepoPath": {
+      "type": "string",
+      "minLength": 1
+    },
+    "SchemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "ServiceSpec": {
+      "description": "One disposable backing service required by a runtime environment (for example an isolated\nSQLite fixture store or local HTTP fixture server).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "Kind of disposable service (e.g. `sqlite`, `postgres`, `http_fixture`).",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "readiness_probe": {
+          "description": "Readiness check path or probe name verified before marking the template ready.",
+          "type": "string"
+        },
+        "readiness_timeout_seconds": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 30,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind",
+        "readiness_probe"
+      ]
+    }
+  }
+}

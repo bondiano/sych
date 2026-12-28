@@ -77,6 +77,8 @@ fn execution(args: Vec<ProfileArg>) -> Execution {
         stability: None,
         expectations: Vec::new(),
         typed_checks: None,
+        environment_recipe: None,
+        platform: None,
     };
     Execution {
         enabled: true,
@@ -84,6 +86,7 @@ fn execution(args: Vec<ProfileArg>) -> Execution {
         profiles: BTreeMap::from([("outcomes".into(), profile)]),
         max_kept_checks_per_review: None,
         max_kept_check_seconds: None,
+        remote_dispatch: None,
     }
 }
 

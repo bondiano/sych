@@ -12,7 +12,10 @@ use thiserror::Error;
 
 use crate::CiFormat;
 use crate::runtime_decision::{ComparisonPolicy, RuntimeExpectation};
+use crate::runtime_env::is_valid_recipe_name;
 use crate::typed_checks::TypedChecksProfile;
+
+use super::RemoteDispatchSettings;
 
 /// One argument of a profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +71,12 @@ pub struct ExecutionProfile {
     /// Optional closed policy and checks for typed HTTP, read-only SQL, and functional checks (`#369`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typed_checks: Option<TypedChecksProfile>,
+    /// Optional approved target-branch environment recipe name under `.sych/environments/<name>.yaml` (`#372`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment_recipe: Option<String>,
+    /// Optional execution platform (e.g. `linux/amd64`) matched against worker capabilities (`#372`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
 }
 
 const fn memory_mb() -> u32 {
@@ -148,6 +157,10 @@ pub struct Execution {
     /// Optional total wall-clock budget in seconds across kept checks in one review (`#362`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_kept_check_seconds: Option<u32>,
+    /// Optional isolated worker pool dispatch settings (`#372`). Omitted when unset so existing
+    /// policy snapshot hashes do not change when remote execution is disabled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_dispatch: Option<Box<RemoteDispatchSettings>>,
 }
 
 impl Execution {
@@ -251,6 +264,10 @@ impl Execution {
                 "execution.max_kept_check_seconds".to_owned(),
                 "must be greater than zero when set".into(),
             ));
+        }
+
+        if let Some(remote) = &self.remote_dispatch {
+            remote.problems(&mut out);
         }
 
         for name in &self.allowed_profiles {
@@ -363,6 +380,22 @@ fn profile_problems(name: &str, p: &ExecutionProfile, out: &mut Vec<(String, Str
             "must be greater than zero".into(),
         ));
     }
+
+    if let Some(recipe) = &p.environment_recipe
+        && !is_valid_recipe_name(recipe)
+    {
+        out.push((
+            format!("execution.profiles.{name}.environment_recipe"),
+            "must be a non-empty ASCII alphanumeric, `_`, or `-` recipe name".into(),
+        ));
+    }
+
+    if p.platform.as_deref().is_some_and(|pl| pl.trim().is_empty()) {
+        out.push((
+            format!("execution.profiles.{name}.platform"),
+            "must not be empty when set".into(),
+        ));
+    }
 }
 
 #[cfg(test)]
@@ -473,5 +506,24 @@ mod tests {
                 "execution.profiles.go-test.timeout_seconds",
             ]
         );
+    }
+
+    #[test]
+    fn disabled_remote_dispatch_omits_optional_fields_from_serialized_json() {
+        let default_json = serde_json::to_value(Execution::default()).expect("serialize default");
+        assert_eq!(
+            default_json,
+            serde_json::json!({"enabled": false, "allowed_profiles": []}),
+            "existing policy snapshot hashes stay unchanged when remote dispatch is unset"
+        );
+        let profile = execution(true);
+        let json = serde_json::to_value(&profile).expect("serialize profile");
+        assert!(json.get("remote_dispatch").is_none());
+        assert!(
+            json["profiles"]["go-test"]
+                .get("environment_recipe")
+                .is_none()
+        );
+        assert!(json["profiles"]["go-test"].get("platform").is_none());
     }
 }

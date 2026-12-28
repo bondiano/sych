@@ -112,10 +112,13 @@ fn payment_execution(enabled: bool, allowed: bool, max_kept: Option<u32>) -> Exe
                 stability: Some(ComparisonPolicy::default()),
                 expectations: payment_expectations(),
                 typed_checks: None,
+                environment_recipe: None,
+                platform: None,
             },
         )]),
         max_kept_checks_per_review: max_kept,
         max_kept_check_seconds: Some(180),
+        remote_dispatch: None,
     }
 }
 

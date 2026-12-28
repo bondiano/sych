@@ -12,6 +12,8 @@ use crate::expectation_oracle::FrozenExpectationSet;
 use crate::kept_checks::{KeptCheck, KeptCheckReplayResult};
 use crate::requirements::RequirementsReport;
 use crate::runtime_decision::{RuntimeDecision, SavedRoundSequence};
+use crate::runtime_dispatch::{AssignmentResultEnvelope, CheckAssignment};
+use crate::runtime_env::{EnvironmentRecipe, EnvironmentTemplateRecord};
 use crate::runtime_obs::{ObservationComparison, RuntimeObservationReport};
 use crate::typed_checks::TypedCheckPlan;
 
@@ -25,7 +27,7 @@ fn with_name<T: JsonSchema>(name: &'static str) -> (&'static str, Schema) {
 }
 
 /// `(file stem, schema)` for every external versioned document.
-pub fn document_schemas() -> [(&'static str, Schema); 30] {
+pub fn document_schemas() -> [(&'static str, Schema); 34] {
     [
         with_name::<SourceSnapshot>("source-snapshot"),
         with_name::<DiffManifest>("diff-manifest"),
@@ -57,5 +59,9 @@ pub fn document_schemas() -> [(&'static str, Schema); 30] {
         with_name::<TypedCheckPlan>("typed-check-plan"),
         with_name::<RequirementsReport>("requirements-report"),
         with_name::<FrozenExpectationSet>("frozen-expectation-set"),
+        with_name::<EnvironmentRecipe>("environment-recipe"),
+        with_name::<EnvironmentTemplateRecord>("environment-template"),
+        with_name::<CheckAssignment>("check-assignment"),
+        with_name::<AssignmentResultEnvelope>("assignment-result-envelope"),
     ]
 }

@@ -7,6 +7,7 @@ use sych_core::Timestamp;
 use sych_core::scm::RepositoryRef;
 
 use crate::audit::Audit;
+use crate::runtime_dispatch::cancel_assignments_for_run;
 use crate::{Storage, StorageError};
 
 /// Default lifetime of an idempotency key.
@@ -228,6 +229,8 @@ impl Storage {
             .bind(run_id)
             .execute(&mut *tx)
             .await?;
+            cancel_assignments_for_run(&mut tx, run_id, &format!("cancelled by {actor}"), at)
+                .await?;
             let repository_id: Option<i64> = sqlx::query_scalar(
                 "SELECT c.repository_id FROM runs u JOIN changes c ON c.id = u.change_id
                  WHERE u.id = $1",

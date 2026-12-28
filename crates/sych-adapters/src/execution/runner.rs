@@ -13,7 +13,7 @@ use sych_core::invariants::FocusedTestSpec;
 use sych_core::runtime_decision::{RuntimeDecision, SavedRoundSequence};
 use sych_core::runtime_obs::{ObservationComparison, RuntimeArtifactKind};
 use sych_core::typed_checks::{DEFAULT_BROWSER_MAX_ARTIFACT_BYTES, TypedCheckPlan, TypedCheckSpec};
-use sych_core::{CiFacts, CiGap, GitObjectId, SourceSide};
+use sych_core::{CiFacts, CiGap, CiManifest, CiTest, GitObjectId, SchemaVersion, SourceSide};
 use tempfile::TempDir;
 
 use super::typed_checks::browser_artifact_role;
@@ -318,4 +318,98 @@ pub struct ProfileRunOutcome {
     pub sequences: Vec<SavedRoundSequence>,
     pub browser_artifacts: Vec<CapturedArtifact>,
     pub gaps: Vec<CiGap>,
+}
+
+/// Head outcomes whose status on the diff base was different, by suite and name.
+pub(super) fn differs(base: &[CiTest], head: &[CiTest]) -> Vec<String> {
+    head.iter()
+        .filter_map(|h| {
+            let b = base
+                .iter()
+                .find(|b| b.suite == h.suite && b.name == h.name)?;
+            (b.status != h.status).then(|| {
+                format!(
+                    "BASE_DIFFERS: {}/{} is {:?} on the diff base and {:?} on the head",
+                    h.suite, h.name, b.status, h.status
+                )
+            })
+        })
+        .collect()
+}
+
+/// Builds the synthetic [`CiManifest`] attached to one isolated profile run side.
+pub(super) fn side_manifest(
+    snapshot: &LocalSnapshot,
+    profile: &ExecutionProfile,
+    argv: &[String],
+    label: &str,
+    side: SourceSide,
+    round: Option<u32>,
+) -> CiManifest {
+    let suffix = round.map_or_else(String::new, |r| format!(":r{r}"));
+    let (job, tested_oid) = match side {
+        SourceSide::Head => (
+            format!("execution:{label}{suffix}"),
+            snapshot.snapshot.head.hex().to_owned(),
+        ),
+        SourceSide::DiffBase => (
+            format!("execution:{label}:diff_base{suffix}"),
+            snapshot.snapshot.diff_base.hex().to_owned(),
+        ),
+        SourceSide::TargetTip => (
+            format!("execution:{label}:target_tip{suffix}"),
+            snapshot.snapshot.target_tip.hex().to_owned(),
+        ),
+    };
+    CiManifest {
+        schema_version: SchemaVersion,
+        job,
+        tested_oid,
+        toolchain: profile.image.clone(),
+        target: "docker".into(),
+        features: Vec::new(),
+        command: Some(argv.join(" ")),
+        config_sha256: None,
+        environment: Some("isolated-docker".into()),
+        job_url: None,
+        target_tip_oid: None,
+    }
+}
+
+/// Runs a profile without a structured report format on `HEAD` and records any dispatch/exec gap.
+#[expect(clippy::too_many_arguments, reason = "internal side-run helper")]
+pub(super) fn run_unreported(
+    snapshot: &LocalSnapshot,
+    name: &str,
+    profile: &ExecutionProfile,
+    argv: &[String],
+    label: &str,
+    spec: Option<&FocusedTestSpec>,
+    typed_checks: Option<&TypedCheckPlan>,
+    runner: &dyn IsolatedRunner,
+    cancel: Option<&AtomicBool>,
+    out: &mut ProfileRunOutcome,
+) {
+    let req = SideRunRequest {
+        snapshot,
+        profile_name: name,
+        profile,
+        argv,
+        label,
+        side: SourceSide::Head,
+        commit_oid: &snapshot.snapshot.head,
+        env: &[],
+        spec,
+        typed_checks,
+        cancel,
+    };
+    if let Err(e) = runner.run_side(&req) {
+        let code =
+            super::dispatch::classify_dispatch_gap(&e).map_or("EXECUTION_FAILED", |c| c.as_str());
+        out.gaps.push(CiGap {
+            report: format!("execution:{label}"),
+            code: code.into(),
+            detail: e,
+        });
+    }
 }

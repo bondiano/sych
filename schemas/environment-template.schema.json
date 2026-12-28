@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EnvironmentTemplateRecord",
+  "description": "Durable metadata describing one clean, tenant- and scope-isolated template.",
+  "type": "object",
+  "properties": {
+    "access_scope": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "environment_id": {
+      "$ref": "#/$defs/EnvironmentId"
+    },
+    "expires_at": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "image": {
+      "type": "string"
+    },
+    "last_used_at": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "platform": {
+      "type": "string"
+    },
+    "prep_duration_ms": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "profile_name": {
+      "type": "string"
+    },
+    "recipe_name": {
+      "type": "string"
+    },
+    "reuse_count": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "schema_version": {
+      "$ref": "#/$defs/SchemaVersion",
+      "default": 1
+    },
+    "seed": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "state": {
+      "$ref": "#/$defs/TemplateState"
+    },
+    "tenant_id": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "environment_id",
+    "tenant_id",
+    "access_scope",
+    "profile_name",
+    "recipe_name",
+    "platform",
+    "image",
+    "state",
+    "reuse_count",
+    "prep_duration_ms",
+    "created_at",
+    "last_used_at",
+    "expires_at"
+  ],
+  "$defs": {
+    "EnvironmentId": {
+      "description": "Content-derived identity of a prepared runtime environment (`#372`).",
+      "$ref": "#/$defs/Sha256Digest"
+    },
+    "SchemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "Sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "TemplateState": {
+      "description": "Lifecycle state of a cached scoped environment template.",
+      "type": "string",
+      "enum": [
+        "READY",
+        "INVALIDATED",
+        "EXPIRED"
+      ]
+    }
+  }
+}

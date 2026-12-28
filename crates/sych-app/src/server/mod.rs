@@ -27,6 +27,7 @@ mod questions;
 mod queue;
 mod reconciler;
 pub mod requests;
+pub mod runtime_workers;
 mod schema;
 mod slack;
 pub mod smoke;
@@ -281,6 +282,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/admin/deliveries", get(admin::deliveries))
         .route("/v1/admin/config", get(admin::config))
         .route("/v1/admin/digests", get(admin::digests))
+        .merge(runtime_workers::routes())
         .route("/v1/runs/{id}/handoff", post(handoff::handoff))
         .route("/v1/runs/{id}/tour", get(tours::get_tour))
         .route("/v1/runs/{id}/tours/{tour}/reveal", post(tours::reveal))

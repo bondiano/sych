@@ -48,6 +48,8 @@ mod result;
 pub mod revision_link;
 pub mod rule_checks;
 pub mod runtime_decision;
+pub mod runtime_dispatch;
+pub mod runtime_env;
 pub mod runtime_obs;
 pub mod scan;
 pub mod schedule;

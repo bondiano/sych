@@ -4,6 +4,9 @@
 //! failure to run is a gap, never a passed check. With `compare_base` it also runs on the diff
 //! base, bound strictly to `diff_base` so base evidence can never satisfy a head-bound check.
 
+pub mod dispatch;
+pub mod env_cache;
+pub mod env_prepare;
 mod repeated;
 mod run;
 mod runner;
@@ -20,13 +23,23 @@ use sych_core::{CiFacts, CiGap, Redactor, SourceSide};
 
 use crate::git::LocalSnapshot;
 
+pub use dispatch::{
+    ASSIGNMENT_TIMED_OUT_PREFIX, AssignmentDispatcher, CAPACITY_UNAVAILABLE_PREFIX, DispatchError,
+    DispatchRequest, DispatchedRunner, ENVIRONMENT_INCOMPATIBLE_PREFIX, EVIDENCE_REJECTED_PREFIX,
+    classify_dispatch_gap,
+};
+pub use env_cache::{PreparedTemplate, TemplateCache, TrialWorkspace};
+pub use env_prepare::{
+    CleanFixturePreparer, ENV_SETUP_FAILED_PREFIX, EnvironmentPreparer, load_approved_recipe,
+    resolve_environment_spec,
+};
 pub use repeated::{
     RepeatedScenarioInput, RepeatedScenarioOutcome, run_derived_scenario_rounds,
     run_repeated_scenario,
 };
-#[cfg(test)]
-use run::differs;
 use run::run_one_with_spec;
+#[cfg(test)]
+use runner::differs;
 pub use runner::{
     CANCELLED_PREFIX, CapturedArtifact, DockerRunner, IsolatedRunner, ProfileRunOutcome,
     RESET_FAILED_PREFIX, SideRunOutput, SideRunRequest, materialize_fresh_workspace,

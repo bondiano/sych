@@ -260,6 +260,263 @@
         ],
         "type": "object"
       },
+      "AssignmentId": {
+        "description": "Bounded remote check assignment (`#372`).",
+        "format": "uuid",
+        "type": "string"
+      },
+      "AssignmentListResponse": {
+        "description": "`GET /v1/admin/assignments`: bounded check assignments of the caller's tenant.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CheckAssignment"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "AssignmentPayload": {
+        "additionalProperties": false,
+        "description": "Secret-free execution payload dispatched to an isolated worker.",
+        "properties": {
+          "argv": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "commit_oid": {
+            "$ref": "#/components/schemas/GitObjectId"
+          },
+          "env": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "environment_id": {
+            "$ref": "#/components/schemas/EnvironmentId"
+          },
+          "image": {
+            "type": "string"
+          },
+          "input_digest": {
+            "$ref": "#/components/schemas/Sha256Digest"
+          },
+          "label": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "profile_name": {
+            "type": "string"
+          },
+          "recipe_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resources": {
+            "$ref": "#/components/schemas/AssignmentResources"
+          },
+          "scenario_id": {
+            "type": "string"
+          },
+          "seed": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "side": {
+            "$ref": "#/components/schemas/SourceSide"
+          },
+          "spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FocusedTestSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "typed_checks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TypedCheckPlan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "profile_name",
+          "image",
+          "argv",
+          "label",
+          "side",
+          "commit_oid",
+          "scenario_id",
+          "environment_id",
+          "input_digest",
+          "platform",
+          "resources"
+        ],
+        "type": "object"
+      },
+      "AssignmentResources": {
+        "additionalProperties": false,
+        "description": "Resource limits carried inside a bounded worker assignment payload.",
+        "properties": {
+          "cpu_millis": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "memory_mb": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pids": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "timeout_seconds": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "memory_mb",
+          "cpu_millis",
+          "pids",
+          "timeout_seconds"
+        ],
+        "type": "object"
+      },
+      "AssignmentResultEnvelope": {
+        "additionalProperties": false,
+        "description": "Bounded, redacted evidence returned by a worker for one claimed assignment.",
+        "properties": {
+          "assignment_id": {
+            "$ref": "#/components/schemas/AssignmentId"
+          },
+          "commit_oid": {
+            "$ref": "#/components/schemas/GitObjectId"
+          },
+          "environment_id": {
+            "$ref": "#/components/schemas/EnvironmentId"
+          },
+          "exec_duration_ms": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "exit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "generation": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "input_digest": {
+            "$ref": "#/components/schemas/Sha256Digest"
+          },
+          "lease_epoch": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "left_out": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "prep_duration_ms": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "prep_mode": {
+            "$ref": "#/components/schemas/EnvironmentPrepMode"
+          },
+          "profile_name": {
+            "type": "string"
+          },
+          "scenario_id": {
+            "type": "string"
+          },
+          "schema_version": {
+            "$ref": "#/components/schemas/SchemaVersion",
+            "default": 1
+          },
+          "side": {
+            "$ref": "#/components/schemas/SourceSide"
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "worker_id": {
+            "$ref": "#/components/schemas/WorkerId"
+          }
+        },
+        "required": [
+          "assignment_id",
+          "worker_id",
+          "lease_epoch",
+          "generation",
+          "side",
+          "commit_oid",
+          "scenario_id",
+          "profile_name",
+          "environment_id",
+          "input_digest",
+          "stdout",
+          "left_out",
+          "prep_mode",
+          "prep_duration_ms",
+          "exec_duration_ms"
+        ],
+        "type": "object"
+      },
+      "AssignmentState": {
+        "description": "Lifecycle state of one bounded check assignment.",
+        "enum": [
+          "QUEUED",
+          "CLAIMED",
+          "ACCEPTED",
+          "FAILED",
+          "CANCELLED",
+          "EXPIRED"
+        ],
+        "type": "string"
+      },
       "Attempt": {
         "description": "`GET /v1/runs/:id/attempts`: one model call as the ledger recorded it.",
         "properties": {
@@ -450,6 +707,224 @@
           "environment"
         ],
         "type": "string"
+      },
+      "BrowserElementState": {
+        "description": "Closed set of element states checked by [`BrowserStep::AssertState`].",
+        "enum": [
+          "visible",
+          "hidden",
+          "enabled",
+          "disabled",
+          "checked",
+          "unchecked"
+        ],
+        "type": "string"
+      },
+      "BrowserStep": {
+        "description": "One declarative, bounded browser interaction or assertion step (`#371`).\n\nArbitrary JavaScript evaluation, external browsing, and raw shell actions are intentionally\nabsent from this closed contract.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "description": "Navigate to a relative route inside the approved loopback fixture origin.",
+            "properties": {
+              "action": {
+                "const": "navigate",
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "query": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "action",
+              "path"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Fill an input or textarea matched by `selector`; mark `sensitive: true` for credentials.",
+            "properties": {
+              "action": {
+                "const": "fill",
+                "type": "string"
+              },
+              "selector": {
+                "type": "string"
+              },
+              "sensitive": {
+                "type": "boolean"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "selector",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Select an option value on a `<select>` element matched by `selector`.",
+            "properties": {
+              "action": {
+                "const": "select_option",
+                "type": "string"
+              },
+              "selector": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "selector",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Click an interactive element matched by `selector`.",
+            "properties": {
+              "action": {
+                "const": "click",
+                "type": "string"
+              },
+              "selector": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "selector"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Wait until an element matched by `selector` becomes visible.",
+            "properties": {
+              "action": {
+                "const": "wait_visible",
+                "type": "string"
+              },
+              "selector": {
+                "type": "string"
+              },
+              "timeout_ms": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "selector"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Assert the visible text of `selector` contains (or equals when `exact: true`) `expected`.",
+            "properties": {
+              "action": {
+                "const": "assert_text",
+                "type": "string"
+              },
+              "exact": {
+                "type": "boolean"
+              },
+              "expected": {
+                "type": "string"
+              },
+              "selector": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "selector",
+              "expected"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Assert the current page pathname starts with (or equals when `exact: true`) `expected_path`.",
+            "properties": {
+              "action": {
+                "const": "assert_url",
+                "type": "string"
+              },
+              "exact": {
+                "type": "boolean"
+              },
+              "expected_path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "expected_path"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Assert the DOM/accessibility state of `selector` matches `expected`.",
+            "properties": {
+              "action": {
+                "const": "assert_state",
+                "type": "string"
+              },
+              "expected": {
+                "$ref": "#/components/schemas/BrowserElementState"
+              },
+              "selector": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "selector",
+              "expected"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Capture a bounded, masked screenshot (or omit it if unredactable sensitive text is visible).",
+            "properties": {
+              "action": {
+                "const": "screenshot",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "name"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "BudgetUse": {
         "description": "The tenant's spend against its budgets today and this month (UTC): settled charges and\nreservations still held, as the ledger counts them before a call.",
@@ -977,6 +1452,156 @@
         ],
         "type": "string"
       },
+      "CheckAssignment": {
+        "additionalProperties": false,
+        "description": "Durable, fenced assignment record binding a check to scope, run, generation, side, scenario,\nenvironment, and deadline.",
+        "properties": {
+          "access_scope": {
+            "type": "string"
+          },
+          "assignment_id": {
+            "$ref": "#/components/schemas/AssignmentId"
+          },
+          "attempts": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "change_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "commit_oid": {
+            "$ref": "#/components/schemas/GitObjectId"
+          },
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "deadline": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "environment_id": {
+            "$ref": "#/components/schemas/EnvironmentId"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "generation": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "input_digest": {
+            "$ref": "#/components/schemas/Sha256Digest"
+          },
+          "lease_epoch": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lease_until": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "max_attempts": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "parent_job_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "parent_lease_epoch": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "profile_name": {
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "scenario_id": {
+            "type": "string"
+          },
+          "schema_version": {
+            "$ref": "#/components/schemas/SchemaVersion",
+            "default": 1
+          },
+          "seed": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "side": {
+            "$ref": "#/components/schemas/SourceSide"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AssignmentState"
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "worker_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkerId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "assignment_id",
+          "tenant_id",
+          "access_scope",
+          "run_id",
+          "generation",
+          "parent_lease_epoch",
+          "side",
+          "commit_oid",
+          "scenario_id",
+          "profile_name",
+          "platform",
+          "environment_id",
+          "input_digest",
+          "state",
+          "lease_epoch",
+          "deadline",
+          "attempts",
+          "max_attempts",
+          "created_at"
+        ],
+        "type": "object"
+      },
       "CheckCoverage": {
         "properties": {
           "check": {
@@ -1016,6 +1641,53 @@
         },
         "required": [
           "profile"
+        ],
+        "type": "object"
+      },
+      "ClaimAssignmentRequest": {
+        "additionalProperties": false,
+        "description": "`POST /v1/worker/assignments/claim`: request one matching queued assignment.",
+        "properties": {
+          "lease_seconds": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ClaimAssignmentResponse": {
+        "description": "Response of `POST /v1/worker/assignments/claim`.",
+        "properties": {
+          "claimed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClaimedAssignment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ClaimedAssignment": {
+        "description": "One claimed assignment with its secret-free execution payload.",
+        "properties": {
+          "assignment": {
+            "$ref": "#/components/schemas/CheckAssignment"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/AssignmentPayload"
+          }
+        },
+        "required": [
+          "assignment",
+          "payload"
         ],
         "type": "object"
       },
@@ -2592,12 +3264,137 @@
         ],
         "type": "object"
       },
+      "DrainWorkerRequest": {
+        "additionalProperties": false,
+        "description": "`POST /v1/admin/workers/{worker_id}/drain`: stop assigning new work to a worker.",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "Enforcement": {
         "enum": [
           "api_hard",
           "subscription_observable"
         ],
         "type": "string"
+      },
+      "EnvironmentId": {
+        "$ref": "#/components/schemas/Sha256Digest",
+        "description": "Content-derived identity of a prepared runtime environment (`#372`)."
+      },
+      "EnvironmentPrepMode": {
+        "description": "How a trial obtained its clean runtime environment.",
+        "oneOf": [
+          {
+            "const": "COLD_PREPARED",
+            "description": "Prepared from scratch on a clean host and stored as a scoped template.",
+            "type": "string"
+          },
+          {
+            "const": "WARM_REUSED",
+            "description": "Reused an existing verified clean template with a matching [`EnvironmentId`].",
+            "type": "string"
+          }
+        ]
+      },
+      "EnvironmentTemplateListResponse": {
+        "description": "`GET /v1/admin/environments`: cached clean environment templates of the caller's tenant.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentTemplateRecord"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "EnvironmentTemplateRecord": {
+        "additionalProperties": false,
+        "description": "Durable metadata describing one clean, tenant- and scope-isolated template.",
+        "properties": {
+          "access_scope": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "environment_id": {
+            "$ref": "#/components/schemas/EnvironmentId"
+          },
+          "expires_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "image": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "prep_duration_ms": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "profile_name": {
+            "type": "string"
+          },
+          "recipe_name": {
+            "type": "string"
+          },
+          "reuse_count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "schema_version": {
+            "$ref": "#/components/schemas/SchemaVersion",
+            "default": 1
+          },
+          "seed": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/TemplateState"
+          },
+          "tenant_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment_id",
+          "tenant_id",
+          "access_scope",
+          "profile_name",
+          "recipe_name",
+          "platform",
+          "image",
+          "state",
+          "reuse_count",
+          "prep_duration_ms",
+          "created_at",
+          "last_used_at",
+          "expires_at"
+        ],
+        "type": "object"
       },
       "ErrorBody": {
         "properties": {
@@ -2945,6 +3742,52 @@
           "observation_id",
           "description",
           "actual"
+        ],
+        "type": "object"
+      },
+      "FailAssignmentRequest": {
+        "additionalProperties": false,
+        "description": "`POST /v1/worker/assignments/{assignment_id}/fail`: report execution or setup failure.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "lease_epoch": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "lease_epoch",
+          "code",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "FailAssignmentResponse": {
+        "description": "Response of `POST /v1/worker/assignments/{assignment_id}/fail`.",
+        "properties": {
+          "assignment_id": {
+            "$ref": "#/components/schemas/AssignmentId"
+          },
+          "recorded": {
+            "type": "boolean"
+          },
+          "requeued": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "assignment_id",
+          "recorded",
+          "requeued"
         ],
         "type": "object"
       },
@@ -3968,6 +4811,18 @@
           "coverage_by_day"
         ],
         "type": "object"
+      },
+      "HttpMethod": {
+        "description": "Closed set of HTTP methods permitted for typed HTTP checks.",
+        "enum": [
+          "GET",
+          "HEAD",
+          "POST",
+          "PUT",
+          "PATCH",
+          "DELETE"
+        ],
+        "type": "string"
       },
       "InconclusiveReason": {
         "description": "Concrete reason a multi-round check terminated without a definitive stable verdict.",
@@ -5994,6 +6849,101 @@
         ],
         "type": "object"
       },
+      "RegisterWorkerRequest": {
+        "additionalProperties": false,
+        "description": "`POST /v1/admin/workers`: register a new isolated execution worker.",
+        "properties": {
+          "capacity": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "platforms": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "profiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "profiles",
+          "capacity"
+        ],
+        "type": "object"
+      },
+      "RegisterWorkerResponse": {
+        "description": "Response of `POST /v1/admin/workers`: returns the one-time bearer token alongside worker metadata.",
+        "properties": {
+          "token": {
+            "description": "One-time worker bearer token; only its SHA-256 hash is stored by the server.",
+            "type": "string"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/WorkerRegistration"
+          }
+        },
+        "required": [
+          "worker",
+          "token"
+        ],
+        "type": "object"
+      },
+      "RenewAssignmentRequest": {
+        "additionalProperties": false,
+        "description": "`POST /v1/worker/assignments/{assignment_id}/renew`: extend a held assignment lease.",
+        "properties": {
+          "lease_epoch": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lease_seconds": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "lease_epoch"
+        ],
+        "type": "object"
+      },
+      "RenewAssignmentResponse": {
+        "description": "Response of `POST /v1/worker/assignments/{assignment_id}/renew`.",
+        "properties": {
+          "assignment_id": {
+            "$ref": "#/components/schemas/AssignmentId"
+          },
+          "lease_until": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "renewed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "assignment_id",
+          "renewed"
+        ],
+        "type": "object"
+      },
       "Reply": {
         "oneOf": [
           {
@@ -7775,6 +8725,37 @@
           }
         ]
       },
+      "RevokeWorkerRequest": {
+        "additionalProperties": false,
+        "description": "`POST /v1/admin/workers/{worker_id}/revoke`: immediately revoke a worker and reclaim its leases.",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "RevokeWorkerResponse": {
+        "description": "Response of `POST /v1/admin/workers/{worker_id}/revoke`.",
+        "properties": {
+          "reclaimed_assignments": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/WorkerRegistration"
+          }
+        },
+        "required": [
+          "worker",
+          "reclaimed_assignments"
+        ],
+        "type": "object"
+      },
       "RiskHint": {
         "properties": {
           "code": {
@@ -8984,6 +9965,35 @@
         ],
         "type": "string"
       },
+      "SubmitAssignmentResultRequest": {
+        "additionalProperties": false,
+        "description": "`POST /v1/worker/assignments/{assignment_id}/result`: submit redacted evidence for validation.",
+        "properties": {
+          "envelope": {
+            "$ref": "#/components/schemas/AssignmentResultEnvelope"
+          }
+        },
+        "required": [
+          "envelope"
+        ],
+        "type": "object"
+      },
+      "SubmitAssignmentResultResponse": {
+        "description": "Response of `POST /v1/worker/assignments/{assignment_id}/result`.",
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "assignment_id": {
+            "$ref": "#/components/schemas/AssignmentId"
+          }
+        },
+        "required": [
+          "assignment_id",
+          "accepted"
+        ],
+        "type": "object"
+      },
       "SubscriptionFee": {
         "description": "A fixed subscription fee of the tenant; not attributed to a repository.",
         "properties": {
@@ -9238,6 +10248,15 @@
           "recommendation"
         ],
         "type": "object"
+      },
+      "TemplateState": {
+        "description": "Lifecycle state of a cached scoped environment template.",
+        "enum": [
+          "READY",
+          "INVALIDATED",
+          "EXPIRED"
+        ],
+        "type": "string"
       },
       "TourArtifact": {
         "description": "One tour of one result revision; never mutated, a regeneration is a new id.",
@@ -9968,6 +10987,195 @@
         ],
         "type": "string"
       },
+      "TypedCheckPlan": {
+        "additionalProperties": false,
+        "description": "Ordered sequence of typed checks executed inside one clean isolated round.",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/TypedCheckSpec"
+            },
+            "type": "array"
+          },
+          "schema_version": {
+            "$ref": "#/components/schemas/SchemaVersion"
+          }
+        },
+        "required": [
+          "schema_version",
+          "checks"
+        ],
+        "type": "object"
+      },
+      "TypedCheckSpec": {
+        "description": "One machine-checkable runtime check inside a [`TypedCheckPlan`].",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "description": "Bounded HTTP request and structured observation extractor against an approved loopback fixture.",
+            "properties": {
+              "body": true,
+              "extract_headers": {
+                "description": "Explicitly allowlisted response headers to emit as `header.<lowercase-name>`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "extract_json": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Output scalar name -> RFC 6901 JSON Pointer (`/field/sub`) extracted from a JSON response.",
+                "type": "object"
+              },
+              "headers": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "id": {
+                "description": "Stable observation ID emitted into `ScenarioObservation.id`.",
+                "type": "string"
+              },
+              "kind": {
+                "const": "http",
+                "type": "string"
+              },
+              "method": {
+                "$ref": "#/components/schemas/HttpMethod"
+              },
+              "path": {
+                "description": "Relative route starting with `/` (never a full URL, host, userinfo, or `..` traversal).",
+                "type": "string"
+              },
+              "query": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "method",
+              "path"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Read-only parameterized SQL observation referencing an admin-approved query ID (never raw SQL).",
+            "properties": {
+              "id": {
+                "description": "Stable observation ID emitted into `ScenarioObservation.id`.",
+                "type": "string"
+              },
+              "kind": {
+                "const": "read_only_sql",
+                "type": "string"
+              },
+              "max_rows": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "params": {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/ScalarValue"
+                },
+                "type": "object"
+              },
+              "query_id": {
+                "description": "Identifier of a pre-approved parameterized read-only query in `ReadOnlySqlPolicy.queries`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "query_id"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Named functional fixture action with typed inputs and ordered event trace expectations.",
+            "properties": {
+              "action_id": {
+                "description": "Identifier of a pre-approved fixture action in `FunctionalCheckPolicy.actions`.",
+                "type": "string"
+              },
+              "expected_events": {
+                "description": "Optional ordered event names expected to appear in the action's event trace.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "id": {
+                "description": "Stable observation ID emitted into `ScenarioObservation.id`.",
+                "type": "string"
+              },
+              "inputs": {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/ScalarValue"
+                },
+                "type": "object"
+              },
+              "kind": {
+                "const": "functional",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "action_id"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Isolated headless browser scenario executed against an approved local fixture origin (`#371`).",
+            "properties": {
+              "id": {
+                "description": "Stable observation ID emitted into `ScenarioObservation.id`.",
+                "type": "string"
+              },
+              "kind": {
+                "const": "browser",
+                "type": "string"
+              },
+              "origin": {
+                "description": "Optional loopback fixture origin (`http://127.0.0.1:<port>`); must match `allowed_origins`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "steps": {
+                "description": "Ordered declarative steps validated completely before launching any browser.",
+                "items": {
+                  "$ref": "#/components/schemas/BrowserStep"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "steps"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "UnresolvedPublication": {
         "description": "`GET /v1/publications`: a publication operation no one has settled yet.",
         "properties": {
@@ -10496,6 +11704,178 @@
           "latency"
         ],
         "type": "object"
+      },
+      "WorkerHeartbeatRequest": {
+        "additionalProperties": false,
+        "description": "`POST /v1/worker/heartbeat`: worker liveness and capability refresh.",
+        "properties": {
+          "capacity": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "platforms": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "profiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "WorkerHeartbeatResponse": {
+        "description": "Response of `POST /v1/worker/heartbeat`.",
+        "properties": {
+          "last_heartbeat_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/WorkerStatus"
+          },
+          "worker_id": {
+            "$ref": "#/components/schemas/WorkerId"
+          }
+        },
+        "required": [
+          "worker_id",
+          "status",
+          "last_heartbeat_at"
+        ],
+        "type": "object"
+      },
+      "WorkerId": {
+        "description": "Registered remote execution worker (`#372`).",
+        "format": "uuid",
+        "type": "string"
+      },
+      "WorkerListResponse": {
+        "description": "`GET /v1/admin/workers`: registered workers of the caller's tenant.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorkerRegistration"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "WorkerRegistration": {
+        "additionalProperties": false,
+        "description": "Registered execution worker metadata; never includes the worker bearer token.",
+        "properties": {
+          "capacity": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "last_heartbeat_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "platforms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "profiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "revoked_at": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "revoked_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/WorkerStatus"
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "worker_id": {
+            "$ref": "#/components/schemas/WorkerId"
+          }
+        },
+        "required": [
+          "worker_id",
+          "tenant_id",
+          "name",
+          "profiles",
+          "platforms",
+          "capacity",
+          "status",
+          "last_heartbeat_at",
+          "created_by",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "WorkerStatus": {
+        "description": "Operational lifecycle state of a registered execution worker.",
+        "oneOf": [
+          {
+            "const": "ACTIVE",
+            "description": "Eligible to claim new assignments and submit results.",
+            "type": "string"
+          },
+          {
+            "const": "DRAINING",
+            "description": "Finishes already-claimed work cleanly; refuses new claims.",
+            "type": "string"
+          },
+          {
+            "const": "REVOKED",
+            "description": "Immediately invalidated; leases are reclaimed and claims/submissions are rejected.",
+            "type": "string"
+          }
+        ]
       }
     },
     "securitySchemes": {
@@ -10732,6 +12112,61 @@
           }
         ],
         "summary": "Exchange an API client's bearer token for a browser session"
+      }
+    },
+    "/v1/admin/assignments": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssignmentListResponse"
+                }
+              }
+            },
+            "description": "List bounded remote check assignments of the tenant (operator)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "List bounded remote check assignments of the tenant (operator)"
       }
     },
     "/v1/admin/config": {
@@ -11070,6 +12505,438 @@
           }
         ],
         "summary": "The tenant's weekly digest sends, the 50 newest"
+      }
+    },
+    "/v1/admin/environments": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentTemplateListResponse"
+                }
+              }
+            },
+            "description": "List scoped clean runtime environment templates of the tenant (operator)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "List scoped clean runtime environment templates of the tenant (operator)"
+      }
+    },
+    "/v1/admin/workers": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerListResponse"
+                }
+              }
+            },
+            "description": "List registered remote execution workers of the tenant (operator)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "List registered remote execution workers of the tenant (operator)"
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterWorkerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterWorkerResponse"
+                }
+              }
+            },
+            "description": "Register an isolated execution worker and return its one-time bearer token (operator)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Register an isolated execution worker and return its one-time bearer token (operator)"
+      }
+    },
+    "/v1/admin/workers/{worker_id}/drain": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "worker_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DrainWorkerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerRegistration"
+                }
+              }
+            },
+            "description": "Drain a remote execution worker so it stops claiming new assignments (operator)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Drain a remote execution worker so it stops claiming new assignments (operator)"
+      }
+    },
+    "/v1/admin/workers/{worker_id}/revoke": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "worker_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeWorkerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeWorkerResponse"
+                }
+              }
+            },
+            "description": "Revoke a remote execution worker and immediately reclaim its active leases (operator)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Revoke a remote execution worker and immediately reclaim its active leases (operator)"
       }
     },
     "/v1/analytics/cost": {
@@ -16090,6 +17957,476 @@
           }
         ],
         "summary": "Revoke a waiver; a revoked one keeps its time"
+      }
+    },
+    "/v1/worker/assignments/claim": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimAssignmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimAssignmentResponse"
+                }
+              }
+            },
+            "description": "Claim one queued assignment matching this worker's tenant, profiles, platform, and capacity"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Claim one queued assignment matching this worker's tenant, profiles, platform, and capacity"
+      }
+    },
+    "/v1/worker/assignments/{assignment_id}/fail": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignment_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FailAssignmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FailAssignmentResponse"
+                }
+              }
+            },
+            "description": "Report execution or environment setup failure for a claimed assignment"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Report execution or environment setup failure for a claimed assignment"
+      }
+    },
+    "/v1/worker/assignments/{assignment_id}/renew": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignment_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenewAssignmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenewAssignmentResponse"
+                }
+              }
+            },
+            "description": "Renew the active lease of a claimed assignment (fenced by lease_epoch)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Renew the active lease of a claimed assignment (fenced by lease_epoch)"
+      }
+    },
+    "/v1/worker/assignments/{assignment_id}/result": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assignment_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitAssignmentResultRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitAssignmentResultResponse"
+                }
+              }
+            },
+            "description": "Submit redacted evidence for a claimed assignment (validated against assignment and fence)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Submit redacted evidence for a claimed assignment (validated against assignment and fence)"
+      }
+    },
+    "/v1/worker/heartbeat": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerHeartbeatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerHeartbeatResponse"
+                }
+              }
+            },
+            "description": "Worker liveness heartbeat and capability refresh (worker bearer token)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Worker liveness heartbeat and capability refresh (worker bearer token)"
       }
     }
   }
