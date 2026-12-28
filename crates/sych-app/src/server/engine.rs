@@ -480,9 +480,11 @@ impl Engine {
     /// reconciliation pass over uncertain publications.
     pub async fn reap_once(&self) -> anyhow::Result<()> {
         let storage = &self.app.storage;
-        storage.reap((self.now)()).await?;
+        let now = (self.now)();
+        storage.reap(now).await?;
+        storage.reap_assignments(now).await?;
         storage
-            .reap_publications(super::publisher::UNCERTAIN_WINDOW, (self.now)())
+            .reap_publications(super::publisher::UNCERTAIN_WINDOW, now)
             .await?;
         self.lineage_once().await?;
         self.reconcile_publications_once().await

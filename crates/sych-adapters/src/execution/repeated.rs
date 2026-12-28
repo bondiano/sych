@@ -14,6 +14,7 @@ use sych_core::runtime_decision::{
     ComparisonPolicy, DecisionStep, RoundOutcome, RoundRecord, RunBudgetState, RuntimeDecision,
     RuntimeExpectation, SavedRoundSequence, decide_runtime_rounds,
 };
+use sych_core::runtime_env::EnvironmentRecipe;
 use sych_core::typed_checks::{TypedCheckPlan, TypedChecksProfile};
 use sych_core::{
     CiFacts, CiFormat, CiGap, Redactor, SchemaVersion, SourceSide, canonical_sha256, sha256,
@@ -21,6 +22,8 @@ use sych_core::{
 
 use crate::git::LocalSnapshot;
 
+use super::dispatch::classify_dispatch_gap;
+use super::env_prepare::load_approved_recipe;
 use super::run::{RunContext, SideError};
 use super::runner::{CANCELLED_PREFIX, CapturedArtifact, IsolatedRunner, RESET_FAILED_PREFIX};
 use super::typed_checks::validate_profile_and_plan;
@@ -133,6 +136,9 @@ pub fn run_derived_scenario_rounds(
     ))
     .unwrap_or_else(|_| sha256(profile.image.as_bytes()));
 
+    let recipe = load_profile_recipe(input.snapshot, profile, name, input.execution)
+        .map_err(|(code, detail)| make_gap(code, detail))?;
+
     let ctx = RunContext {
         snapshot: input.snapshot,
         profile_name: name,
@@ -143,6 +149,7 @@ pub fn run_derived_scenario_rounds(
         structured: true,
         input_digest,
         environment_digest,
+        recipe,
         spec: input.spec,
         typed_checks: effective_typed,
         redactor: input.redactor,
@@ -345,7 +352,8 @@ fn classify_side_error(
             }
         }
         SideError::Execution(detail) => {
-            gaps.push(ctx.gap("EXECUTION_FAILED", detail.clone()));
+            let code = classify_dispatch_gap(detail).map_or("EXECUTION_FAILED", |c| c.as_str());
+            gaps.push(ctx.gap(code, detail.clone()));
             RoundOutcome::InfrastructureFailure {
                 detail: detail.clone(),
             }
@@ -357,6 +365,24 @@ fn classify_side_error(
             }
         }
     }
+}
+
+fn load_profile_recipe(
+    snapshot: &LocalSnapshot,
+    profile: &ExecutionProfile,
+    name: &str,
+    execution: &Execution,
+) -> Result<Option<EnvironmentRecipe>, (&'static str, String)> {
+    let Some(recipe_name) = profile.environment_recipe.as_deref() else {
+        return Ok(None);
+    };
+    load_approved_recipe(snapshot, recipe_name, name, execution)
+        .map(Some)
+        .map_err(|detail| {
+            let code =
+                classify_dispatch_gap(&detail).map_or("ENVIRONMENT_SETUP_FAILED", |c| c.as_str());
+            (code, detail)
+        })
 }
 
 /// Convenience helper checking whether `profile` opts into multi-round stability execution.

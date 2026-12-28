@@ -6,6 +6,7 @@ use sych_core::schedule::{Latest, RunInputs, ScmState, Trigger};
 use sych_core::{RunId, Timestamp, canonical_json, sha256};
 
 use crate::audit::Audit;
+use crate::runtime_dispatch::cancel_assignments_for_run;
 use crate::{Partition, RunHandle, Storage, StorageError};
 
 /// A change with its repository binding.
@@ -324,6 +325,7 @@ impl Storage {
             .bind(run)
             .execute(&mut *tx)
             .await?;
+            cancel_assignments_for_run(&mut tx, run, reason, at).await?;
             log(&mut tx, change_id, run, "CANCELLED", reason, at).await?;
         }
         // Unsent publication stops too; an uncertain one stays for read-only reconciliation.
@@ -422,6 +424,7 @@ async fn supersede(
         .bind(run)
         .execute(&mut **tx)
         .await?;
+        cancel_assignments_for_run(tx, run, "superseded by newer generation", at).await?;
     }
     Ok(superseded)
 }

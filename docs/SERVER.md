@@ -851,6 +851,9 @@ completeness, held budget, 80% and 100% of a tenant budget.
    only `--allow-create`; both with an audit.
 10. **Storage**: workers prune artifacts and history daily ([retention](STORAGE.md#retention-and-gc)); for mirrors or
     a prune now — `sych cache prune --dry-run`, then without the flag; backup — see [STORAGE.md](STORAGE.md#backup).
+11. **Remote runtime workers (optional)**: off by default; for reproducible environment recipes, worker registration,
+    draining, revocation, cleanup, failure diagnosis, disabling remote dispatch and pilot results, see
+    [RUNTIME_WORKERS.md](RUNTIME_WORKERS.md).
 
 Late CI, restarts and rerun/feedback with the usage ledger are covered by deterministic `-p sych-app` tests, not by a
 recorded live end-to-end run.

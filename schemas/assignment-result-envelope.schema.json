@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AssignmentResultEnvelope",
+  "description": "Bounded, redacted evidence returned by a worker for one claimed assignment.",
+  "type": "object",
+  "properties": {
+    "assignment_id": {
+      "$ref": "#/$defs/AssignmentId"
+    },
+    "commit_oid": {
+      "$ref": "#/$defs/GitObjectId"
+    },
+    "environment_id": {
+      "$ref": "#/$defs/EnvironmentId"
+    },
+    "exec_duration_ms": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "exit": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "generation": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "input_digest": {
+      "$ref": "#/$defs/Sha256Digest"
+    },
+    "lease_epoch": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "left_out": {
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "prep_duration_ms": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "prep_mode": {
+      "$ref": "#/$defs/EnvironmentPrepMode"
+    },
+    "profile_name": {
+      "type": "string"
+    },
+    "scenario_id": {
+      "type": "string"
+    },
+    "schema_version": {
+      "$ref": "#/$defs/SchemaVersion",
+      "default": 1
+    },
+    "side": {
+      "$ref": "#/$defs/SourceSide"
+    },
+    "stdout": {
+      "type": "string"
+    },
+    "worker_id": {
+      "$ref": "#/$defs/WorkerId"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "assignment_id",
+    "worker_id",
+    "lease_epoch",
+    "generation",
+    "side",
+    "commit_oid",
+    "scenario_id",
+    "profile_name",
+    "environment_id",
+    "input_digest",
+    "stdout",
+    "left_out",
+    "prep_mode",
+    "prep_duration_ms",
+    "exec_duration_ms"
+  ],
+  "$defs": {
+    "AssignmentId": {
+      "description": "Bounded remote check assignment (`#372`).",
+      "type": "string",
+      "format": "uuid"
+    },
+    "EnvironmentId": {
+      "description": "Content-derived identity of a prepared runtime environment (`#372`).",
+      "$ref": "#/$defs/Sha256Digest"
+    },
+    "EnvironmentPrepMode": {
+      "description": "How a trial obtained its clean runtime environment.",
+      "oneOf": [
+        {
+          "description": "Prepared from scratch on a clean host and stored as a scoped template.",
+          "type": "string",
+          "const": "COLD_PREPARED"
+        },
+        {
+          "description": "Reused an existing verified clean template with a matching [`EnvironmentId`].",
+          "type": "string",
+          "const": "WARM_REUSED"
+        }
+      ]
+    },
+    "GitObjectId": {
+      "type": "string",
+      "pattern": "^(sha1:[0-9a-f]{40}|sha256:[0-9a-f]{64})$"
+    },
+    "SchemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "Sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "SourceSide": {
+      "type": "string",
+      "enum": [
+        "DIFF_BASE",
+        "HEAD",
+        "TARGET_TIP"
+      ]
+    },
+    "WorkerId": {
+      "description": "Registered remote execution worker (`#372`).",
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}

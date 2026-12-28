@@ -143,10 +143,13 @@ fn execution_profile(structured: bool, report: CiFormat) -> Execution {
                 stability: None,
                 expectations: Vec::new(),
                 typed_checks: None,
+                environment_recipe: None,
+                platform: None,
             },
         )]),
         max_kept_checks_per_review: None,
         max_kept_check_seconds: None,
+        remote_dispatch: None,
     }
 }
 

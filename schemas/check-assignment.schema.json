@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CheckAssignment",
+  "description": "Durable, fenced assignment record binding a check to scope, run, generation, side, scenario,\nenvironment, and deadline.",
+  "type": "object",
+  "properties": {
+    "access_scope": {
+      "type": "string"
+    },
+    "assignment_id": {
+      "$ref": "#/$defs/AssignmentId"
+    },
+    "attempts": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "change_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
+    "commit_oid": {
+      "$ref": "#/$defs/GitObjectId"
+    },
+    "created_at": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "deadline": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "environment_id": {
+      "$ref": "#/$defs/EnvironmentId"
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "finished_at": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
+    "generation": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "input_digest": {
+      "$ref": "#/$defs/Sha256Digest"
+    },
+    "lease_epoch": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "lease_until": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
+    "max_attempts": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "parent_job_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
+    "parent_lease_epoch": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "platform": {
+      "type": "string"
+    },
+    "profile_name": {
+      "type": "string"
+    },
+    "run_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "scenario_id": {
+      "type": "string"
+    },
+    "schema_version": {
+      "$ref": "#/$defs/SchemaVersion",
+      "default": 1
+    },
+    "seed": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "side": {
+      "$ref": "#/$defs/SourceSide"
+    },
+    "state": {
+      "$ref": "#/$defs/AssignmentState"
+    },
+    "tenant_id": {
+      "type": "string"
+    },
+    "worker_id": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WorkerId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "assignment_id",
+    "tenant_id",
+    "access_scope",
+    "run_id",
+    "generation",
+    "parent_lease_epoch",
+    "side",
+    "commit_oid",
+    "scenario_id",
+    "profile_name",
+    "platform",
+    "environment_id",
+    "input_digest",
+    "state",
+    "lease_epoch",
+    "deadline",
+    "attempts",
+    "max_attempts",
+    "created_at"
+  ],
+  "$defs": {
+    "AssignmentId": {
+      "description": "Bounded remote check assignment (`#372`).",
+      "type": "string",
+      "format": "uuid"
+    },
+    "AssignmentState": {
+      "description": "Lifecycle state of one bounded check assignment.",
+      "type": "string",
+      "enum": [
+        "QUEUED",
+        "CLAIMED",
+        "ACCEPTED",
+        "FAILED",
+        "CANCELLED",
+        "EXPIRED"
+      ]
+    },
+    "EnvironmentId": {
+      "description": "Content-derived identity of a prepared runtime environment (`#372`).",
+      "$ref": "#/$defs/Sha256Digest"
+    },
+    "GitObjectId": {
+      "type": "string",
+      "pattern": "^(sha1:[0-9a-f]{40}|sha256:[0-9a-f]{64})$"
+    },
+    "SchemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "Sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "SourceSide": {
+      "type": "string",
+      "enum": [
+        "DIFF_BASE",
+        "HEAD",
+        "TARGET_TIP"
+      ]
+    },
+    "WorkerId": {
+      "description": "Registered remote execution worker (`#372`).",
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}

@@ -9,19 +9,23 @@ use std::thread;
 use std::time::Duration;
 
 use serde_json::json;
+use sych_adapters::execution::{DispatchedRunner, DockerRunner, IsolatedRunner};
 use sych_adapters::git::{SnapshotError, fetch_commits};
 use sych_adapters::github::{self, Secret, TokenScope};
+use sych_core::Redactor;
 use sych_core::config::{ExpectedCheck, ExpectedReport, RuleException};
 use sych_core::glob_match;
 use sych_core::schedule::{CI_WAIT_SECONDS, Trigger, retry_at};
 use sych_core::scm::ScmErrorKind;
 use sych_storage::{ChangeRow, Claim};
+use tokio::runtime::Handle;
 use tokio::sync::{oneshot, watch};
 use tokio::time;
 
 use super::ci::{Collected, Head};
 use super::engine::{Conn, Engine};
 use super::mirrors;
+use super::runtime_workers::{DispatchContext, StorageDispatcher};
 use crate::args::Comparison;
 use crate::review::{self, Parent, Request};
 
@@ -322,11 +326,48 @@ impl Engine {
             .collect())
     }
 
+    fn dispatched_runner(&self, claim: &Claim) -> Option<Arc<dyn IsolatedRunner>> {
+        let remote = self
+            .app
+            .execution
+            .remote_dispatch
+            .as_ref()
+            .filter(|r| r.enabled)?;
+        let dispatcher = Arc::new(StorageDispatcher::new(
+            Arc::clone(&self.app),
+            Handle::current(),
+            DispatchContext {
+                tenant_id: claim.run.partition.tenant_id.clone(),
+                access_scope: claim.run.partition.access_scope.clone(),
+                run_id: claim.run.id,
+                change_id: Some(claim.change_id),
+                generation: claim.run.generation,
+                parent_job_id: Some(claim.fence.job_id),
+                parent_lease_epoch: claim.fence.epoch,
+                settings: (**remote).clone(),
+                poll_interval: Duration::from_millis(50),
+            },
+        ));
+        let fallback: Option<Arc<dyn IsolatedRunner>> = remote
+            .fallback_to_local
+            .then(|| Arc::new(DockerRunner) as Arc<dyn IsolatedRunner>);
+        Some(Arc::new(DispatchedRunner::new(
+            dispatcher,
+            self.app.execution.clone(),
+            Redactor::builtin().clone(),
+            fallback,
+        )))
+    }
+
     /// Reviews on a blocking thread while heartbeats keep the lease; a lost lease cancels it.
     async fn analyze(&self, claim: &Claim, mut args: Request) -> anyhow::Result<()> {
         let (cancel_tx, cancel_rx) = watch::channel(false);
         let cancel_flag = Arc::new(AtomicBool::new(false));
         args.cancel_flag = Some(Arc::clone(&cancel_flag));
+        if args.isolated_runner.is_none() {
+            args.isolated_runner = self.dispatched_runner(claim);
+        }
+
         let _cancel_guard = CancelOnDrop(Arc::clone(&cancel_flag));
         let (store, run) = (self.store.clone(), claim.run.clone());
         let (done_tx, mut done_rx) = oneshot::channel();

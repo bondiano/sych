@@ -5,21 +5,28 @@ use std::sync::atomic::AtomicBool;
 
 use sych_core::config::{CheckRequest, Execution, ExecutionProfile};
 use sych_core::invariants::FocusedTestSpec;
+use sych_core::runtime_dispatch::verify_comparable_environments;
+use sych_core::runtime_env::EnvironmentRecipe;
 use sych_core::runtime_obs::{
     CompareInput, ComparisonGap, ComparisonGapCode, DiffBounds, RuntimeObservationReport,
     compare_observations,
 };
 use sych_core::typed_checks::TypedCheckPlan;
 use sych_core::{
-    CiFacts, CiFormat, CiGap, CiManifest, CiTest, GitObjectId, Redactor, SchemaVersion,
-    Sha256Digest, SourceSide, canonical_sha256, neutralize_prose, sha256,
+    CiFacts, CiFormat, CiGap, EnvironmentId, GitObjectId, Redactor, Sha256Digest, SourceSide,
+    canonical_sha256, neutralize_prose, sha256,
 };
 
 use crate::ci::{self, ImportOptions};
 use crate::git::LocalSnapshot;
 
+use super::dispatch::classify_dispatch_gap;
+use super::env_prepare::{load_approved_recipe, resolve_environment_spec};
 use super::repeated::{drive_rounds, uses_repeated_stability};
-use super::runner::{IsolatedRunner, ProfileRunOutcome, SideRunOutput, SideRunRequest};
+use super::runner::{
+    IsolatedRunner, ProfileRunOutcome, SideRunOutput, SideRunRequest, differs, run_unreported,
+    side_manifest,
+};
 use super::typed_checks::validate_profile_and_plan;
 
 pub(super) struct RunContext<'a> {
@@ -32,6 +39,7 @@ pub(super) struct RunContext<'a> {
     pub(super) structured: bool,
     pub(super) input_digest: Sha256Digest,
     pub(super) environment_digest: Sha256Digest,
+    pub(super) recipe: Option<EnvironmentRecipe>,
     pub(super) spec: Option<&'a FocusedTestSpec>,
     pub(super) typed_checks: Option<&'a TypedCheckPlan>,
     pub(super) redactor: &'a Redactor,
@@ -48,41 +56,21 @@ impl RunContext<'_> {
         }
     }
 
-    fn manifest_for(&self, side: SourceSide, round: Option<u32>) -> CiManifest {
-        let suffix = round.map_or_else(String::new, |r| format!(":r{r}"));
-        let (job, tested_oid) = match side {
-            SourceSide::Head => (
-                format!("execution:{}{suffix}", self.label),
-                self.snapshot.snapshot.head.hex().to_owned(),
-            ),
-            SourceSide::DiffBase => (
-                format!("execution:{}:diff_base{suffix}", self.label),
-                self.snapshot.snapshot.diff_base.hex().to_owned(),
-            ),
-            SourceSide::TargetTip => (
-                format!("execution:{}:target_tip{suffix}", self.label),
-                self.snapshot.snapshot.target_tip.hex().to_owned(),
-            ),
+    fn side_environment_digest(&self, side: SourceSide) -> Result<Sha256Digest, SideError> {
+        let Some(recipe) = self.recipe.as_ref() else {
+            return Ok(self.environment_digest.clone());
         };
-        CiManifest {
-            schema_version: SchemaVersion,
-            job,
-            tested_oid,
-            toolchain: self.profile.image.clone(),
-            target: "docker".into(),
-            features: Vec::new(),
-            command: Some(self.argv.join(" ")),
-            config_sha256: None,
-            environment: Some("isolated-docker".into()),
-            job_url: None,
-            target_tip_oid: None,
-        }
+        let spec =
+            resolve_environment_spec(self.snapshot, side, recipe, self.profile_name, self.profile)
+                .map_err(SideError::Execution)?;
+        Ok(spec.environment_id().0)
     }
 
     fn side_env(
         &self,
         side: SourceSide,
         commit_oid: &GitObjectId,
+        env_digest: &Sha256Digest,
         round: Option<u32>,
     ) -> Vec<(String, String)> {
         let side_name = match side {
@@ -101,10 +89,7 @@ impl RunContext<'_> {
                 "SYCH_OBSERVATION_INPUT_DIGEST".into(),
                 self.input_digest.to_string(),
             ),
-            (
-                "SYCH_OBSERVATION_ENV_DIGEST".into(),
-                self.environment_digest.to_string(),
-            ),
+            ("SYCH_OBSERVATION_ENV_DIGEST".into(), env_digest.to_string()),
         ];
         if let Some(seed) = &self.profile.seed {
             env.push(("SYCH_OBSERVATION_SEED".into(), seed.clone()));
@@ -131,7 +116,8 @@ impl RunContext<'_> {
             SourceSide::DiffBase => &self.snapshot.snapshot.diff_base,
             SourceSide::TargetTip => &self.snapshot.snapshot.target_tip,
         };
-        let env = self.side_env(side, commit_oid, round);
+        let env_digest = self.side_environment_digest(side)?;
+        let env = self.side_env(side, commit_oid, &env_digest, round);
         let req = SideRunRequest {
             snapshot: self.snapshot,
             profile_name: self.profile_name,
@@ -146,7 +132,14 @@ impl RunContext<'_> {
             cancel: self.cancel,
         };
         let ran = self.runner.run_side(&req).map_err(SideError::Execution)?;
-        let manifest = self.manifest_for(side, round);
+        let manifest = side_manifest(
+            self.snapshot,
+            self.profile,
+            self.argv,
+            self.label,
+            side,
+            round,
+        );
         let side_tag = match side {
             SourceSide::DiffBase => Some(SourceSide::DiffBase),
             SourceSide::Head if self.structured => Some(SourceSide::Head),
@@ -197,7 +190,7 @@ impl RunContext<'_> {
         }
 
         if let Some(obs) = facts.runtime_observations.as_deref_mut() {
-            bind_authoritative_identity(self, side, commit_oid, &report_name, obs);
+            bind_authoritative_identity(self, side, commit_oid, &env_digest, &report_name, obs);
         }
 
         Ok((ran, facts))
@@ -234,6 +227,7 @@ fn bind_authoritative_identity(
     ctx: &RunContext<'_>,
     side: SourceSide,
     commit_oid: &GitObjectId,
+    env_digest: &Sha256Digest,
     report_name: &str,
     report: &mut RuntimeObservationReport,
 ) {
@@ -252,9 +246,9 @@ fn bind_authoritative_identity(
     let combined_input = (&ctx.input_digest, &report.identity.input_digest);
     report.identity.input_digest = canonical_sha256(&combined_input)
         .unwrap_or_else(|_| sha256(ctx.input_digest.to_string().as_bytes()));
-    let combined_env = (&ctx.environment_digest, &report.identity.environment_digest);
+    let combined_env = (env_digest, &report.identity.environment_digest);
     report.identity.environment_digest = canonical_sha256(&combined_env)
-        .unwrap_or_else(|_| sha256(ctx.environment_digest.to_string().as_bytes()));
+        .unwrap_or_else(|_| sha256(env_digest.to_string().as_bytes()));
     if report.identity.seed.is_none() {
         report.identity.seed = ctx
             .profile
@@ -307,24 +301,32 @@ pub(super) fn run_one_with_spec(
         }
     };
 
-    let Some(format) = profile.report else {
-        let req = SideRunRequest {
-            snapshot,
-            profile_name: name,
-            profile,
-            argv: &argv,
-            label: &label,
-            side: SourceSide::Head,
-            commit_oid: &snapshot.snapshot.head,
-            env: &[],
-            spec,
-            typed_checks: static_plan.as_ref(),
-            cancel,
-        };
-        if let Err(e) = runner.run_side(&req) {
-            out.gaps.push(make_gap("EXECUTION_FAILED", e));
-        }
+    let recipe = match profile.environment_recipe.as_deref() {
+        Some(recipe_name) => match load_approved_recipe(snapshot, recipe_name, name, execution) {
+            Ok(r) => Some(r),
+            Err(detail) => {
+                let code = classify_dispatch_gap(&detail)
+                    .map_or("ENVIRONMENT_SETUP_FAILED", |c| c.as_str());
+                out.gaps.push(make_gap(code, detail));
+                return out;
+            }
+        },
+        None => None,
+    };
 
+    let Some(format) = profile.report else {
+        run_unreported(
+            snapshot,
+            name,
+            profile,
+            &argv,
+            &label,
+            spec,
+            static_plan.as_ref(),
+            runner,
+            cancel,
+            &mut out,
+        );
         return out;
     };
 
@@ -353,17 +355,22 @@ pub(super) fn run_one_with_spec(
         structured,
         input_digest,
         environment_digest,
+        recipe,
         spec,
         typed_checks: static_plan.as_ref(),
         redactor,
         runner,
         cancel,
     };
+    dispatch_mode(&ctx, &mut out);
+    out
+}
 
-    if uses_repeated_stability(profile, format)
-        && let Some(policy) = profile.stability.as_ref()
+fn dispatch_mode(ctx: &RunContext<'_>, out: &mut ProfileRunOutcome) {
+    if uses_repeated_stability(ctx.profile, ctx.format)
+        && let Some(policy) = ctx.profile.stability.as_ref()
     {
-        let repeated = drive_rounds(&ctx, policy, &profile.expectations);
+        let repeated = drive_rounds(ctx, policy, &ctx.profile.expectations);
         if let Some(cmp) = repeated.decision.comparison.clone() {
             out.comparisons.push(cmp);
         }
@@ -373,13 +380,11 @@ pub(super) fn run_one_with_spec(
         out.browser_artifacts.extend(repeated.browser_artifacts);
         out.decisions.push(repeated.decision);
         out.sequences.push(repeated.sequence);
-    } else if structured {
-        run_structured(&ctx, &mut out);
+    } else if ctx.structured {
+        run_structured(ctx, out);
     } else {
-        run_legacy(&ctx, &mut out);
+        run_legacy(ctx, out);
     }
-
-    out
 }
 
 fn validated_static_plan(profile: &ExecutionProfile) -> Result<Option<TypedCheckPlan>, String> {
@@ -397,7 +402,8 @@ fn run_legacy(ctx: &RunContext<'_>, out: &mut ProfileRunOutcome) {
     let (_, mut head_facts) = match ctx.run_and_import(SourceSide::Head) {
         Ok(ok) => ok,
         Err(SideError::Execution(e)) => {
-            out.gaps.push(ctx.gap("EXECUTION_FAILED", e));
+            let code = classify_dispatch_gap(&e).map_or("EXECUTION_FAILED", |c| c.as_str());
+            out.gaps.push(ctx.gap(code, e));
             return;
         }
         Err(SideError::Parse(e)) => {
@@ -443,9 +449,9 @@ fn run_structured(ctx: &RunContext<'_>, out: &mut ProfileRunOutcome) {
         }
         Err(err) => {
             let gap_code = match &err {
-                SideError::Execution(_) => {
+                SideError::Execution(detail) => {
                     head_exec_failed = true;
-                    "EXECUTION_FAILED"
+                    classify_dispatch_gap(detail).map_or("EXECUTION_FAILED", |c| c.as_str())
                 }
                 SideError::Parse(_) => "CI_REPORT_MALFORMED",
             };
@@ -516,8 +522,33 @@ fn run_structured(ctx: &RunContext<'_>, out: &mut ProfileRunOutcome) {
         }
     };
 
+    finalize_structured_comparison(ctx, base_facts, head_facts, &extra_gaps, out);
+}
+
+fn finalize_structured_comparison(
+    ctx: &RunContext<'_>,
+    base_facts: Option<CiFacts>,
+    head_facts: Option<CiFacts>,
+    extra_gaps: &[ComparisonGap],
+    out: &mut ProfileRunOutcome,
+) {
     let base_ev = base_facts.as_ref().map(CiFacts::evidence_id);
     let head_ev = head_facts.as_ref().map(CiFacts::evidence_id);
+    if let (Some(b_obs), Some(h_obs)) = (
+        base_facts
+            .as_ref()
+            .and_then(|f| f.runtime_observations.as_deref()),
+        head_facts
+            .as_ref()
+            .and_then(|f| f.runtime_observations.as_deref()),
+    ) && let Err(incompat_gap) = verify_comparable_environments(
+        &EnvironmentId(b_obs.identity.environment_digest.clone()),
+        &EnvironmentId(h_obs.identity.environment_digest.clone()),
+        ctx.label,
+    ) {
+        out.gaps.push(incompat_gap);
+    }
+
     let comparison = compare_observations(&CompareInput {
         base: base_facts
             .as_ref()
@@ -527,7 +558,7 @@ fn run_structured(ctx: &RunContext<'_>, out: &mut ProfileRunOutcome) {
             .and_then(|f| f.runtime_observations.as_deref()),
         base_evidence_id: base_ev,
         head_evidence_id: head_ev,
-        extra_gaps: &extra_gaps,
+        extra_gaps,
         bounds: &DiffBounds::default(),
         redactor: ctx.redactor,
     });
@@ -540,21 +571,4 @@ fn run_structured(ctx: &RunContext<'_>, out: &mut ProfileRunOutcome) {
     if let Some(base) = base_facts {
         out.facts.push(base);
     }
-}
-
-/// Head outcomes whose status on the diff base was different, by suite and name.
-pub(super) fn differs(base: &[CiTest], head: &[CiTest]) -> Vec<String> {
-    head.iter()
-        .filter_map(|h| {
-            let b = base
-                .iter()
-                .find(|b| b.suite == h.suite && b.name == h.name)?;
-            (b.status != h.status).then(|| {
-                format!(
-                    "BASE_DIFFERS: {}/{} is {:?} on the diff base and {:?} on the head",
-                    h.suite, h.name, b.status, h.status
-                )
-            })
-        })
-        .collect()
 }

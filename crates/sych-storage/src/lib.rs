@@ -28,6 +28,7 @@ mod queue;
 mod recreate;
 mod results;
 mod retention;
+mod runtime_dispatch;
 mod scheduler;
 mod sessions;
 mod spend;
@@ -67,6 +68,11 @@ pub use outbox::{INVALID_ANCHOR, Operation};
 pub use publish::{MAX_PUBLISH_ATTEMPTS, ObjectKind, PublishClaim, PublishedCommentRef};
 pub use queue::JobFilter;
 pub use retention::RecordPrune;
+pub use runtime_dispatch::{
+    AssignmentSnapshot, ClaimedAssignmentRow, EnqueueAssignmentOutcome, FailAssignment,
+    FailAssignmentOutcome, NewAssignment, NewWorker, ReapAssignmentsReport, RevokeWorkerOutcome,
+    SubmitResultOutcome, UpsertTemplate,
+};
 pub use scheduler::ChangeRow;
 pub use sessions::Session;
 pub use spend::Spend;

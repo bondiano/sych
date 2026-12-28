@@ -42,10 +42,21 @@ const RULES: &[(&str, &str, &str, &str, Age)] = &[
         OPERATIONAL,
     ),
     (
+        "check_assignments",
+        "terminal remote assignments finished over 30 days ago",
+        "SELECT count(*) FROM check_assignments WHERE finished_at < $1
+             AND state IN ('ACCEPTED', 'FAILED', 'CANCELLED', 'EXPIRED')",
+        "DELETE FROM check_assignments WHERE finished_at < $1
+             AND state IN ('ACCEPTED', 'FAILED', 'CANCELLED', 'EXPIRED')",
+        OPERATIONAL,
+    ),
+    (
         "jobs",
         "finished over 30 days ago",
-        "SELECT count(*) FROM jobs WHERE finished_at < $1 AND state IN ('DONE', 'FAILED', 'CANCELLED')",
-        "DELETE FROM jobs WHERE finished_at < $1 AND state IN ('DONE', 'FAILED', 'CANCELLED')",
+        "SELECT count(*) FROM jobs WHERE finished_at < $1 AND state IN ('DONE', 'FAILED', 'CANCELLED')
+             AND NOT EXISTS (SELECT 1 FROM check_assignments ca WHERE ca.parent_job_id = jobs.id)",
+        "DELETE FROM jobs WHERE finished_at < $1 AND state IN ('DONE', 'FAILED', 'CANCELLED')
+             AND NOT EXISTS (SELECT 1 FROM check_assignments ca WHERE ca.parent_job_id = jobs.id)",
         OPERATIONAL,
     ),
     (
@@ -77,6 +88,15 @@ const RULES: &[(&str, &str, &str, &str, Age)] = &[
         "DELETE FROM publication_operations WHERE finished_at < $1
              AND state IN ('DELIVERED', 'FAILED', 'CANCELLED', 'SUPERSEDED')",
         PUBLICATIONS,
+    ),
+    (
+        "runtime_environment_templates",
+        "expired or invalidated environment templates",
+        "SELECT count(*) FROM runtime_environment_templates WHERE expires_at < $1
+             AND state IN ('EXPIRED', 'INVALIDATED')",
+        "DELETE FROM runtime_environment_templates WHERE expires_at < $1
+             AND state IN ('EXPIRED', 'INVALIDATED')",
+        EXPIRED,
     ),
 ];
 

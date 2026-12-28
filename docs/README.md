@@ -28,6 +28,8 @@
 
 - [SERVER.md](SERVER.md): the GitHub App, admission, scheduler, CI evidence, publication, `/v1` API, operations and
   the [self-review of this repository](SERVER.md#self-review-bondianosych).
+- [RUNTIME_WORKERS.md](RUNTIME_WORKERS.md): reproducible runtime environment templates, isolated worker pools,
+  operator guide (registration, draining, revocation, cleanup, disabling) and two-worker pilot report.
 
 ## Reference
 

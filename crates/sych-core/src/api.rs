@@ -7,14 +7,11 @@ use serde_json::{Map, Value, json};
 
 use crate::analysis::followup::Exchange;
 use crate::config::CheckRequest;
-use crate::db_schema::{
-    DbModelManifest, DbSchemaConfig, DbSchemaReport, DbSchemaRuleInfo, DbSchemaSnapshot,
-};
 use crate::handoff::Handoff;
 use crate::tour::{QuestionKind, TourArtifact, TourSession};
 use crate::{
-    FindingCategory, FindingId, PolicySnapshot, ReportView, ReviewResult, SchemaVersion, Severity,
-    SourceSnapshot, SourceSnapshotId, Timestamp,
+    FindingCategory, FindingId, PolicySnapshot, ReportView, ReviewResult, Severity, SourceSnapshot,
+    SourceSnapshotId, Timestamp,
 };
 
 mod admin;
@@ -24,6 +21,8 @@ mod kept_checks;
 mod playground;
 mod queue;
 mod report;
+mod runtime_workers;
+mod schema;
 mod suggestions;
 mod tracked_findings;
 mod views;
@@ -41,6 +40,15 @@ pub use kept_checks::{
 pub use playground::PlaygroundRequest;
 pub use queue::{JobEntry, ReconcileRequest, UnresolvedPublication};
 pub use report::WeeklyReport;
+pub use runtime_workers::{
+    AssignmentListResponse, ClaimAssignmentRequest, ClaimAssignmentResponse, ClaimedAssignment,
+    DrainWorkerRequest, EnvironmentTemplateListResponse, FailAssignmentRequest,
+    FailAssignmentResponse, RegisterWorkerRequest, RegisterWorkerResponse, RenewAssignmentRequest,
+    RenewAssignmentResponse, RevokeWorkerRequest, RevokeWorkerResponse,
+    SubmitAssignmentResultRequest, SubmitAssignmentResultResponse, WorkerHeartbeatRequest,
+    WorkerHeartbeatResponse, WorkerListResponse,
+};
+pub use schema::{SchemaCheckRequest, SchemaRulesResponse};
 pub use suggestions::{Suggestion, SuggestionDecision};
 pub use tracked_findings::{
     AcceptTrackedFindingRiskRequest, TrackedFindingCounts, TrackedFindingDetail,
@@ -245,26 +253,6 @@ pub struct PublicationStatus {
     pub last_error: Option<String>,
 }
 
-/// `GET /v1/schema/rules`: catalogue of built-in database and application schema linter rules.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct SchemaRulesResponse {
-    pub rules: Vec<DbSchemaRuleInfo>,
-}
-
-/// `POST /v1/schema/check`: evaluate a database schema snapshot against structural rules
-/// and an optional application model manifest; stateless, never connects to a live database.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SchemaCheckRequest {
-    #[serde(default)]
-    pub schema_version: SchemaVersion,
-    pub snapshot: DbSchemaSnapshot,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub manifest: Option<DbModelManifest>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub config: Option<DbSchemaConfig>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ErrorBody {
     pub code: String,
@@ -466,9 +454,10 @@ pub fn openapi() -> Value {
     extra.extend(analytics::paths(&mut c, &simple));
     extra.extend(queue::paths(&mut c, &simple));
     extra.extend(admin::paths(&mut c, &simple));
-    extra.extend(schema_paths(&mut c, &op));
+    extra.extend(schema::paths(&mut c, &op));
     extra.extend(kept_checks::paths(&mut c, &op));
     extra.extend(tracked_findings::paths(&mut c, &op));
+    extra.extend(runtime_workers::paths(&mut c, &op));
     let mut doc = json!({
         "openapi": "3.1.0",
         "info": {"title": "Sych", "version": env!("CARGO_PKG_VERSION")},
@@ -497,7 +486,6 @@ pub fn openapi() -> Value {
     path_parameters(&mut doc);
     doc
 }
-
 fn browser_artifact_operation(error: &Value) -> Value {
     let mut responses = error_responses(error, &[400, 401, 403, 404, 409, 503]);
     responses.insert(
@@ -516,23 +504,4 @@ fn browser_artifact_operation(error: &Value) -> Value {
         "security": [{"bearer": []}, {"session": []}],
         "responses": responses
     })
-}
-
-fn schema_paths(
-    c: &mut Map<String, Value>,
-    op: &impl Fn(&str, Option<&Value>, u16, &Value, bool, &[u16]) -> Value,
-) -> Map<String, Value> {
-    let rules = component::<SchemaRulesResponse>(c, "SchemaRulesResponse");
-    let check_req = component::<SchemaCheckRequest>(c, "SchemaCheckRequest");
-    let report = component::<DbSchemaReport>(c, "DbSchemaReport");
-    let mut paths = Map::new();
-    paths.insert(
-        "/v1/schema/rules".into(),
-        json!({"get": op("Built-in database and application schema linter rules", None, 200, &rules, false, &[401, 403, 503])}),
-    );
-    paths.insert(
-        "/v1/schema/check".into(),
-        json!({"post": op("Evaluate a database schema snapshot against structural rules and an optional model manifest; stateless", Some(&check_req), 200, &report, false, &[400, 401, 403, 413, 503])}),
-    );
-    paths
 }

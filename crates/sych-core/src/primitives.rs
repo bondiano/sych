@@ -78,6 +78,10 @@ uuid_id!(
     FindingId,
     /// Persistent kept regression scenario check (`#362`).
     KeptCheckId,
+    /// Registered remote execution worker (`#372`).
+    WorkerId,
+    /// Bounded remote check assignment (`#372`).
+    AssignmentId,
     /// One Sych-initiated model request; the idempotency key of its ledger entry.
     AttemptId,
     /// One structured model task: its first attempt and its repair share one conversation.
@@ -267,6 +271,33 @@ pub struct SourceSnapshotId(pub Sha256Digest);
 )]
 #[serde(transparent)]
 pub struct PolicySnapshotId(pub Sha256Digest);
+
+/// Content-derived identity of a prepared runtime environment (`#372`).
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(transparent)]
+pub struct EnvironmentId(pub Sha256Digest);
+
+impl EnvironmentId {
+    pub fn as_digest(&self) -> &Sha256Digest {
+        &self.0
+    }
+}
+
+impl fmt::Display for EnvironmentId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl FromStr for EnvironmentId {
+    type Err = FormatError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(Self(s.parse()?))
+    }
+}
 
 /// Money as whole micro-USD; never a float.
 #[derive(

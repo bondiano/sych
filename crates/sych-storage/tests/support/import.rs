@@ -221,6 +221,24 @@ pub async fn seed_rows(pool: &AnyPool, run: &RunHandle, result: &ReviewResult, n
             INSERT INTO tracked_finding_observations VALUES (151, 141, 'MERGED_OPEN', 'MERGED_PR',
                 'merged_pr:1:{run_id}', 1, 7, '{run_id}', 'finding-new', 101, 'head', 'merge-sha',
                 2, 'CONFIRMED', 'merged with open defect', NULL, '["ev-1"]', {T0});
+            INSERT INTO execution_workers VALUES ('01950000-0000-7000-8000-000000000201',
+                'import-tenant', 'worker-π',
+                'sha256:0000000000000000000000000000000000000000000000000000000000000003',
+                '["orders-check"]', '["linux/amd64"]', 2, 'ACTIVE', {T0}, 'operator', {T0},
+                NULL, NULL, NULL);
+            INSERT INTO runtime_environment_templates VALUES ('import-tenant', 'repo:o/r',
+                'sha256:0000000000000000000000000000000000000000000000000000000000000004',
+                'orders-check', 'orders-db', 'linux/amd64',
+                'alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000000',
+                'seed-1', 'READY', 3, 250, {T0}, {T0}, 1800003600);
+            INSERT INTO check_assignments VALUES ('01950000-0000-7000-8000-000000000301',
+                'import-tenant', 'repo:o/r', '{run_id}', 1, 1, 21, 9007199254740993, 'HEAD',
+                'sha1:2222222222222222222222222222222222222222', 'orders-check', 'orders-check',
+                'linux/amd64',
+                'sha256:0000000000000000000000000000000000000000000000000000000000000004',
+                'sha256:0000000000000000000000000000000000000000000000000000000000000005',
+                'seed-1', '{{}}', 'CLAIMED', '01950000-0000-7000-8000-000000000201', 1,
+                1800000060, 1800003600, 1, 2, NULL, NULL, {T0}, NULL);
         "#, run_id = run.id, result_id = result.result_id, pruned = sha256(b"pruned"), T0 = now)))
-            .execute(pool).await.expect("seed all 29 current-schema tables");
+            .execute(pool).await.expect("seed all 32 current-schema tables");
 }
