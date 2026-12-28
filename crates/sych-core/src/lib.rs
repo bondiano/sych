@@ -61,6 +61,7 @@ pub mod suggest;
 mod syntax;
 pub mod terraform;
 pub mod tour;
+pub mod tracked_findings;
 pub mod typed_checks;
 mod version;
 

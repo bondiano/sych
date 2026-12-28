@@ -34,6 +34,7 @@ mod spend;
 mod suggestions;
 mod totals;
 mod tour_sessions;
+mod tracked_findings;
 mod uncertain;
 mod views;
 
@@ -72,6 +73,7 @@ pub use sessions::Session;
 pub use spend::Spend;
 pub use suggestions::Decision;
 pub use tour_sessions::tour_role;
+pub use tracked_findings::{MergedTrackedInput, TrackedDecisionInput, TrackedFindingFilter};
 pub use uncertain::{Uncertain, Unresolved};
 pub use views::{ChangeFilter, FindingFilter, Visibility};
 

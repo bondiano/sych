@@ -102,8 +102,8 @@ impl Engine {
     /// The whole claim is held: preparation under [`Self::holding`], analysis in
     /// [`Self::analyze`].
     async fn work(&self, claim: &Claim) -> anyhow::Result<()> {
-        match self.holding(claim, self.prepare(claim)).await? {
-            Some(args) => self.analyze(claim, args).await,
+        match self.holding(claim, Box::pin(self.prepare(claim))).await? {
+            Some(args) => Box::pin(self.analyze(claim, args)).await,
             None => Ok(()),
         }
     }

@@ -35,10 +35,31 @@ impl Engine {
     pub async fn lineage_once(&self) -> anyhow::Result<usize> {
         let storage = &self.app.storage;
         let pending = storage.lineage_pending().await?;
-        for (change, run, tenant) in &pending {
+        for (change_id, run, tenant) in &pending {
             let id = RunId(run.parse()?);
+            let change = storage.change(*change_id).await?;
+            let at = (self.now)().as_second();
+            if change.change_key.starts_with("project:") {
+                if storage.mark_run_lineage_applied(run).await?
+                    && let Some(branch) = change.base_ref.as_deref()
+                {
+                    Box::pin(self.reconcile_project_review(
+                        tenant,
+                        change.repository_id,
+                        &change.partition.access_scope,
+                        branch,
+                        id,
+                        &[],
+                        at,
+                    ))
+                    .await?;
+                }
+
+                continue;
+            }
+
             let mut result = storage.load_result(tenant, id).await?;
-            let dismissed = storage.dismissed_findings(*change).await?;
+            let dismissed = storage.dismissed_findings(*change_id).await?;
             dismiss(&mut result, &dismissed);
             let manifest = storage.load_artifact(tenant, id, "diff_manifest").await?;
             let facts: RunFacts = storage
@@ -50,12 +71,33 @@ impl Engine {
                 .load_artifact(tenant, id, "rule_versions")
                 .await
                 .unwrap_or_default();
-            let prior = storage.open_findings(*change).await?;
+            let prior = storage.open_findings(*change_id).await?;
             let decisions = decide(&prior, &result, &manifest, &facts);
-            let at = (self.now)().as_second();
-            storage
-                .apply_lineage(*change, run, &result, &versions.rules, &decisions, at)
+            let applied = storage
+                .apply_lineage(*change_id, run, &result, &versions.rules, &decisions, at)
                 .await?;
+            if applied {
+                if change.scm_state.as_deref() == Some("MERGED") {
+                    if let (Some(head), Some(branch)) =
+                        (change.head_sha.as_deref(), change.base_ref.as_deref())
+                    {
+                        Box::pin(self.reconcile_merged_change_after_lineage(
+                            &change,
+                            head,
+                            branch,
+                            change.merge_commit_sha.as_deref(),
+                            change.merged_at,
+                            (self.now)(),
+                        ))
+                        .await?;
+                    }
+                } else if matches!(change.scm_state.as_deref(), None | Some("OPEN" | "DRAFT")) {
+                    Box::pin(self.reconcile_open_pr_run(
+                        &change, run, &result, &manifest, &facts, &versions, at,
+                    ))
+                    .await?;
+                }
+            }
         }
         Ok(pending.len())
     }

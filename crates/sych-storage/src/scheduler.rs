@@ -22,6 +22,9 @@ pub struct ChangeRow {
     pub number: u64,
     pub scm_state: Option<String>,
     pub head_sha: Option<String>,
+    pub base_ref: Option<String>,
+    pub merge_commit_sha: Option<String>,
+    pub merged_at: Option<i64>,
 }
 
 fn json(value: &impl serde::Serialize) -> Result<String, StorageError> {
@@ -37,7 +40,7 @@ impl Storage {
         let r = sqlx::query(
             "SELECT c.id, c.tenant_id, c.access_scope, c.change_key, r.connection_id,
                  r.full_name, r.installation_id, c.external_number, c.scm_state, c.head_sha,
-                 r.external_id, r.id
+                 r.external_id, r.id, c.base_ref, c.merge_commit_sha, c.merged_at
              FROM changes c JOIN repositories r ON r.id = c.repository_id WHERE c.id = $1",
         )
         .bind(change_id)
@@ -59,6 +62,9 @@ impl Storage {
             number: unsigned(r.get::<Option<i64>, _>(7).unwrap_or_default()),
             scm_state: r.get(8),
             head_sha: r.get(9),
+            base_ref: r.get(12),
+            merge_commit_sha: r.get(13),
+            merged_at: r.get(14),
         })
     }
 
@@ -97,7 +103,7 @@ impl Storage {
         let mut tx = self.write().await?;
         sqlx::query(
             "UPDATE changes SET scm_state = $1, head_sha = $2, base_sha = $3, base_ref = $4,
-                 fork = $5, synced_at = $6 WHERE id = $7",
+                 fork = $5, synced_at = $6, merge_commit_sha = $7, merged_at = $8 WHERE id = $9",
         )
         .bind(scm)
         .bind(&state.head_sha)
@@ -105,6 +111,8 @@ impl Storage {
         .bind(&state.base_ref)
         .bind(i64::from(state.fork))
         .bind(now.as_second())
+        .bind(&state.merge_commit_sha)
+        .bind(state.merged_at)
         .bind(change_id)
         .execute(&mut *tx)
         .await?;

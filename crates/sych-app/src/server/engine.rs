@@ -83,6 +83,8 @@ pub(super) fn scm_state(pull: &PullState, full_name: &str) -> ScmState {
         base_sha: pull.base_sha.clone(),
         base_ref: pull.base_ref.clone(),
         fork: pull.fork(full_name),
+        merge_commit_sha: pull.merge_commit_sha.clone(),
+        merged_at: pull.merged_at.map(Timestamp::as_second),
     }
 }
 
@@ -222,6 +224,7 @@ impl Engine {
             }
             Decision::Cancel { reason } => {
                 storage.cancel_change(change.id, reason, now).await?;
+                self.on_merged_cancel(&change, &state, now).await?;
             }
             Decision::Wake { run_id } => {
                 storage.wake(run_id, now).await?;

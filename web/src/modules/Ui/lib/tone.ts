@@ -38,6 +38,18 @@ const TONES = new Map<string, Tone>([
   ['EXPIRED', 'off'],
   ['REVOKED', 'off'],
   ['NOT_COMPARABLE', 'off'],
+  ['ACCEPTED_RISK', 'off'],
+  ['PROPOSED_FIX', 'ok'],
+  ['MERGED_OPEN', 'warn'],
+  ['REOBSERVED_MERGED', 'warn'],
+  ['CHECKED_OPEN', 'warn'],
+  ['CONFIRMED', 'warn'],
+  ['STILL_OPEN', 'warn'],
+  ['UNRELATED_CHANGE', 'off'],
+  ['PARTIAL_REVIEW', 'warn'],
+  ['AMBIGUOUS_RENAME', 'warn'],
+  ['MISSING_CHECK', 'warn'],
+  ['INCOMPATIBLE_RULE_VERSION', 'warn'],
 ])
 
 export function tone(value: string | null | undefined): Tone | undefined {

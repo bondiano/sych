@@ -32,6 +32,7 @@ pub mod smoke;
 mod snapshots;
 mod suggestions;
 mod tours;
+pub mod tracked_findings;
 pub mod ui;
 pub mod views;
 mod worker;
@@ -246,6 +247,12 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/changes/{id}", get(views::change))
         .route("/v1/findings", get(views::findings))
         .route("/v1/findings/{id}", get(views::finding))
+        .route("/v1/tracked-findings", get(tracked_findings::list))
+        .route("/v1/tracked-findings/{id}", get(tracked_findings::detail))
+        .route(
+            "/v1/tracked-findings/{id}/accept-risk",
+            post(tracked_findings::accept_risk),
+        )
         .route("/v1/runs/{id}/attempts", get(views::attempts))
         .route("/v1/summary", get(views::summary))
         .route("/v1/usage", get(views::usage))

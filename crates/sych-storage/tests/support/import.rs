@@ -138,7 +138,8 @@ pub async fn seed_rows(pool: &AnyPool, run: &RunHandle, result: &ReviewResult, n
             INSERT INTO repositories VALUES (41, 'import-tenant', 'github', 'github.com', '42',
                 'o/r', 9007199254740993, ' {{ "unicode": "π", "empty": "" }} ', NULL);
             UPDATE changes SET repository_id = 41, external_number = 7, scm_state = 'OPEN',
-                head_sha = 'head', base_sha = NULL, base_ref = 'main', fork = 1, synced_at = {T0};
+                head_sha = 'head', base_sha = NULL, base_ref = 'main', fork = 1, synced_at = {T0},
+                merge_commit_sha = 'merge-sha', merged_at = {T0};
             INSERT INTO digest_deliveries VALUES ('import-tenant', 1793318400, 'SLACK', 'FAILED',
                 9007199254740993, 'Slack answered HTTP 500 π', {T0});
             INSERT INTO suggestion_decisions VALUES ('import-tenant', 41, 'π-fingerprint', 'DONE',
@@ -211,6 +212,15 @@ pub async fn seed_rows(pool: &AnyPool, run: &RunHandle, result: &ReviewResult, n
                 '01950000-0000-7000-8000-000000000101',
                 'sha256:0000000000000000000000000000000000000000000000000000000000000002',
                 'maintainer', {T0}, NULL, NULL, NULL);
+            INSERT INTO tracked_findings VALUES (141, 'import-tenant', 41, 'repo:o/r', 'main',
+                'newer-fingerprint', 'OPEN', 'DEFECT', 'HIGH', 'π in a title ', 'rule', 2,
+                'src/π.rs', 12, 18, 1, 7, '{run_id}', 'finding-new', 101, 'head', 'merge-sha',
+                '["ev-1"]', {T0}, {T0}, '{run_id}', 1, 7, 'CONFIRMED', 'merged with open defect',
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '[]', NULL,
+                NULL, NULL, NULL, {T0});
+            INSERT INTO tracked_finding_observations VALUES (151, 141, 'MERGED_OPEN', 'MERGED_PR',
+                'merged_pr:1:{run_id}', 1, 7, '{run_id}', 'finding-new', 101, 'head', 'merge-sha',
+                2, 'CONFIRMED', 'merged with open defect', NULL, '["ev-1"]', {T0});
         "#, run_id = run.id, result_id = result.result_id, pruned = sha256(b"pruned"), T0 = now)))
-            .execute(pool).await.expect("seed all 27 current-schema tables");
+            .execute(pool).await.expect("seed all 29 current-schema tables");
 }

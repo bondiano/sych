@@ -8,16 +8,107 @@ use std::collections::BTreeSet;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::scan::{HIDDEN_TEXT, SECRET, SUPPLY_CHAIN};
 use crate::{
-    Finding, FindingCategory, FindingId, GitObjectId, RepoPath, ReviewResult, RunFacts, RunId,
-    Severity, Sha256Digest, Timestamp, neutralize_prose, ordered_findings,
+    Coverage, ExecutionOutcome, Finding, FindingCategory, FindingId, GitObjectId, RepoPath,
+    ReviewResult, RunFacts, RunId, Severity, Sha256Digest, Timestamp, neutralize_prose,
+    ordered_findings,
 };
 
 mod coverage;
 #[cfg(test)]
 mod tests;
 
-use coverage::{CoverageIndex, classify_finding};
+use coverage::{CoverageIndex, FindingOrigin, classify_finding};
+
+/// Subject of a comparability check against a project review.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComparabilitySubject<'a> {
+    pub path: Option<&'a str>,
+    pub rule_id: Option<&'a str>,
+    pub category: FindingCategory,
+    pub lint_tool: Option<&'a str>,
+}
+
+/// Whether a project review comparably covered an earlier finding's paths and check class.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Comparability {
+    Comparable { file_present: bool },
+    NotComparable { reason: String },
+}
+
+/// Evaluates whether a completed project review comparably covered `subject`.
+pub fn check_comparability(
+    run: &RunCoverage<'_>,
+    subject: &ComparabilitySubject<'_>,
+) -> Comparability {
+    match run.result.coverage {
+        Coverage::Partial => {
+            return Comparability::NotComparable {
+                reason: "project review coverage was partial".into(),
+            };
+        }
+        Coverage::Unavailable => {
+            return Comparability::NotComparable {
+                reason: "project review coverage was unavailable".into(),
+            };
+        }
+        Coverage::CompleteForScope => {}
+    }
+
+    let paths: Vec<RepoPath> = subject
+        .path
+        .and_then(|p| p.parse::<RepoPath>().ok())
+        .into_iter()
+        .collect();
+    let index = CoverageIndex::new(run);
+    let file_present = index.file_present(&paths);
+
+    // Policy rules evaluated via obligations are checked explicitly by the caller once path and
+    // exclusion coverage holds, so they do not depend on model adapter names alone.
+    let is_obligation_rule = subject.rule_id.is_some_and(|r| {
+        !matches!(r, SECRET | HIDDEN_TEXT | SUPPLY_CHAIN)
+            && !r.starts_with("DB-")
+            && !r.starts_with("ARCH-")
+            && run.result.obligations.iter().any(|o| o.rule_id == r)
+    });
+    let origin = if let Some(rule) = subject.rule_id {
+        if matches!(rule, SECRET | HIDDEN_TEXT | SUPPLY_CHAIN) {
+            FindingOrigin::Security
+        } else if rule.starts_with("DB-") {
+            FindingOrigin::DbSchema
+        } else if rule.starts_with("ARCH-") {
+            FindingOrigin::Architecture { project: None }
+        } else if is_obligation_rule {
+            // Check path, exclusions, fixtures, and execution completion without rejecting
+            // deterministic/rule-assessed obligations on model adapter names.
+            FindingOrigin::Security
+        } else {
+            FindingOrigin::Model
+        }
+    } else if let Some(tool) = subject.lint_tool {
+        FindingOrigin::Lint { tool }
+    } else {
+        FindingOrigin::Model
+    };
+
+    if is_obligation_rule
+        && file_present
+        && matches!(
+            run.result.execution_outcome,
+            ExecutionOutcome::LimitReached | ExecutionOutcome::RetriesExhausted
+        )
+    {
+        return Comparability::NotComparable {
+            reason: "project review stopped before completing evaluation".into(),
+        };
+    }
+
+    match index.gap_for_paths(&paths, &origin, None, "project review") {
+        Some(reason) => Comparability::NotComparable { reason },
+        None => Comparability::Comparable { file_present },
+    }
+}
 
 /// Trend status of a finding compared with a previous project review.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
