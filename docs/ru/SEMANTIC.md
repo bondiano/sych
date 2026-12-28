@@ -26,21 +26,21 @@ issue `Pinned tool freshness report`, который закрывается са
 
 | Язык | Сервер | Выбор версии | Платформы |
 |---|---|---|---|
-| Rust | rust-analyzer `2026-12-14` (релиз GitHub) | единственная закрепленная | linux, macos × x86_64, aarch64 |
+| Rust | rust-analyzer `2026-12-28` (релиз GitHub) | единственная закрепленная | linux, macos × x86_64, aarch64 |
 | TS/JS/React | нативный TypeScript 7 `tsc --lsp --stdio` (npm `@typescript/typescript-<platform>`) | точная версия `typescript` из `pnpm-lock.yaml` (все импортеры, мультидокументный формат pnpm 11+) или `package-lock.json` | те же |
 | Go | gopls `v0.25.0`, собранный закрепленным Go `1.27.5` (go.dev/dl, SHA-256) | единственная закрепленная | те же |
 | Python | ty `1.5.0` `ty server` (релиз GitHub, musl на Linux) с `untrustedWorkspace: true`, плюс синтаксические факты ниже | единственная закрепленная | те же |
 
-Линтеры закреплены по той же схеме (релиз GitHub, SHA-256 из дайджеста релиза): ruff `0.17.8`, oxlint `1.98.0`,
-sqruff `0.45.0`, squawk `2.75.0` (готовый бинарник), vacuum `0.43.2`, oasdiff `1.46.0`, mago `1.67.0`, jarl `0.7.1`,
-clj-kondo `2026.12.07`, arbitre `3.1.0`, zizmor `1.33.1`, hadolint `2.17.0` (готовый бинарник), shellcheck `0.12.0`
-(`.tar.xz`), kubeconform `0.8.0`, agnix `0.66.2` (сборки для Intel macOS нет: там `UNSUPPORTED`), ast-grep `0.51.4`
+Линтеры закреплены по той же схеме (релиз GitHub, SHA-256 из дайджеста релиза): ruff `0.17.8`, oxlint `1.100.0`,
+sqruff `0.45.0`, squawk `2.77.0` (готовый бинарник), vacuum `0.44.0`, oasdiff `1.46.0`, mago `1.73.0`, jarl `0.7.1`,
+clj-kondo `2026.12.07`, arbitre `3.2.0`, zizmor `1.33.1`, hadolint `2.18.0` (готовый бинарник), shellcheck `0.12.0`
+(`.tar.xz`), kubeconform `0.8.0`, agnix `0.68.0` (сборки для Intel macOS нет: там `UNSUPPORTED`), ast-grep `0.51.4`
 (zip), easement `0.11.4` (`.tar.xz`); см. раздел [Закрепленные линтеры](#закрепленные-линтеры). kubeconform проверяет манифесты по
 standalone-strict JSON-схемам Kubernetes `1.35.12` из `yannh/kubernetes-json-schema` на фиксированном коммите: по файлу на
 вид ресурса, каждый закреплен в собственном [списке `sha256sum`](../../crates/sych-adapters/src/tools/kubernetes-schemas.sha256)
 (`archive: file-list`; `sha256` относится к списку). Индексаторы easement: Node `26.15.1` (`.tar.xz`, SHA-256 из релизного
 `SHASUMS256.txt`), scip-python `0.6.8` (архив npm с автономным бандлом), scip-typescript `0.6.2` (устанавливается
-закрепленным pnpm `12.30.1` по поддерживаемому Sych
+закрепленным pnpm `12.31.0` по поддерживаемому Sych
 [lock-файлу](../../crates/sych-adapters/src/tools/npm/scip-typescript/pnpm-lock.yaml), содержащему контрольные суммы
 каждого пакета, без запуска скриптов; `sha256` считается от lock-файла) и scip-go `0.2.10` (собирается закрепленным Go,
 как и gopls).
@@ -139,7 +139,7 @@ npm/pnpm, Go, Python, Mix, Gleam, Bundler, Composer, Maven, deps.edn/Leiningen, 
 - docker: `--rm --cap-drop ALL --read-only --security-opt no-new-privileges`, тот же набор точек монтирования и `uid`
   владельца рабочего каталога. Для Rust зависимости через docker не ставятся (тулчейн хоста не работает внутри образа);
   применяется следующий бэкенд песочницы или заданная политика отказа.
-- Поле `build_configuration.dependencies` отражает итог (`installed (bwrap, pnpm 12.30.1, scripts off)`,
+- Поле `build_configuration.dependencies` отражает итог (`installed (bwrap, pnpm 12.31.0, scripts off)`,
   `fetched (bwrap, sych CARGO_HOME)` или `not installed`). Деградировавший результат в кеш не пишется.
 
 Независимо от установки зависимостей файлы `.cargo/config*` и `rust-analyzer.toml` не записываются в рабочий каталог (они
