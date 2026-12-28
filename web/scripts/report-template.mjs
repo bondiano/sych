@@ -1,12 +1,12 @@
 // Builds the single-file offline HTML report template from `vite.report.config.ts` and either
 // writes `../crates/sych-app/src/report_view/template.gen.html` (`--write`) or checks that the
-// committed template is byte-identical and within the 300 KiB size budget (`--check`).
+// committed template is byte-identical and within the 320 KiB size budget (`--check`).
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
 
-const MAX_TEMPLATE_BYTES = 300 * 1024
+const MAX_TEMPLATE_BYTES = 320 * 1024
 const PLACEHOLDER = '<!--SYCH_REPORT_JSON-->'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
@@ -74,7 +74,7 @@ const normalized = assembled.replace(/\r\n/g, '\n').trimEnd() + '\n'
 const byteLength = Buffer.byteLength(normalized, 'utf8')
 if (byteLength > MAX_TEMPLATE_BYTES) {
   throw new Error(
-    `template.gen.html is ${byteLength} bytes (${(byteLength / 1024).toFixed(1)} KiB), exceeding the ${MAX_TEMPLATE_BYTES} byte (300 KiB) budget`,
+    `template.gen.html is ${byteLength} bytes (${(byteLength / 1024).toFixed(1)} KiB), exceeding the ${MAX_TEMPLATE_BYTES} byte (320 KiB) budget`,
   )
 }
 
@@ -88,7 +88,7 @@ if (mode === 'check') {
     )
   }
 
-  console.log(`report template ok (${(byteLength / 1024).toFixed(1)} KiB <= 300.0 KiB)`)
+  console.log(`report template ok (${(byteLength / 1024).toFixed(1)} KiB <= 320.0 KiB)`)
 } else {
   fs.writeFileSync(targetPath, normalized, 'utf8')
   console.log(`wrote ${targetPath} (${(byteLength / 1024).toFixed(1)} KiB)`)

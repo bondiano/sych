@@ -1,21 +1,26 @@
-<script setup lang="ts">
-import type { HTMLAttributes } from 'vue'
-import { useVModel } from '@vueuse/core'
+<script setup lang="ts" generic="T extends string | number = string">
+import { computed, shallowRef, type HTMLAttributes } from 'vue'
 import { cn } from 'cn'
 
 const props = defineProps<{
   class?: HTMLAttributes['class']
-  defaultValue?: string | number
-  modelValue?: string | number
+  defaultValue?: T
+  modelValue?: T
 }>()
 
 const emits = defineEmits<{
-  (e: 'update:modelValue', payload: string | number): void
+  (e: 'update:modelValue', payload: T): void
 }>()
 
-const modelValue = useVModel(props, 'modelValue', emits, {
-  passive: true,
-  defaultValue: props.defaultValue,
+const local = shallowRef<T | undefined>(props.defaultValue)
+const modelValue = computed({
+  get: () => props.modelValue ?? local.value,
+  set: (value: T | undefined) => {
+    local.value = value
+    if (value !== undefined) {
+      emits('update:modelValue', value)
+    }
+  },
 })
 </script>
 

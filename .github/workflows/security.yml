@@ -18,6 +18,7 @@ on:
       - "web/package.json"
       - "web/pnpm-lock.yaml"
       - "web/pnpm-workspace.yaml"
+      - "web/.pnpmfile.cjs"
       - "site/package.json"
       - "site/package-lock.json"
       - "crates/sych-adapters/src/tools/npm/scip-typescript/package.json"
