@@ -4,6 +4,17 @@ use std::path::PathBuf;
 
 use super::ModelSelection;
 
+/// Where `sych config learn` reads historical review signals from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum LearnSource {
+    /// Settled findings without a rule in the local or server store (default)
+    #[default]
+    Findings,
+    /// Closed pull-request review threads fetched read-only from GitHub
+    #[value(name = "human-reviews")]
+    HumanReviews,
+}
+
 #[derive(clap::Args)]
 pub struct ConfigLearnArguments {
     /// Server config with the store and the model profiles; the user config when omitted
@@ -12,16 +23,19 @@ pub struct ConfigLearnArguments {
     /// Repository whose working-tree `.sych/` the proposals are checked against and written to
     #[arg(long, default_value = ".")]
     pub repo: PathBuf,
-    /// The reviewed repository in the store (`OWNER/NAME`); needed when the store holds several
+    /// Where to learn from: `findings` (default) or `human-reviews` (GitHub closed PR threads)
+    #[arg(long, value_enum, default_value_t = LearnSource::Findings)]
+    pub source: LearnSource,
+    /// Target repository (`OWNER/NAME`, or a GitHub URL for `--source human-reviews`)
     #[arg(long, value_name = "OWNER/NAME")]
     pub repository: Option<String>,
-    /// Findings settled in the last N days, as `90d`
+    /// History window in days, as `90d`
     #[arg(long, default_value = "90d", value_parser = days)]
     pub since: u32,
-    /// Findings a cluster needs, on at least two changes, before the model is asked
+    /// Minimum occurrences (findings, or independent PRs for `human-reviews`) before calling a model
     #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u32).range(2..))]
     pub min_occurrences: u32,
-    /// `roles` or one model profile (`budgets.config_learn`); `fake` prints the clusters only
+    /// `roles` or one model profile (`budgets.config_learn`); `fake` prints eligible clusters only
     #[arg(long, value_parser = ModelSelection::parse, default_value = "roles")]
     pub models: ModelSelection,
     /// Append the accepted entries to `.sych/rules.yaml` and `.sych/effects.yaml`

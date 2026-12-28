@@ -3,8 +3,8 @@
 use super::server::{Mode, ServerConfig};
 use super::{
     Adapter, Aggregation, AggregationMode, Fallback, MAX_PANEL_SLOTS, Models, OPENCODE_GO_ENDPOINT,
-    Problems, Provider, ReviewerSpec, Role, RunMode, SIWC_ENDPOINT, Transport, ZAI_CODING_ENDPOINT,
-    endpoint,
+    Problems, Provider, ReasoningEffort, ReviewerSpec, Role, RunMode, SIWC_ENDPOINT, Transport,
+    ZAI_CODING_ENDPOINT, endpoint,
 };
 
 impl ServerConfig {
@@ -65,6 +65,14 @@ impl ServerConfig {
             let Some(provider) = m.providers.get(&profile.provider) else {
                 continue;
             };
+            if profile.reasoning_effort == Some(ReasoningEffort::Max) {
+                p.check(
+                    provider.adapter == Adapter::OpencodeGo,
+                    format!("models.profiles.{name}.reasoning_effort"),
+                    "`max` is only supported by the opencode_go adapter",
+                );
+            }
+
             // A mislabelled metered route would reserve no money for a billed request.
             p.check(
                 (profile.billing_kind, profile.enforcement) == provider.adapter.billing(),
