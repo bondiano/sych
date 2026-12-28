@@ -345,6 +345,7 @@ impl IsolatedRunner for CountingRunner {
                     stdout,
                     exit: None,
                     left_out: 0,
+                    artifacts: Vec::new(),
                 })
             }
             SourceSide::DiffBase => {
@@ -358,6 +359,7 @@ impl IsolatedRunner for CountingRunner {
                     stdout,
                     exit: None,
                     left_out: 0,
+                    artifacts: Vec::new(),
                 })
             }
             SourceSide::TargetTip => unreachable!("unexpected side"),

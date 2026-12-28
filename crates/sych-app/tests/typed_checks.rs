@@ -230,6 +230,7 @@ impl IsolatedRunner for OrderFixtureRunner {
             stdout,
             exit: None,
             left_out,
+            artifacts: Vec::new(),
         })
     }
 }
@@ -282,6 +283,7 @@ async fn run_fixture_round(
             http_base_url: Some(&base_url),
             sql_db_path: Some(db_path),
             functional_handler: Some(&collector),
+            ..Default::default()
         },
         Redactor::builtin(),
     )
@@ -462,6 +464,7 @@ fn refusals_sample_config_and_explicit_gaps_behave_deterministically() {
             http_base_url: None,
             sql_db_path: None,
             functional_handler: None,
+            ..Default::default()
         },
         Redactor::builtin(),
     ))

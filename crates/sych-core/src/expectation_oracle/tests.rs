@@ -34,6 +34,7 @@ fn sample_contract() -> TypedChecksProfile {
         }),
         sql: None,
         functional: None,
+        browser: None,
         checks: Vec::new(),
         derive_expectations: true,
     }
@@ -69,6 +70,7 @@ fn obs_report(
             truncated: false,
             truncation_notes: Vec::new(),
         }],
+        artifacts: Vec::new(),
         truncated: false,
         truncation_notes: Vec::new(),
     }

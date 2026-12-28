@@ -3,13 +3,15 @@
 
 use std::fmt::Write;
 
+use sych_core::CiFacts;
 use sych_core::kept_checks::{KeptCheckReplayResult, KeptCheckReplayStatus};
 use sych_core::runtime_decision::{RuntimeDecision, RuntimeVerdict};
 use sych_core::runtime_obs::{
-    EventSequenceDiff, ObservationComparison, ObservationDiff, ObservedEvent, ScalarDiff,
+    EventSequenceDiff, ObservationComparison, ObservationDiff, ObservationIdentity,
+    ObservedArtifact, ObservedEvent, RuntimeArtifactStatus, ScalarDiff,
 };
 
-use super::{md, md_code, tag};
+use super::{Report, md, md_code, tag};
 
 pub(super) fn kept_checks_markdown(out: &mut String, results: &[KeptCheckReplayResult]) {
     if results.is_empty() {
@@ -45,18 +47,17 @@ pub(super) fn kept_checks_markdown(out: &mut String, results: &[KeptCheckReplayR
     }
 }
 
-pub(super) fn runtime_observations(
-    out: &mut String,
-    comparisons: &[ObservationComparison],
-    decisions: &[RuntimeDecision],
-) {
+pub(super) fn runtime_observations(out: &mut String, report: &Report) {
+    let comparisons = &report.runtime_comparisons;
+    let decisions = &report.runtime_decisions;
+    let ci_facts = &report.ci_facts;
     if comparisons.is_empty() && decisions.is_empty() {
         return;
     }
 
     out.push_str("\n## Runtime observations\n\n");
     for cmp in comparisons {
-        render_comparison(out, cmp);
+        render_comparison(out, cmp, ci_facts);
     }
     if !decisions.is_empty() {
         out.push_str("\n### Stability decisions\n\n");
@@ -95,6 +96,18 @@ fn render_decision(out: &mut String, decision: &RuntimeDecision) {
         "  - stopping reason: {}",
         md(&decision.stopping_reason)
     );
+    if decision.verdict == RuntimeVerdict::StableChangeNoRegression
+        && decision
+            .comparison
+            .as_ref()
+            .is_some_and(is_visual_only_comparison)
+    {
+        out.push_str(
+            "  - review question: visual-only browser difference detected (all functional \
+             assertions passed on base and head; not a confirmed functional regression)\n",
+        );
+    }
+
     for violation in &decision.violated_expectations {
         let _ = writeln!(
             out,
@@ -124,7 +137,22 @@ fn render_decision(out: &mut String, decision: &RuntimeDecision) {
     }
 }
 
-fn render_comparison(out: &mut String, cmp: &ObservationComparison) {
+fn artifacts_for_identity<'a>(
+    ci_facts: &'a [CiFacts],
+    identity: Option<&ObservationIdentity>,
+) -> &'a [ObservedArtifact] {
+    let Some(id) = identity else {
+        return &[];
+    };
+    ci_facts
+        .iter()
+        .filter_map(|ci| ci.runtime_observations.as_ref())
+        .rev()
+        .find(|report| report.identity == *id && !report.artifacts.is_empty())
+        .map_or(&[], |report| report.artifacts.as_slice())
+}
+
+fn render_comparison(out: &mut String, cmp: &ObservationComparison, ci_facts: &[CiFacts]) {
     let scenario = cmp
         .head_identity
         .as_ref()
@@ -194,6 +222,17 @@ fn render_comparison(out: &mut String, cmp: &ObservationComparison) {
         render_diff(out, diff);
     }
 
+    render_artifacts(
+        out,
+        "diff_base",
+        artifacts_for_identity(ci_facts, cmp.base_identity.as_ref()),
+    );
+    render_artifacts(
+        out,
+        "head",
+        artifacts_for_identity(ci_facts, cmp.head_identity.as_ref()),
+    );
+
     for gap in &cmp.gaps {
         let obs_part = gap
             .observation_id
@@ -215,6 +254,23 @@ fn render_diff(out: &mut String, diff: &ObservationDiff) {
             out,
             "    - exit code: base {:?} -> head {:?}",
             diff.exit_code_base, diff.exit_code_head
+        );
+    }
+
+    if let Some((step, expected, observed)) = extract_browser_divergence(diff) {
+        let _ = writeln!(
+            out,
+            "    - first divergent browser assertion: {} (expected: {}, observed: {})",
+            md_code(&step),
+            md_code(&expected),
+            md_code(&observed)
+        );
+    }
+
+    if is_visual_only_diff(diff) {
+        out.push_str(
+            "    - visual-only difference: only screenshot digest changed; treat as a review \
+             question rather than a functional regression\n",
         );
     }
 
@@ -295,4 +351,73 @@ fn render_event_diff(out: &mut String, ed: &EventSequenceDiff) {
         "      - head: {}",
         md_code(&fmt_events(&ed.head_events))
     );
+}
+
+fn render_artifacts(out: &mut String, side: &str, artifacts: &[ObservedArtifact]) {
+    for art in artifacts {
+        match art.status {
+            RuntimeArtifactStatus::Stored => {
+                let role = art.storage_role.as_deref().unwrap_or("unindexed");
+                let byte_len = art.size_bytes.unwrap_or(0);
+                let redacted = if art.redacted {
+                    "redacted"
+                } else {
+                    "unredacted"
+                };
+                let _ = writeln!(
+                    out,
+                    "  - artifact ({side}) {} [{}]: STORED ({redacted}, {byte_len} bytes, role {})",
+                    md_code(&art.name),
+                    md_code(&art.observation_id),
+                    md_code(role)
+                );
+            }
+            RuntimeArtifactStatus::Omitted => {
+                let reason = art.omitted_reason.as_deref().unwrap_or("omitted");
+                let _ = writeln!(
+                    out,
+                    "  - artifact ({side}) {} [{}]: OMITTED ({})",
+                    md_code(&art.name),
+                    md_code(&art.observation_id),
+                    md(reason)
+                );
+            }
+        }
+    }
+}
+
+fn is_visual_only_comparison(cmp: &ObservationComparison) -> bool {
+    !cmp.diffs.is_empty() && cmp.diffs.iter().all(is_visual_only_diff)
+}
+
+fn is_visual_only_diff(diff: &ObservationDiff) -> bool {
+    diff.exit_code_base.is_none()
+        && diff.exit_code_head.is_none()
+        && diff.event_diff.is_none()
+        && !diff.scalar_diffs.is_empty()
+        && diff.scalar_diffs.iter().all(|sd| {
+            let field = match sd {
+                ScalarDiff::Added { field, .. }
+                | ScalarDiff::Removed { field, .. }
+                | ScalarDiff::Changed { field, .. } => field.as_str(),
+            };
+            field == "browser.screenshot_sha256" || field.starts_with("browser.screenshot_sha256.")
+        })
+}
+
+fn extract_browser_divergence(diff: &ObservationDiff) -> Option<(String, String, String)> {
+    let head_val = |target: &str| -> Option<String> {
+        diff.scalar_diffs.iter().find_map(|sd| match sd {
+            ScalarDiff::Added { field, head } | ScalarDiff::Changed { field, head, .. }
+                if field == target =>
+            {
+                Some(head.to_string())
+            }
+            _ => None,
+        })
+    };
+    let step = head_val("browser.first_divergent_step")?;
+    let expected = head_val("browser.first_divergent_expected").unwrap_or_else(|| "unknown".into());
+    let observed = head_val("browser.first_divergent_observed").unwrap_or_else(|| "unknown".into());
+    Some((step, expected, observed))
 }

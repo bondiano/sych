@@ -67,6 +67,7 @@ impl IsolatedRunner for FixtureRunner {
             stdout,
             exit: None,
             left_out: 0,
+            artifacts: Vec::new(),
         })
     }
 }

@@ -923,11 +923,7 @@ pub fn markdown(report: &Report, view: &ReportView) -> String {
     error_contracts(&mut out, report.error_contract_facts.as_ref());
     deploy_context(&mut out, report.deploy_context_facts.as_ref());
     business_invariants(&mut out, report, view);
-    runtime_observations(
-        &mut out,
-        &report.runtime_comparisons,
-        &report.runtime_decisions,
-    );
+    runtime_observations(&mut out, report);
     kept_checks_markdown(&mut out, &r.kept_check_results);
     if let Some(req) = &view.requirements_check {
         write_markdown_requirements(&mut out, req, links);

@@ -8,9 +8,11 @@ use crate::SchemaVersion;
 use crate::runtime_obs::ScalarValue;
 
 use super::{
-    ApprovedFunctionalAction, ApprovedSqlQuery, FunctionalCheckPolicy, FunctionalCheckSpec,
-    HttpCheckPolicy, HttpCheckSpec, HttpMethod, ReadOnlySqlCheckSpec, ReadOnlySqlPolicy,
-    ScalarType, TypedCheckPlan, TypedCheckSpec, TypedChecksProfile, validate_json_pointer,
+    ApprovedFunctionalAction, ApprovedSqlQuery, BrowserCheckPolicy, BrowserCheckSpec, BrowserStep,
+    BrowserViewport, DEFAULT_BROWSER_LOCALE, DEFAULT_BROWSER_TIMEZONE, FunctionalCheckPolicy,
+    FunctionalCheckSpec, HttpCheckPolicy, HttpCheckSpec, HttpMethod, ReadOnlySqlCheckSpec,
+    ReadOnlySqlPolicy, ScalarType, TypedCheckPlan, TypedCheckSpec, TypedChecksProfile,
+    validate_json_pointer,
 };
 
 fn sample_profile() -> TypedChecksProfile {
@@ -49,6 +51,7 @@ fn sample_profile() -> TypedChecksProfile {
             )]),
             timeout_ms: 5000,
         }),
+        browser: None,
         checks: Vec::new(),
         derive_expectations: false,
     }
@@ -226,5 +229,115 @@ fn rejects_percent_encoded_traversal_and_allows_keyword_substrings_in_column_nam
     assert!(
         errs.iter().any(|e| e.contains("percent-encoded")),
         "{errs:?}"
+    );
+}
+
+#[test]
+fn browser_policy_and_plan_validate_bounds_origins_and_closed_actions() {
+    let browser_policy = BrowserCheckPolicy {
+        allowed_origins: vec!["http://127.0.0.1".into()],
+        allowed_path_prefixes: vec!["/checkout".into()],
+        viewport: BrowserViewport::default(),
+        locale: DEFAULT_BROWSER_LOCALE.into(),
+        timezone: DEFAULT_BROWSER_TIMEZONE.into(),
+        max_steps: 6,
+        timeout_ms: 10_000,
+        max_output_bytes: 32_768,
+        max_artifact_bytes: 1_048_576,
+        capture_screenshots: true,
+        capture_trace: false,
+        mask_selectors: vec!["[data-secret]".into()],
+    };
+    let profile = TypedChecksProfile {
+        browser: Some(browser_policy),
+        ..TypedChecksProfile::default()
+    };
+    assert_eq!(profile.problems(30), Vec::new());
+
+    let valid = TypedCheckPlan {
+        schema_version: SchemaVersion,
+        checks: vec![TypedCheckSpec::Browser(BrowserCheckSpec {
+            id: "checkout_ui".into(),
+            origin: Some("http://127.0.0.1:4173".into()),
+            steps: vec![
+                BrowserStep::Navigate {
+                    path: "/checkout".into(),
+                    query: BTreeMap::new(),
+                },
+                BrowserStep::Fill {
+                    selector: "#email".into(),
+                    value: "buyer@fixture.local".into(),
+                    sensitive: false,
+                },
+                BrowserStep::Click {
+                    selector: "#submit".into(),
+                },
+                BrowserStep::WaitVisible {
+                    selector: "#confirmation".into(),
+                    timeout_ms: Some(3000),
+                },
+                BrowserStep::AssertText {
+                    selector: "#confirmation".into(),
+                    expected: "Order confirmed".into(),
+                    exact: false,
+                },
+                BrowserStep::Screenshot {
+                    name: "confirmed".into(),
+                },
+            ],
+        })],
+    };
+    assert_eq!(profile.validate_plan(&valid), Ok(()));
+
+    // Reject external origin, off-prefix path, excessive steps, and duplicate screenshot names.
+    let bad = TypedCheckPlan {
+        schema_version: SchemaVersion,
+        checks: vec![TypedCheckSpec::Browser(BrowserCheckSpec {
+            id: "bad_ui".into(),
+            origin: Some("https://evil.example".into()),
+            steps: vec![
+                BrowserStep::Navigate {
+                    path: "/admin/../secret".into(),
+                    query: BTreeMap::new(),
+                },
+                BrowserStep::Click {
+                    selector: "#a".into(),
+                },
+                BrowserStep::Click {
+                    selector: "#b".into(),
+                },
+                BrowserStep::Click {
+                    selector: "#c".into(),
+                },
+                BrowserStep::Click {
+                    selector: "#d".into(),
+                },
+                BrowserStep::Screenshot { name: "dup".into() },
+                BrowserStep::Screenshot { name: "dup".into() },
+            ],
+        })],
+    };
+    let errs = profile
+        .validate_plan(&bad)
+        .expect_err("must reject invalid browser plan");
+    let joined = errs.join("\n");
+    assert!(joined.contains("local http://"), "{joined}");
+    assert!(joined.contains("exceeding browser.max_steps"), "{joined}");
+    assert!(joined.contains("path traversal"), "{joined}");
+    assert!(joined.contains("duplicate screenshot name"), "{joined}");
+
+    // Unsupported actions (e.g. arbitrary JS evaluation) fail closed at deserialization.
+    let unsupported_json = r#"{"action": "evaluate", "script": "alert(1)"}"#;
+    assert!(
+        serde_json::from_str::<BrowserStep>(unsupported_json).is_err(),
+        "arbitrary JS evaluation step must be refused"
+    );
+
+    // Non-browser profile omits `browser` from canonical JSON so policy hashes stay identical.
+    let non_browser = sample_profile();
+    let encoded = serde_json::to_string(&non_browser).expect("serialize");
+    assert!(
+        !encoded.contains("\"browser\""),
+        "non-browser profile must omit browser field: {encoded}"
     );
 }

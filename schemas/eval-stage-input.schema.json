@@ -75,6 +75,321 @@
         "sql"
       ]
     },
+    "BrowserCheckPolicy": {
+      "description": "Trusted server policy bounding isolated Playwright browser scenarios (`#371`).",
+      "type": "object",
+      "properties": {
+        "allowed_origins": {
+          "description": "Loopback-only fixture origins permitted for navigation and subresources.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowed_path_prefixes": {
+          "description": "Relative path prefixes starting with `/` allowed for `navigate` steps.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "capture_screenshots": {
+          "type": "boolean",
+          "default": true
+        },
+        "capture_trace": {
+          "type": "boolean"
+        },
+        "locale": {
+          "type": "string",
+          "default": "en-US"
+        },
+        "mask_selectors": {
+          "description": "Additional CSS selectors masked in screenshots alongside built-in password/secret masks.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_artifact_bytes": {
+          "type": "integer",
+          "format": "uint",
+          "default": 2097152,
+          "minimum": 0
+        },
+        "max_output_bytes": {
+          "type": "integer",
+          "format": "uint",
+          "default": 65536,
+          "minimum": 0
+        },
+        "max_steps": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 32,
+          "minimum": 0
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 15000,
+          "minimum": 0
+        },
+        "timezone": {
+          "type": "string",
+          "default": "UTC"
+        },
+        "viewport": {
+          "$ref": "#/$defs/BrowserViewport",
+          "default": {
+            "height": 720,
+            "width": 1280
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "allowed_origins",
+        "allowed_path_prefixes"
+      ]
+    },
+    "BrowserElementState": {
+      "description": "Closed set of element states checked by [`BrowserStep::AssertState`].",
+      "type": "string",
+      "enum": [
+        "visible",
+        "hidden",
+        "enabled",
+        "disabled",
+        "checked",
+        "unchecked"
+      ]
+    },
+    "BrowserStep": {
+      "description": "One declarative, bounded browser interaction or assertion step (`#371`).\n\nArbitrary JavaScript evaluation, external browsing, and raw shell actions are intentionally\nabsent from this closed contract.",
+      "oneOf": [
+        {
+          "description": "Navigate to a relative route inside the approved loopback fixture origin.",
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "navigate"
+            },
+            "path": {
+              "type": "string"
+            },
+            "query": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "path"
+          ]
+        },
+        {
+          "description": "Fill an input or textarea matched by `selector`; mark `sensitive: true` for credentials.",
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "fill"
+            },
+            "selector": {
+              "type": "string"
+            },
+            "sensitive": {
+              "type": "boolean"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "selector",
+            "value"
+          ]
+        },
+        {
+          "description": "Select an option value on a `<select>` element matched by `selector`.",
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "select_option"
+            },
+            "selector": {
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "selector",
+            "value"
+          ]
+        },
+        {
+          "description": "Click an interactive element matched by `selector`.",
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "click"
+            },
+            "selector": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "selector"
+          ]
+        },
+        {
+          "description": "Wait until an element matched by `selector` becomes visible.",
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "wait_visible"
+            },
+            "selector": {
+              "type": "string"
+            },
+            "timeout_ms": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "selector"
+          ]
+        },
+        {
+          "description": "Assert the visible text of `selector` contains (or equals when `exact: true`) `expected`.",
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "assert_text"
+            },
+            "exact": {
+              "type": "boolean"
+            },
+            "expected": {
+              "type": "string"
+            },
+            "selector": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "selector",
+            "expected"
+          ]
+        },
+        {
+          "description": "Assert the current page pathname starts with (or equals when `exact: true`) `expected_path`.",
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "assert_url"
+            },
+            "exact": {
+              "type": "boolean"
+            },
+            "expected_path": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "expected_path"
+          ]
+        },
+        {
+          "description": "Assert the DOM/accessibility state of `selector` matches `expected`.",
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "assert_state"
+            },
+            "expected": {
+              "$ref": "#/$defs/BrowserElementState"
+            },
+            "selector": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "selector",
+            "expected"
+          ]
+        },
+        {
+          "description": "Capture a bounded, masked screenshot (or omit it if unredactable sensitive text is visible).",
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "screenshot"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "name"
+          ]
+        }
+      ]
+    },
+    "BrowserViewport": {
+      "description": "Pinned browser viewport dimensions in CSS pixels.",
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 720,
+          "minimum": 0
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 1280,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
     "DeduplicationCandidateInput": {
       "description": "One confirmed candidate entering the production deduplication/merging code paths\n(`validate_verdicts` duplicate absorption + `merge_overlapping`).",
       "type": "object",
@@ -573,6 +888,68 @@
         "environment_digest"
       ]
     },
+    "ObservedArtifact": {
+      "description": "Bounded metadata for a screenshot, trace, or log captured during a runtime observation round.\n\nRaw artifact bytes are stored separately under tenant/access-scope partitioning and retention;\nan artifact that cannot be safely redacted is recorded as [`RuntimeArtifactStatus::Omitted`].",
+      "type": "object",
+      "properties": {
+        "content_type": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/RuntimeArtifactKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "observation_id": {
+          "type": "string"
+        },
+        "omitted_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "redacted": {
+          "type": "boolean"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sha256Digest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size_bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "status": {
+          "$ref": "#/$defs/RuntimeArtifactStatus"
+        },
+        "storage_role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "observation_id",
+        "name",
+        "kind",
+        "content_type",
+        "status"
+      ]
+    },
     "ObservedEvent": {
       "description": "One ordered event emitted by a runtime fixture.",
       "type": "object",
@@ -876,10 +1253,33 @@
         }
       ]
     },
+    "RuntimeArtifactKind": {
+      "description": "Kind of bounded runtime artifact captured during an isolated browser or scenario run (`#371`).",
+      "type": "string",
+      "enum": [
+        "screenshot",
+        "trace",
+        "console_log"
+      ]
+    },
+    "RuntimeArtifactStatus": {
+      "description": "Whether a runtime artifact was stored under access control or explicitly omitted for safety.",
+      "type": "string",
+      "enum": [
+        "STORED",
+        "OMITTED"
+      ]
+    },
     "RuntimeObservationReport": {
       "description": "Versioned runtime observation report produced by one isolated run on one side.",
       "type": "object",
       "properties": {
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ObservedArtifact"
+          }
+        },
         "identity": {
           "$ref": "#/$defs/ObservationIdentity"
         },
@@ -1315,6 +1715,40 @@
             "id",
             "action_id"
           ]
+        },
+        {
+          "description": "Isolated headless browser scenario executed against an approved local fixture origin (`#371`).",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "Stable observation ID emitted into `ScenarioObservation.id`.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "browser"
+            },
+            "origin": {
+              "description": "Optional loopback fixture origin (`http://127.0.0.1:<port>`); must match `allowed_origins`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "steps": {
+              "description": "Ordered declarative steps validated completely before launching any browser.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BrowserStep"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "steps"
+          ]
         }
       ]
     },
@@ -1322,6 +1756,16 @@
       "description": "Opt-in typed checks configuration attached to an approved [`crate::config::ExecutionProfile`].",
       "type": "object",
       "properties": {
+        "browser": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BrowserCheckPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "checks": {
           "description": "Static typed checks executed whenever this profile runs.",
           "type": "array",

@@ -28,11 +28,12 @@ pub use repeated::{
 use run::differs;
 use run::run_one_with_spec;
 pub use runner::{
-    CANCELLED_PREFIX, DockerRunner, IsolatedRunner, ProfileRunOutcome, RESET_FAILED_PREFIX,
-    SideRunOutput, SideRunRequest, materialize_fresh_workspace,
+    CANCELLED_PREFIX, CapturedArtifact, DockerRunner, IsolatedRunner, ProfileRunOutcome,
+    RESET_FAILED_PREFIX, SideRunOutput, SideRunRequest, materialize_fresh_workspace,
 };
 pub use typed_checks::{
-    FunctionalActionHandler, FunctionalActionOutput, TypedCheckRuntime, execute_typed_plan,
+    BrowserCheckExecution, BrowserRuntimeConfig, FunctionalActionHandler, FunctionalActionOutput,
+    TypedCheckRuntime, browser_artifact_role, execute_browser_check, execute_typed_plan,
     validate_profile_and_plan, validate_read_only_sql,
 };
 
@@ -85,6 +86,7 @@ pub fn run_profiles_with_cancel(
         out.comparisons.extend(single.comparisons);
         out.decisions.extend(single.decisions);
         out.sequences.extend(single.sequences);
+        out.browser_artifacts.extend(single.browser_artifacts);
         out.gaps.extend(single.gaps);
     }
     out

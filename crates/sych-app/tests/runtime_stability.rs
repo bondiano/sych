@@ -179,6 +179,7 @@ impl IsolatedRunner for SequenceRunner {
             stdout: obs_json(val, &format!("2026-12-26T00:00:{n:02}Z")),
             exit: None,
             left_out: 0,
+            artifacts: Vec::new(),
         })
     }
 }

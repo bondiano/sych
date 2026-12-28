@@ -6,6 +6,8 @@
 //! redacts all extracted scalars/events, and turns every missing trace/field/timeout into an
 //! explicit [`TypedCheckGap`] rather than silently substituting an empty value or success.
 
+mod browser;
+mod browser_artifacts;
 mod http;
 mod sql;
 mod sql_guard;
@@ -17,7 +19,8 @@ use std::path::Path;
 
 use serde_json::{Map, Number, Value};
 use sych_core::runtime_obs::{
-    ObservationIdentity, ObservedEvent, RuntimeObservationReport, ScalarValue, ScenarioObservation,
+    ObservationIdentity, ObservedArtifact, ObservedEvent, RuntimeArtifactKind,
+    RuntimeArtifactStatus, RuntimeObservationReport, ScalarValue, ScenarioObservation,
 };
 use sych_core::typed_checks::{
     FunctionalCheckPolicy, FunctionalCheckSpec, TypedCheckGap, TypedCheckGapCode, TypedCheckPlan,
@@ -25,6 +28,9 @@ use sych_core::typed_checks::{
 };
 use sych_core::{Redactor, SchemaVersion, neutralize_prose};
 
+use super::runner::CapturedArtifact;
+pub use browser::{BrowserCheckExecution, BrowserRuntimeConfig, execute_browser_check};
+pub use browser_artifacts::browser_artifact_role;
 pub use http::execute_http_check;
 pub use sql::execute_read_only_sql;
 pub use sql_guard::{prepare_read_only_sql, validate_read_only_sql};
@@ -56,12 +62,16 @@ pub struct TypedCheckRuntime<'a> {
     pub http_base_url: Option<&'a str>,
     pub sql_db_path: Option<&'a Path>,
     pub functional_handler: Option<&'a dyn FunctionalActionHandler>,
+    pub browser: BrowserRuntimeConfig<'a>,
 }
 
-/// Output of executing a [`TypedCheckPlan`]: collected observations plus explicit gaps.
+/// Output of executing a [`TypedCheckPlan`]: collected observations, artifact metadata, captured
+/// redacted artifact bytes, plus explicit gaps.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedPlanExecution {
     pub observations: Vec<ScenarioObservation>,
+    pub artifacts: Vec<ObservedArtifact>,
+    pub captured_artifacts: Vec<CapturedArtifact>,
     pub gaps: Vec<TypedCheckGap>,
 }
 
@@ -73,6 +83,7 @@ impl TypedPlanExecution {
             schema_version: SchemaVersion,
             identity,
             observations: self.observations,
+            artifacts: self.artifacts,
             truncated: false,
             truncation_notes: Vec::new(),
         }
@@ -131,8 +142,58 @@ impl TypedPlanExecution {
             })
             .collect();
         root.insert("observations".into(), Value::Array(obs));
+        if !self.artifacts.is_empty() {
+            let arts: Vec<Value> = self.artifacts.iter().map(artifact_to_wire_json).collect();
+            root.insert("artifacts".into(), Value::Array(arts));
+        }
+
         serde_json::to_string(&Value::Object(root))
     }
+}
+
+fn artifact_to_wire_json(art: &ObservedArtifact) -> Value {
+    let mut m = Map::new();
+    m.insert(
+        "observation_id".into(),
+        Value::String(art.observation_id.clone()),
+    );
+    m.insert("name".into(), Value::String(art.name.clone()));
+    let kind = match art.kind {
+        RuntimeArtifactKind::Screenshot => "screenshot",
+        RuntimeArtifactKind::Trace => "trace",
+        RuntimeArtifactKind::ConsoleLog => "console_log",
+    };
+    m.insert("kind".into(), Value::String(kind.into()));
+    m.insert(
+        "content_type".into(),
+        Value::String(art.content_type.clone()),
+    );
+    let status = match art.status {
+        RuntimeArtifactStatus::Stored => "STORED",
+        RuntimeArtifactStatus::Omitted => "OMITTED",
+    };
+    m.insert("status".into(), Value::String(status.into()));
+    if let Some(sha) = &art.sha256 {
+        m.insert("sha256".into(), Value::String(sha.to_string()));
+    }
+
+    if let Some(size) = art.size_bytes {
+        m.insert("size_bytes".into(), Value::Number(size.into()));
+    }
+
+    if let Some(role) = &art.storage_role {
+        m.insert("storage_role".into(), Value::String(role.clone()));
+    }
+
+    if art.redacted {
+        m.insert("redacted".into(), Value::Bool(true));
+    }
+
+    if let Some(reason) = &art.omitted_reason {
+        m.insert("omitted_reason".into(), Value::String(reason.clone()));
+    }
+
+    Value::Object(m)
 }
 
 /// Validates every approved SQL query in `profile` via `sqlparser` and every check in `plan`
@@ -182,35 +243,65 @@ pub async fn execute_typed_plan(
             .collect();
         return TypedPlanExecution {
             observations: Vec::new(),
+            artifacts: Vec::new(),
+            captured_artifacts: Vec::new(),
             gaps,
         };
     }
 
     let mut observations = Vec::with_capacity(plan.checks.len());
+    let mut artifacts = Vec::new();
+    let mut captured_artifacts = Vec::new();
     let mut gaps = Vec::new();
     for check in &plan.checks {
-        let res = match check {
+        match check {
             TypedCheckSpec::Http(spec) => {
                 let policy = profile.http.as_ref().expect("validated");
                 let base_url = runtime.http_base_url.or(policy.base_url.as_deref());
-                execute_http_check(base_url, spec, policy, redactor).await
+                match execute_http_check(base_url, spec, policy, redactor).await {
+                    Ok(obs) => observations.push(obs),
+                    Err(gap) => gaps.push(gap),
+                }
             }
             TypedCheckSpec::ReadOnlySql(spec) => {
                 let policy = profile.sql.as_ref().expect("validated");
-                execute_read_only_sql(runtime.sql_db_path, spec, policy, redactor).await
+                match execute_read_only_sql(runtime.sql_db_path, spec, policy, redactor).await {
+                    Ok(obs) => observations.push(obs),
+                    Err(gap) => gaps.push(gap),
+                }
             }
             TypedCheckSpec::Functional(spec) => {
                 let policy = profile.functional.as_ref().expect("validated");
-                execute_functional_check(runtime.functional_handler, spec, policy, redactor)
+                match execute_functional_check(runtime.functional_handler, spec, policy, redactor) {
+                    Ok(obs) => observations.push(obs),
+                    Err(gap) => gaps.push(gap),
+                }
             }
-        };
-        match res {
-            Ok(obs) => observations.push(obs),
-            Err(gap) => gaps.push(gap),
+            TypedCheckSpec::Browser(spec) => {
+                let policy = profile.browser.as_ref().expect("validated");
+                let mut browser_cfg = runtime.browser;
+                if browser_cfg.origin.is_none() {
+                    browser_cfg.origin = runtime.http_base_url;
+                }
+
+                match execute_browser_check(spec, policy, browser_cfg, redactor).await {
+                    Ok(done) => {
+                        observations.push(done.observation);
+                        artifacts.extend(done.artifacts_meta);
+                        captured_artifacts.extend(done.captured_artifacts);
+                    }
+                    Err(gap) => gaps.push(gap),
+                }
+            }
         }
     }
 
-    TypedPlanExecution { observations, gaps }
+    TypedPlanExecution {
+        observations,
+        artifacts,
+        captured_artifacts,
+        gaps,
+    }
 }
 
 /// Executes one validated functional fixture action and verifies its event trace is present.

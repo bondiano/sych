@@ -1,6 +1,7 @@
 //! Unit & local integration tests for typed HTTP, read-only SQL, and functional checks (`#369`).
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use serde_json::json;
 use sqlx::sqlite::SqliteConnectOptions;
@@ -18,9 +19,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use super::{
-    FunctionalActionHandler, FunctionalActionOutput, TypedCheckRuntime, execute_functional_check,
-    execute_http_check, execute_read_only_sql, execute_typed_plan, prepare_read_only_sql,
-    validate_read_only_sql,
+    BrowserRuntimeConfig, FunctionalActionHandler, FunctionalActionOutput, TypedCheckRuntime,
+    execute_browser_check, execute_functional_check, execute_http_check, execute_read_only_sql,
+    execute_typed_plan, prepare_read_only_sql, validate_read_only_sql,
 };
 
 #[test]
@@ -259,6 +260,7 @@ async fn missing_functional_event_trace_produces_explicit_gap_not_empty_success(
         http: None,
         sql: None,
         functional: Some(policy),
+        browser: None,
         checks: vec![TypedCheckSpec::Functional(spec.clone())],
         derive_expectations: false,
     };
@@ -276,6 +278,7 @@ async fn missing_functional_event_trace_produces_explicit_gap_not_empty_success(
             http_base_url: None,
             sql_db_path: None,
             functional_handler: Some(&handler),
+            ..Default::default()
         },
         Redactor::builtin(),
     )
@@ -355,4 +358,75 @@ async fn multi_param_named_sql_binds_in_sql_order_and_enforces_row_cap_on_cte() 
         Some(&ScalarValue::Bool(true))
     );
     assert!(obs.truncated);
+}
+
+#[tokio::test]
+async fn browser_executor_refuses_unapproved_origin_and_handles_missing_browser() {
+    use sych_core::typed_checks::{
+        BrowserCheckPolicy, BrowserCheckSpec, BrowserStep, BrowserViewport, DEFAULT_BROWSER_LOCALE,
+        DEFAULT_BROWSER_TIMEZONE,
+    };
+
+    let policy = BrowserCheckPolicy {
+        allowed_origins: vec!["http://127.0.0.1:4173".into()],
+        allowed_path_prefixes: vec!["/checkout".into()],
+        viewport: BrowserViewport::default(),
+        locale: DEFAULT_BROWSER_LOCALE.into(),
+        timezone: DEFAULT_BROWSER_TIMEZONE.into(),
+        max_steps: 10,
+        timeout_ms: 5000,
+        max_output_bytes: 32_768,
+        max_artifact_bytes: 1_048_576,
+        capture_screenshots: true,
+        capture_trace: false,
+        mask_selectors: Vec::new(),
+    };
+    let spec = BrowserCheckSpec {
+        id: "checkout_browser".into(),
+        origin: None,
+        steps: vec![BrowserStep::Navigate {
+            path: "/checkout".into(),
+            query: BTreeMap::new(),
+        }],
+    };
+
+    let refused = execute_browser_check(
+        &spec,
+        &policy,
+        BrowserRuntimeConfig {
+            origin: Some("https://external.example"),
+            ..Default::default()
+        },
+        Redactor::builtin(),
+    )
+    .await
+    .expect_err("external origin must be refused");
+    assert_eq!(refused.code, TypedCheckGapCode::Refused);
+
+    let wrong_port = execute_browser_check(
+        &spec,
+        &policy,
+        BrowserRuntimeConfig {
+            origin: Some("http://127.0.0.1:9999"),
+            ..Default::default()
+        },
+        Redactor::builtin(),
+    )
+    .await
+    .expect_err("unapproved loopback port must be refused");
+    assert_eq!(wrong_port.code, TypedCheckGapCode::Refused);
+
+    let missing_browser = execute_browser_check(
+        &spec,
+        &policy,
+        BrowserRuntimeConfig {
+            origin: Some("http://127.0.0.1:4173"),
+            browser_executable: Some(Path::new("/nonexistent/chromium-binary")),
+            ..Default::default()
+        },
+        Redactor::builtin(),
+    )
+    .await
+    .expect_err("missing browser binary must report BrowserUnavailable");
+    assert_eq!(missing_browser.code, TypedCheckGapCode::BrowserUnavailable);
 }

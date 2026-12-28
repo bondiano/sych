@@ -5,10 +5,12 @@
 //! before any isolated runner starts. Scenarios can never carry raw shell commands, free-form
 //! SQL, external destinations, or credentials.
 
+mod browser;
 mod helpers;
 #[cfg(test)]
 mod tests;
 mod validate;
+mod validate_browser;
 
 use std::collections::BTreeMap;
 use std::ops::Not;
@@ -20,7 +22,15 @@ use serde_json::Value;
 use crate::runtime_obs::ScalarValue;
 use crate::{RepoPath, SchemaVersion};
 
-pub use helpers::validate_json_pointer;
+pub use browser::{
+    BrowserCheckPolicy, BrowserCheckSpec, BrowserElementState, BrowserStep, BrowserViewport,
+    DEFAULT_BROWSER_LOCALE, DEFAULT_BROWSER_MAX_ARTIFACT_BYTES, DEFAULT_BROWSER_MAX_OUTPUT_BYTES,
+    DEFAULT_BROWSER_MAX_STEPS, DEFAULT_BROWSER_TIMEOUT_MS, DEFAULT_BROWSER_TIMEZONE,
+    DEFAULT_BROWSER_VIEWPORT_HEIGHT, DEFAULT_BROWSER_VIEWPORT_WIDTH,
+    MAX_BROWSER_ARTIFACT_BYTES_CEILING, MAX_BROWSER_OUTPUT_BYTES_CEILING,
+    MAX_BROWSER_STEPS_CEILING, MAX_BROWSER_VIEWPORT_DIM, MIN_BROWSER_VIEWPORT_DIM,
+};
+pub use helpers::{origin_matches_allowed, validate_browser_origin, validate_json_pointer};
 
 /// Maximum number of typed checks allowed in a single scenario plan.
 pub const MAX_TYPED_CHECKS_PER_PLAN: usize = 64;
@@ -168,6 +178,7 @@ pub enum TypedCheckSpec {
     Http(HttpCheckSpec),
     ReadOnlySql(ReadOnlySqlCheckSpec),
     Functional(FunctionalCheckSpec),
+    Browser(BrowserCheckSpec),
 }
 
 impl TypedCheckSpec {
@@ -177,6 +188,7 @@ impl TypedCheckSpec {
             Self::Http(h) => &h.id,
             Self::ReadOnlySql(s) => &s.id,
             Self::Functional(f) => &f.id,
+            Self::Browser(b) => &b.id,
         }
     }
 }
@@ -266,6 +278,8 @@ pub struct TypedChecksProfile {
     pub sql: Option<ReadOnlySqlPolicy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub functional: Option<FunctionalCheckPolicy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser: Option<BrowserCheckPolicy>,
     /// Static typed checks executed whenever this profile runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<TypedCheckSpec>,
@@ -299,6 +313,8 @@ pub enum TypedCheckGapCode {
     SqlError,
     TruncatedOutput,
     InvalidResult,
+    BrowserUnavailable,
+    OffOriginRedirect,
 }
 
 /// Explicit evidence gap emitted whenever a typed check fails, times out, or is missing data.

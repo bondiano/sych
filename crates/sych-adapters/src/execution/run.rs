@@ -370,6 +370,7 @@ pub(super) fn run_one_with_spec(
 
         out.facts.extend(repeated.facts);
         out.gaps.extend(repeated.gaps);
+        out.browser_artifacts.extend(repeated.browser_artifacts);
         out.decisions.push(repeated.decision);
         out.sequences.push(repeated.sequence);
     } else if structured {
@@ -436,7 +437,10 @@ fn run_structured(ctx: &RunContext<'_>, out: &mut ProfileRunOutcome) {
     let mut extra_gaps = Vec::new();
     let mut head_exec_failed = false;
     let mut head_facts = match ctx.run_and_import(SourceSide::Head) {
-        Ok((_, facts)) => Some(facts),
+        Ok((ran, facts)) => {
+            out.browser_artifacts.extend(ran.artifacts);
+            Some(facts)
+        }
         Err(err) => {
             let gap_code = match &err {
                 SideError::Execution(_) => {
@@ -479,6 +483,7 @@ fn run_structured(ctx: &RunContext<'_>, out: &mut ProfileRunOutcome) {
 
     let base_facts = match ctx.run_and_import(SourceSide::DiffBase) {
         Ok((ran, base)) => {
+            out.browser_artifacts.extend(ran.artifacts);
             if let Some(head) = head_facts.as_mut() {
                 head.limitations
                     .extend(ran.exit.map(|e| format!("BASE: {e}")));

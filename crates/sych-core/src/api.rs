@@ -479,6 +479,7 @@ pub fn openapi() -> Value {
             "/v1/runs/{id}": {"get": op("Run state, stage, usage and links", None, 200, &status, false, &[401, 403, 404, 503])},
             "/v1/runs/{id}/result": {"get": op("The immutable result", None, 200, &result, false, &[401, 403, 404, 409, 503])},
             "/v1/runs/{id}/snapshots": {"get": op("The source and policy snapshots the result is bound to", None, 200, &snapshots, false, &[401, 403, 404, 409, 503])},
+            "/v1/runs/{id}/browser-artifacts/{artifact_id}": {"get": browser_artifact_operation(&error)},
             "/v1/runs/{id}/cancel": {"post": op("Cancel an active run; committed results keep their state", None, 200, &cancel, true, &[400, 401, 403, 404, 409, 503])},
             "/v1/changes/{id}/reruns": {"post": op("An explicit new generation", Some(&rerun), 202, &accepted, true, &[400, 401, 403, 404, 409, 429, 503])},
             "/v1/findings/{id}/feedback": {"post": op("Structured feedback", Some(&feedback), 201, &created, true, &[400, 401, 403, 404, 409, 503])},
@@ -495,6 +496,26 @@ pub fn openapi() -> Value {
     merge(&mut doc, extra);
     path_parameters(&mut doc);
     doc
+}
+
+fn browser_artifact_operation(error: &Value) -> Value {
+    let mut responses = error_responses(error, &[400, 401, 403, 404, 409, 503]);
+    responses.insert(
+        "200".into(),
+        json!({
+            "description": "Redacted browser artifact bytes with sandbox CSP headers",
+            "content": {
+                "application/octet-stream": {
+                    "schema": {"type": "string", "format": "binary"}
+                }
+            }
+        }),
+    );
+    json!({
+        "summary": "Download a stored, redacted browser check artifact subject to run access control and retention",
+        "security": [{"bearer": []}, {"session": []}],
+        "responses": responses
+    })
 }
 
 fn schema_paths(
