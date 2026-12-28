@@ -494,7 +494,7 @@ ktlint, Credo, RuboCop и SpotBugs пишут SARIF; тестовые ранне
 ограниченный `DeployContextFacts` строго из закреплённых Git-объектов (`HEAD`, `DIFF_BASE`, `TARGET_TIP`) и
 импортированных CI-артефактов (`kubernetes_rendered`, `terraform_plan`) без учётных данных кластера:
 
-- **Трёхуровневый маппинг пакетов на сервисы** ([ADR 0003](../adr/0003-deployment-and-observability-context.md)): сначала
+- **Трёхуровневый маппинг пакетов на сервисы** ([ADR 0003](adr/0003-deployment-and-observability-context.md)): сначала
   явные глобы `deploy_context.services` с целевой ветки, затем манифесты пакетов (`Cargo.toml`, `package.json`, `go.mod`,
   `pyproject.toml`, `catalog-info.yaml`) с ограниченной пропагацией общих библиотек через зависимости workspace и индекс
   SCIP на `HEAD`, затем конвенции директорий (`services/<x>`, `apps/<x>`, `cmd/<x>`) с защитой от общих имён и лимитом
