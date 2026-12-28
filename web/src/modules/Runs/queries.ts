@@ -55,3 +55,45 @@ export function useAttempts(id: Ref<string>) {
       unwrap(await api.GET('/v1/runs/{id}/attempts', { params: { path: { id: id.value } } })),
   })
 }
+
+/** Structured runtime comparisons, stability decisions, and browser artifacts; `null` on 409. */
+export function useRunRuntime(id: Ref<string>) {
+  return useQuery({
+    queryKey: ['run-runtime', id],
+    enabled: computed(() => id.value !== ''),
+    queryFn: async () =>
+      orNothing(async () =>
+        unwrap(await api.GET('/v1/runs/{id}/runtime', { params: { path: { id: id.value } } })),
+      ),
+  })
+}
+
+export interface BrowserArtifactPayload {
+  blob: Blob
+  contentType: string
+}
+
+/** Fetches one redacted browser artifact using the active same-origin session. */
+export async function fetchBrowserArtifact(
+  runId: string,
+  artifactId: string,
+): Promise<BrowserArtifactPayload> {
+  const { data, error, response } = await api.GET('/v1/runs/{id}/browser-artifacts/{artifact_id}', {
+    params: { path: { id: runId, artifact_id: artifactId } },
+    parseAs: 'blob',
+  })
+  if (!response.ok) {
+    const body = error as
+      { error?: { code?: string; message?: string; correlation_id?: string } } | undefined
+    throw new ApiError(
+      response.status,
+      body?.error?.code ?? 'ARTIFACT_ERROR',
+      body?.error?.message ?? (response.statusText || 'Could not load artifact'),
+      body?.error?.correlation_id,
+    )
+  }
+  const blob = data instanceof Blob ? data : new Blob([data ?? ''])
+  const contentType =
+    response.headers.get('content-type') || blob.type || 'application/octet-stream'
+  return { blob, contentType }
+}

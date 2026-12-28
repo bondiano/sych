@@ -8947,6 +8947,75 @@
         ],
         "type": "object"
       },
+      "RunBrowserArtifact": {
+        "description": "One redacted browser artifact pinned to a run (`#371`).",
+        "properties": {
+          "artifact_id": {
+            "type": "string"
+          },
+          "available": {
+            "description": "`false` once retention pruned the raw bytes; download returns 409.",
+            "type": "boolean"
+          },
+          "content_type": {
+            "type": "string"
+          },
+          "sha256": {
+            "$ref": "#/components/schemas/Sha256Digest"
+          },
+          "size_bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "content_type",
+          "size_bytes",
+          "sha256",
+          "available"
+        ],
+        "type": "object"
+      },
+      "RunRuntime": {
+        "description": "`GET /v1/runs/:id/runtime`: structured runtime observations, multi-round stability decisions,\nand stored browser artifacts for one committed run.",
+        "properties": {
+          "browser_artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/RunBrowserArtifact"
+            },
+            "type": "array"
+          },
+          "comparisons": {
+            "items": {
+              "$ref": "#/components/schemas/ObservationComparison"
+            },
+            "type": "array"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeDecision"
+            },
+            "type": "array"
+          },
+          "facts_available": {
+            "description": "`false` once retention pruned the run's facts artifact.",
+            "type": "boolean"
+          },
+          "run_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "facts_available",
+          "comparisons",
+          "decisions",
+          "browser_artifacts"
+        ],
+        "type": "object"
+      },
       "RunSnapshots": {
         "description": "`GET /v1/runs/:id/snapshots`: the source and policy snapshots a completed result is bound\nto, so a gate checks what was reviewed (repository, head, base, policy source) and not only\nthe ids.",
         "properties": {
@@ -16288,6 +16357,91 @@
           }
         ],
         "summary": "The immutable result"
+      }
+    },
+    "/v1/runs/{id}/runtime": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunRuntime"
+                }
+              }
+            },
+            "description": "Structured runtime comparisons, multi-round stability decisions, and stored browser artifacts"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Structured runtime comparisons, multi-round stability decisions, and stored browser artifacts"
       }
     },
     "/v1/runs/{id}/snapshots": {

@@ -1,4 +1,4 @@
-export { useAttempts, useResult, useRun, useSnapshots } from './queries'
+export { useAttempts, useResult, useRun, useRunRuntime, useSnapshots } from './queries'
 export { strings } from './i18n'
 export type { Lang } from './i18n'
 export {
@@ -25,5 +25,6 @@ export { default as ResultSummary } from './ui/ResultSummary.vue'
 export { default as RunChecks } from './ui/RunChecks.vue'
 export { default as RunDisclosure } from './ui/RunDisclosure.vue'
 export { default as RunFacts } from './ui/RunFacts.vue'
+export { default as RunRuntimeSection } from './ui/RunRuntimeSection.vue'
 export { default as RunScope } from './ui/RunScope.vue'
 export { default as RunVerdict } from './ui/RunVerdict.vue'

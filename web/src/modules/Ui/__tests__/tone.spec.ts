@@ -38,6 +38,16 @@ const EXPECTED_TONES: ReadonlyArray<readonly [string, Tone]> = [
   ['EXPIRED', 'off'],
   ['REVOKED', 'off'],
   ['NOT_COMPARABLE', 'off'],
+  ['STABLE_EQUAL', 'ok'],
+  ['IDENTICAL', 'ok'],
+  ['STABLE_CHANGE_NO_REGRESSION', 'warn'],
+  ['CHANGED', 'warn'],
+  ['INCOMPLETE', 'warn'],
+  ['INCONCLUSIVE', 'warn'],
+  ['FLAKY_BASE', 'warn'],
+  ['FLAKY_HEAD', 'warn'],
+  ['PRE_EXISTING_FAILURE', 'warn'],
+  ['CONFIRMED_REGRESSION', 'bad'],
 ]
 
 describe('tone', () => {

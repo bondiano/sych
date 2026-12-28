@@ -16,11 +16,13 @@ import {
   problems,
   RunChecks,
   RunFacts,
+  RunRuntimeSection,
   RunScope,
   RunVerdict,
   useAttempts,
   useResult,
   useRun,
+  useRunRuntime,
   useSnapshots,
 } from '@/modules/Runs'
 import { ErrorNotice, Skeleton, statusLabel, StatusBadge } from '@/modules/Ui'
@@ -31,6 +33,7 @@ const run = useRun(id)
 const result = useResult(id)
 const attempts = useAttempts(id)
 const snapshots = useSnapshots(id)
+const runtime = useRunRuntime(id)
 const changeId = computed(() => run.data.value?.change_id ?? 0)
 const change = useChange(changeId)
 const findings = useFindings(computed(() => ({ change_id: changeId.value })))
@@ -50,6 +53,16 @@ const checked = computed(() => {
   return (
     !!r &&
     r.obligations.length + r.excluded_or_unreviewed.length + r.unresolved_questions.length > 0
+  )
+})
+const hasRuntime = computed(() => {
+  const rt = runtime.data.value
+  return (
+    !!rt &&
+    (!rt.facts_available ||
+      rt.decisions.length > 0 ||
+      rt.comparisons.length > 0 ||
+      rt.browser_artifacts.length > 0)
   )
 })
 // shortcut: only the change's newest page of findings gets a link, add a run filter if one outgrows it.
@@ -137,6 +150,16 @@ const tracked = computed(
           <section v-if="checked" class="space-y-3">
             <h2 class="text-lg font-medium">Checks</h2>
             <RunChecks :result="result.data.value" />
+          </section>
+
+          <section v-if="runtime.error.value || hasRuntime" class="space-y-3">
+            <h2 class="text-lg font-medium">Runtime checks and browser artifacts</h2>
+            <ErrorNotice v-if="runtime.error.value" :error="runtime.error.value" />
+            <RunRuntimeSection
+              v-else-if="runtime.data.value"
+              :run-id="id"
+              :runtime="runtime.data.value"
+            />
           </section>
 
           <div class="space-y-2">

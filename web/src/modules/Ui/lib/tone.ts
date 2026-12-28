@@ -50,6 +50,16 @@ const TONES = new Map<string, Tone>([
   ['AMBIGUOUS_RENAME', 'warn'],
   ['MISSING_CHECK', 'warn'],
   ['INCOMPATIBLE_RULE_VERSION', 'warn'],
+  ['STABLE_EQUAL', 'ok'],
+  ['IDENTICAL', 'ok'],
+  ['STABLE_CHANGE_NO_REGRESSION', 'warn'],
+  ['CHANGED', 'warn'],
+  ['INCOMPLETE', 'warn'],
+  ['INCONCLUSIVE', 'warn'],
+  ['FLAKY_BASE', 'warn'],
+  ['FLAKY_HEAD', 'warn'],
+  ['PRE_EXISTING_FAILURE', 'warn'],
+  ['CONFIRMED_REGRESSION', 'bad'],
 ])
 
 export function tone(value: string | null | undefined): Tone | undefined {
