@@ -41,6 +41,56 @@
         ],
         "type": "object"
       },
+      "AlertReference": {
+        "description": "One alert rule, dashboard panel or alarm contract referencing a removed or renamed metric.",
+        "properties": {
+          "alert_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code_ref": {
+            "$ref": "#/components/schemas/CodeRef"
+          },
+          "format": {
+            "type": "string"
+          },
+          "metric_name": {
+            "type": "string"
+          },
+          "path": {
+            "$ref": "#/components/schemas/RepoPath"
+          },
+          "renamed_to": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revision_oid": {
+            "$ref": "#/components/schemas/GitObjectId"
+          },
+          "source_path": {
+            "$ref": "#/components/schemas/RepoPath",
+            "description": "Source file whose metric change triggered this alert lookup."
+          },
+          "updated_in_change": {
+            "description": "True when this alert file was also updated in the same change to reference `renamed_to`.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "metric_name",
+          "source_path",
+          "path",
+          "code_ref",
+          "revision_oid",
+          "updated_in_change",
+          "format"
+        ],
+        "type": "object"
+      },
       "AlsoFinding": {
         "description": "A confirmed finding merged into an overlapping, at least as severe one.",
         "properties": {
@@ -80,6 +130,53 @@
           "triggering_conditions",
           "consequence",
           "anchors"
+        ],
+        "type": "object"
+      },
+      "AnalyzerSummary": {
+        "description": "Status of one pinned #246 analyzer (`kubeconform`, `hadolint`, `shellcheck`, `arbitre`, `zizmor`)\nreused across matched deployment and permission files.",
+        "properties": {
+          "diagnostics_count": {
+            "default": 0,
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "evidence_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BackendStatus"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "validated_resources": {
+            "default": 0,
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tool",
+          "status"
         ],
         "type": "object"
       },
@@ -257,6 +354,32 @@
           "notes",
           "picture",
           "size"
+        ],
+        "type": "object"
+      },
+      "ArtifactRevision": {
+        "description": "Exact Git revision and blob identity behind one retrieved artifact.",
+        "properties": {
+          "blob_oid": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GitObjectId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "commit_oid": {
+            "$ref": "#/components/schemas/GitObjectId"
+          },
+          "side": {
+            "$ref": "#/components/schemas/SourceSide"
+          }
+        },
+        "required": [
+          "side",
+          "commit_oid"
         ],
         "type": "object"
       },
@@ -516,6 +639,47 @@
           "EXPIRED"
         ],
         "type": "string"
+      },
+      "AttachedArtifact": {
+        "description": "One bounded artifact slice attached for a matched service.",
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/ContextCategory"
+          },
+          "code_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CodeRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exact anchorable span on `revision.side`; `None` for secret objects whose body is omitted\nor unrendered templates kept only as structural metadata."
+          },
+          "omitted_secrets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "path": {
+            "$ref": "#/components/schemas/RepoPath"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/ArtifactRevision"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "path",
+          "revision",
+          "summary"
+        ],
+        "type": "object"
       },
       "Attempt": {
         "description": "`GET /v1/runs/:id/attempts`: one model call as the ledger recorded it.",
@@ -1935,6 +2099,15 @@
         },
         "type": "array"
       },
+      "ContextCategory": {
+        "description": "Kind of retrieved deployment or observability artifact.",
+        "enum": [
+          "deployment_manifest",
+          "permission_declaration",
+          "observability_contract"
+        ],
+        "type": "string"
+      },
       "CostBreakdown": {
         "description": "`GET /v1/analytics/cost`: model calls made since `since`.",
         "properties": {
@@ -3214,6 +3387,175 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "DeployContextFacts": {
+        "description": "Bounded deployment, permission and observability context facts for one change review.",
+        "properties": {
+          "alert_references": {
+            "items": {
+              "$ref": "#/components/schemas/AlertReference"
+            },
+            "type": "array"
+          },
+          "analyzers": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyzerSummary"
+            },
+            "type": "array"
+          },
+          "diff_base_oid": {
+            "$ref": "#/components/schemas/GitObjectId"
+          },
+          "head_oid": {
+            "$ref": "#/components/schemas/GitObjectId"
+          },
+          "imported_infra": {
+            "description": "Revision-bound summaries of imported `kubernetes_rendered` / `terraform_plan` CI artifacts.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "metric_changes": {
+            "items": {
+              "$ref": "#/components/schemas/MetricChange"
+            },
+            "type": "array"
+          },
+          "schema_version": {
+            "$ref": "#/components/schemas/SchemaVersion"
+          },
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/ServiceContext"
+            },
+            "type": "array"
+          },
+          "source_snapshot_id": {
+            "$ref": "#/components/schemas/SourceSnapshotId"
+          },
+          "target_tip_oid": {
+            "$ref": "#/components/schemas/GitObjectId"
+          },
+          "unmapped_packages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "schema_version",
+          "source_snapshot_id",
+          "head_oid",
+          "diff_base_oid",
+          "target_tip_oid"
+        ],
+        "type": "object"
+      },
+      "DeploymentSummary": {
+        "description": "Allowlisted deployment structure; env values, Secret data and `ConfigMap` data are never stored.",
+        "properties": {
+          "config_refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "env_names": {
+            "description": "Environment variable names only; values are never kept.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "has_readiness_probe": {
+            "default": false,
+            "type": "boolean"
+          },
+          "images": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "$ref": "#/components/schemas/RepoPath"
+          },
+          "ports": {
+            "items": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "replicas": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "revision": {
+            "$ref": "#/components/schemas/ArtifactRevision"
+          },
+          "secret_refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "service_account": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "strategy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "templated": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "path",
+          "revision"
         ],
         "type": "object"
       },
@@ -5681,6 +6023,17 @@
         ],
         "type": "object"
       },
+      "MappingSource": {
+        "description": "How a changed package or file was mapped to a service.",
+        "enum": [
+          "explicit_policy",
+          "package_manifest",
+          "workspace_dependency",
+          "directory_convention",
+          "metric_contract_lookup"
+        ],
+        "type": "string"
+      },
       "MaskedFieldAudit": {
         "additionalProperties": false,
         "description": "Audit entry recording every volatile-field masking decision (applied or refused).",
@@ -5746,6 +6099,48 @@
           "repositories",
           "admin",
           "instances"
+        ],
+        "type": "object"
+      },
+      "MetricChange": {
+        "description": "One metric identifier removed or renamed in a changed diff hunk (`DIFF_BASE` -> `HEAD`).",
+        "properties": {
+          "base_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CodeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "head_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CodeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "new_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "old_name": {
+            "type": "string"
+          },
+          "source_path": {
+            "$ref": "#/components/schemas/RepoPath"
+          }
+        },
+        "required": [
+          "old_name",
+          "source_path"
         ],
         "type": "object"
       },
@@ -6258,6 +6653,54 @@
         "required": [
           "path",
           "reason"
+        ],
+        "type": "object"
+      },
+      "PermissionSummary": {
+        "description": "Allowlisted permission declaration summary (K8s RBAC, `NetworkPolicy`, Terraform/JSON IAM).",
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "$ref": "#/components/schemas/RepoPath"
+          },
+          "resources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/ArtifactRevision"
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "path",
+          "revision"
         ],
         "type": "object"
       },
@@ -7578,6 +8021,17 @@
               "$ref": "#/components/schemas/ArchitectureFacts"
             },
             "type": "array"
+          },
+          "deploy_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeployContextFacts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bounded deployment, permission and observability context (`#287`), when collected."
           },
           "evidence": {
             "items": {
@@ -8999,6 +9453,17 @@
             },
             "type": "array"
           },
+          "deploy_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeployContextFacts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bounded deployment, permission and observability context (`#287`), when collected."
+          },
           "facts_available": {
             "description": "`false` once retention pruned the run's facts artifact.",
             "type": "boolean"
@@ -9813,6 +10278,65 @@
           "lines",
           "static_findings",
           "fan_in"
+        ],
+        "type": "object"
+      },
+      "ServiceContext": {
+        "description": "Bounded deployment, permission and observability context for one mapped service.",
+        "properties": {
+          "deployment_summaries": {
+            "items": {
+              "$ref": "#/components/schemas/DeploymentSummary"
+            },
+            "type": "array"
+          },
+          "manifests": {
+            "items": {
+              "$ref": "#/components/schemas/AttachedArtifact"
+            },
+            "type": "array"
+          },
+          "mapping_source": {
+            "$ref": "#/components/schemas/MappingSource"
+          },
+          "matched_changed_paths": {
+            "items": {
+              "$ref": "#/components/schemas/RepoPath"
+            },
+            "type": "array"
+          },
+          "missing_context": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "observability": {
+            "items": {
+              "$ref": "#/components/schemas/AttachedArtifact"
+            },
+            "type": "array"
+          },
+          "permission_summaries": {
+            "items": {
+              "$ref": "#/components/schemas/PermissionSummary"
+            },
+            "type": "array"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/AttachedArtifact"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "mapping_source",
+          "matched_changed_paths"
         ],
         "type": "object"
       },

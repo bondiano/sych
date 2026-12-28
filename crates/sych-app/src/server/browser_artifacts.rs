@@ -53,14 +53,19 @@ pub async fn runtime(
         .load_result(tenant, run)
         .await
         .map_err(result_error)?;
-    let (facts_available, comparisons, decisions) = match app
+    let (facts_available, comparisons, decisions, deploy_context) = match app
         .storage
         .load_optional_artifact::<RunFacts>(tenant, run, "facts")
         .await
         .map_err(|e| storage_error(&e))?
     {
-        Some(facts) => (true, facts.runtime_comparisons, facts.runtime_decisions),
-        None => (false, Vec::new(), Vec::new()),
+        Some(facts) => (
+            true,
+            facts.runtime_comparisons,
+            facts.runtime_decisions,
+            facts.deploy_context,
+        ),
+        None => (false, Vec::new(), Vec::new(), None),
     };
     let stored = app
         .storage
@@ -87,6 +92,7 @@ pub async fn runtime(
         comparisons,
         decisions,
         browser_artifacts,
+        deploy_context,
     }))
 }
 
