@@ -10,13 +10,17 @@ use axum::routing::{get, post};
 use sych_adapters::execution::{
     BrowserCheckExecution, BrowserRuntimeConfig, execute_browser_check,
 };
+use sych_core::api::RunRuntime;
 use sych_core::publication::{SummaryContext, render_summary};
-use sych_core::runtime_obs::{RuntimeArtifactKind, RuntimeArtifactStatus};
+use sych_core::runtime_obs::{
+    ComparisonGap, ComparisonGapCode, ObservationComparison, ObservationComparisonStatus,
+    RuntimeArtifactKind, RuntimeArtifactStatus,
+};
 use sych_core::typed_checks::{
     BrowserCheckPolicy, BrowserCheckSpec, BrowserElementState, BrowserStep, BrowserViewport,
     DEFAULT_BROWSER_LOCALE, DEFAULT_BROWSER_TIMEZONE,
 };
-use sych_core::{Redactor, RunId, SourceSide, Timestamp};
+use sych_core::{Redactor, RunFacts, RunId, SchemaVersion, SourceSide, Timestamp};
 use sych_storage::{ArtifactKind, TENANT_LOCAL};
 use tokio::net::TcpListener;
 
@@ -213,6 +217,79 @@ async fn assert_artifact_http_access(art_url: &str, expected_bytes: &[u8]) {
     );
 }
 
+async fn assert_runtime_http_access(
+    runtime_url: &str,
+    run_id_str: &str,
+    artifact_id: &str,
+    size_bytes: u64,
+) {
+    let client = reqwest::Client::new();
+    assert_eq!(
+        client
+            .get(runtime_url)
+            .send()
+            .await
+            .expect("unauth runtime")
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        client
+            .get(runtime_url)
+            .bearer_auth("outsider-token-0123456789")
+            .send()
+            .await
+            .expect("outsider runtime")
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    let runtime_ok: RunRuntime = client
+        .get(runtime_url)
+        .bearer_auth("reader-token-0123456789")
+        .send()
+        .await
+        .expect("reader runtime")
+        .error_for_status()
+        .expect("runtime 200")
+        .json()
+        .await
+        .expect("runtime json");
+    assert_eq!(runtime_ok.run_id, run_id_str);
+    assert!(runtime_ok.facts_available);
+    assert_eq!(runtime_ok.comparisons.len(), 1);
+    assert_eq!(
+        runtime_ok.comparisons[0].status,
+        ObservationComparisonStatus::Incomplete
+    );
+    assert_eq!(runtime_ok.browser_artifacts.len(), 1);
+    assert_eq!(runtime_ok.browser_artifacts[0].artifact_id, artifact_id);
+    assert_eq!(runtime_ok.browser_artifacts[0].content_type, "image/png");
+    assert_eq!(runtime_ok.browser_artifacts[0].size_bytes, size_bytes);
+    assert!(runtime_ok.browser_artifacts[0].available);
+}
+
+fn sample_runtime_facts() -> RunFacts {
+    RunFacts {
+        runtime_comparisons: vec![ObservationComparison {
+            schema_version: SchemaVersion,
+            status: ObservationComparisonStatus::Incomplete,
+            base_identity: None,
+            head_identity: None,
+            base_evidence_id: None,
+            head_evidence_id: None,
+            diffs: Vec::new(),
+            gaps: vec![ComparisonGap {
+                code: ComparisonGapCode::MissingBase,
+                observation_id: None,
+                detail: "base fixture not run".into(),
+            }],
+            truncated: false,
+            truncation_notes: Vec::new(),
+        }],
+        ..RunFacts::default()
+    }
+}
+
 /// AC 4b: Stored browser artifacts enforce HTTP access control, sandbox CSP, PR text safety, and
 /// 7-day retention GC.
 #[tokio::test(flavor = "current_thread")]
@@ -252,6 +329,12 @@ async fn stored_browser_artifact_enforces_access_control_csp_and_retention() {
         )
         .await
         .expect("put browser png");
+    let facts = sample_runtime_facts();
+    w.app
+        .storage
+        .put_artifact(&run_handle, "facts", ArtifactKind::Facts, &facts, now)
+        .await
+        .expect("put facts");
 
     let pr_text = render_summary(
         &result,
@@ -271,6 +354,15 @@ async fn stored_browser_artifact_enforces_access_control_csp_and_retention() {
     let art_url = format!("{url}/v1/runs/{run_id_str}/browser-artifacts/{artifact_id}");
     assert_artifact_http_access(&art_url, &shot_cap.bytes).await;
 
+    let runtime_url = format!("{url}/v1/runs/{run_id_str}/runtime");
+    assert_runtime_http_access(
+        &runtime_url,
+        &run_id_str,
+        artifact_id,
+        shot_cap.bytes.len() as u64,
+    )
+    .await;
+
     while w.engine.publish_once().await.expect("publish") {}
     let expired = Timestamp::from_second(now.as_second() + 8 * 86_400).expect("ts");
     let pruned = w.app.storage.prune(expired, false).await.expect("prune");
@@ -281,7 +373,22 @@ async fn stored_browser_artifact_enforces_access_control_csp_and_retention() {
             .any(|c| c.kind == "browser_artifact"),
         "{pruned:?}"
     );
-    let gone = reqwest::Client::new()
+    let client = reqwest::Client::new();
+    let runtime_after: RunRuntime = client
+        .get(&runtime_url)
+        .bearer_auth("reader-token-0123456789")
+        .send()
+        .await
+        .expect("reader runtime after prune")
+        .error_for_status()
+        .expect("runtime 200 after prune")
+        .json()
+        .await
+        .expect("runtime json after prune");
+    assert_eq!(runtime_after.browser_artifacts.len(), 1);
+    assert!(!runtime_after.browser_artifacts[0].available);
+
+    let gone = client
         .get(&art_url)
         .bearer_auth("reader-token-0123456789")
         .send()

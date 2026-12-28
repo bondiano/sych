@@ -7,6 +7,7 @@ import { StatusBadge } from '@/modules/Ui'
 import { agentPrompt, categoryLabel, type CodeLinks } from '../report'
 import CodePlace from './CodePlace.vue'
 import CopyPrompt from './CopyPrompt.vue'
+import FindingProvenanceBlocks from './FindingProvenanceBlocks.vue'
 import ProseText from './ProseText.vue'
 
 const props = defineProps<{
@@ -39,6 +40,12 @@ const when = computed(() => props.finding.triggering_conditions.join('; '))
     </header>
 
     <div class="max-w-prose space-y-4 text-sm leading-relaxed">
+      <FindingProvenanceBlocks
+        :revision-link="finding.revision_link"
+        :invariant="finding.invariant"
+        :kept-check="finding.kept_check"
+        :links="links"
+      />
       <p class="whitespace-pre-line"><ProseText :text="finding.explanation" /></p>
 
       <dl v-if="when || finding.consequence" class="grid gap-4 sm:grid-cols-2">
