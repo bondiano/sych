@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use reqwest::header::{AUTHORIZATION, HeaderValue};
+use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue, LINK};
 use reqwest::redirect::Policy;
 use reqwest::{Client, Method, Response};
 use serde_json::Value;
@@ -324,6 +324,27 @@ pub(crate) struct ApiReader {
     headers: &'static [(&'static str, &'static str)],
 }
 
+/// One JSON page returned by a read-only REST GET, with whether a `Link` header advertises
+/// another page (`rel="next"`).
+pub(crate) struct JsonPage {
+    pub(crate) body: Value,
+    pub(crate) has_next: bool,
+}
+
+fn has_next_link(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(LINK)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .any(|header| {
+            header.split(',').any(|part| {
+                part.split(';')
+                    .skip(1)
+                    .any(|param| param.trim().eq_ignore_ascii_case("rel=\"next\""))
+            })
+        })
+}
+
 impl ApiReader {
     pub(crate) fn new(
         api_base: &str,
@@ -388,7 +409,7 @@ impl ApiReader {
     }
 
     /// `GET {api_base}{path}`; `path` starts with `/` and carries its own encoding.
-    pub(crate) async fn get(&self, path: &str) -> Result<Value, ScmError> {
+    pub(crate) async fn get_page(&self, path: &str) -> Result<JsonPage, ScmError> {
         let mut req = self
             .http
             .request(Method::GET, format!("{}{path}", self.base));
@@ -418,11 +439,18 @@ impl ApiReader {
             return Err(self.failure(response).await);
         }
 
-        response.json().await.map_err(|e| {
+        let has_next = has_next_link(response.headers());
+        let body = response.json().await.map_err(|e| {
             self.scrub_err(ScmError::new(
                 ScmErrorKind::Transient,
                 format!("{} reply: {e}", self.provider),
             ))
-        })
+        })?;
+        Ok(JsonPage { body, has_next })
+    }
+
+    /// `GET {api_base}{path}`; `path` starts with `/` and carries its own encoding.
+    pub(crate) async fn get(&self, path: &str) -> Result<Value, ScmError> {
+        self.get_page(path).await.map(|page| page.body)
     }
 }
