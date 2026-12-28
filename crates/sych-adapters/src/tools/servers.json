@@ -2,25 +2,25 @@
   "tools": [
     {
       "name": "rust-analyzer",
-      "version": "2026-12-14",
+      "version": "2026-12-28",
       "archive": "gzip",
       "binary": "rust-analyzer",
       "targets": {
         "aarch64-linux": {
-          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-14/rust-analyzer-aarch64-unknown-linux-gnu.gz",
-          "sha256": "f09f3e77c07f928b9dc8d56589fb33104f8fe0a4c2a7ea8cf3984d33f3f34058"
+          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-28/rust-analyzer-aarch64-unknown-linux-gnu.gz",
+          "sha256": "8c44f363581353a47fe8d8f200548ee98526015c9e0d9e40480ef83a434c4a77"
         },
         "x86_64-linux": {
-          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-14/rust-analyzer-x86_64-unknown-linux-gnu.gz",
-          "sha256": "44c2436c03cc11c5d937bcb6724f7af28ee82912bc8dfd40d93d552b4f683584"
+          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-28/rust-analyzer-x86_64-unknown-linux-gnu.gz",
+          "sha256": "2611c78a21cddfc3f7e8755783b1d984b81f4cf23f5cfec70a4f3a0378429578"
         },
         "aarch64-macos": {
-          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-14/rust-analyzer-aarch64-apple-darwin.gz",
-          "sha256": "ee92f8dc78d46b0e8929d18da8184f40f6e839c009a7bc1b64a3d4ad00ee9e4f"
+          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-28/rust-analyzer-aarch64-apple-darwin.gz",
+          "sha256": "556215a084e400e6deb987b8709af36ccc06813c48188e417806e617a211eb44"
         },
         "x86_64-macos": {
-          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-14/rust-analyzer-x86_64-apple-darwin.gz",
-          "sha256": "558f50537c3852ca9f911c08fbc9252def05aedfa45f9c0ad641e93b4eab04db"
+          "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-28/rust-analyzer-x86_64-apple-darwin.gz",
+          "sha256": "5111c8b7c93dffe7e0f6243c8b20ce2991bca8eefd3f2991750be56729fb0444"
         }
       }
     },
@@ -50,25 +50,25 @@
     },
     {
       "name": "pnpm",
-      "version": "12.30.1",
+      "version": "12.31.0",
       "archive": "tar-gzip",
       "binary": "package/pnpm",
       "targets": {
         "aarch64-linux": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.linux-arm64/-/exe.linux-arm64-12.30.1.tgz",
-          "sha256": "97778eb737c7425ee4a3637d9e83ab9b1631cfd471efd68debd3fef686fac200"
+          "url": "https://registry.npmjs.org/@pnpm/exe.linux-arm64/-/exe.linux-arm64-12.31.0.tgz",
+          "sha256": "3e3801d54c2b399160a7c10ebdcaccc5d7ed2a4ccd97140b2546d1ed48285a73"
         },
         "x86_64-linux": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.30.1.tgz",
-          "sha256": "a380c12cb70d0f40b1e632ca1d19d9c1be6b95bfa885df284e11b3e04c9eeeef"
+          "url": "https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.31.0.tgz",
+          "sha256": "00ba7af7b68c4d5ad38960cfd746c41b543991542e1c3462a0fc83e0aefd926a"
         },
         "aarch64-macos": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.darwin-arm64/-/exe.darwin-arm64-12.30.1.tgz",
-          "sha256": "ed0d5ef388322b6a985a89ca491e25e215942fdc2c313a00f5f8de15680f8274"
+          "url": "https://registry.npmjs.org/@pnpm/exe.darwin-arm64/-/exe.darwin-arm64-12.31.0.tgz",
+          "sha256": "169f92cff14d7633b832e7719d1c5218371d0581e9d6b3e18f2773dfb8abd5f3"
         },
         "x86_64-macos": {
-          "url": "https://registry.npmjs.org/@pnpm/exe.darwin-x64/-/exe.darwin-x64-12.30.1.tgz",
-          "sha256": "b1ed56ad52855123de5bf7104742918da116e6fa49feae520eeaa60a72fa8e7a"
+          "url": "https://registry.npmjs.org/@pnpm/exe.darwin-x64/-/exe.darwin-x64-12.31.0.tgz",
+          "sha256": "785f30f35abc108aeb4455438e6f114d64575a63a4fccbd81e813d8095dbca05"
         }
       }
     },

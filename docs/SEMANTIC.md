@@ -25,21 +25,21 @@ Kubernetes schemas, are checked for their repository's health only.
 
 | Language | Server | Version selection | Platforms |
 |---|---|---|---|
-| Rust | rust-analyzer `2026-12-14` (GitHub release) | the single pinned one | linux, macos × x86_64, aarch64 |
+| Rust | rust-analyzer `2026-12-28` (GitHub release) | the single pinned one | linux, macos × x86_64, aarch64 |
 | TS/JS/React | TypeScript 7 native `tsc --lsp --stdio` (npm `@typescript/typescript-<platform>`) | exact `typescript` version from `pnpm-lock.yaml` (all importers, multi-document pnpm 11+) or `package-lock.json` | same |
 | Go | gopls `v0.25.0`, built with the pinned Go `1.27.5` (go.dev/dl, SHA-256) | the single pinned one | same |
 | Python | ty `1.5.0` `ty server` (GitHub release, musl on Linux) with `untrustedWorkspace: true`, plus the syntax facts below | the single pinned one | same |
 
-Linters are pinned the same way (GitHub release, SHA-256 from the release digest): ruff `0.17.8`, oxlint `1.98.0`, sqruff `0.45.0`,
-squawk `2.75.0` (raw binary), vacuum `0.43.2`, oasdiff `1.46.0`, mago `1.67.0`, jarl `0.7.1`, clj-kondo `2026.12.07`,
-arbitre `3.1.0`, zizmor `1.33.1`, hadolint `2.17.0` (raw binary), shellcheck `0.12.0` (`.tar.xz`), kubeconform `0.8.0`,
-agnix `0.66.2` (no Intel macOS build: `UNSUPPORTED` there), ast-grep `0.51.4` (zip), easement `0.11.4` (`.tar.xz`); see
+Linters are pinned the same way (GitHub release, SHA-256 from the release digest): ruff `0.17.8`, oxlint `1.100.0`, sqruff `0.45.0`,
+squawk `2.77.0` (raw binary), vacuum `0.44.0`, oasdiff `1.46.0`, mago `1.73.0`, jarl `0.7.1`, clj-kondo `2026.12.07`,
+arbitre `3.2.0`, zizmor `1.33.1`, hadolint `2.18.0` (raw binary), shellcheck `0.12.0` (`.tar.xz`), kubeconform `0.8.0`,
+agnix `0.68.0` (no Intel macOS build: `UNSUPPORTED` there), ast-grep `0.51.4` (zip), easement `0.11.4` (`.tar.xz`); see
 [Pinned linters](#pinned-linters).
 kubeconform validates against the standalone-strict JSON schemas of Kubernetes `1.35.12` from
 `yannh/kubernetes-json-schema` at a fixed commit, one file per kind, each pinned in a Sych-owned
 [`sha256sum` list](../crates/sych-adapters/src/tools/kubernetes-schemas.sha256) (`archive: file-list`; `sha256` is the list's). easement's indexers: Node `26.15.1` (`.tar.xz`, SHA-256 from the release `SHASUMS256.txt`),
 scip-python `0.6.8` (the npm tarball, a self-contained bundle), scip-typescript `0.6.2` (installed by the pinned pnpm
-`12.30.1` from a Sych-owned [lockfile](../crates/sych-adapters/src/tools/npm/scip-typescript/pnpm-lock.yaml) that holds the
+`12.31.0` from a Sych-owned [lockfile](../crates/sych-adapters/src/tools/npm/scip-typescript/pnpm-lock.yaml) that holds the
 integrity of every package, scripts off; `sha256` is the lockfile's) and scip-go `0.2.10` (built with the pinned Go, like gopls).
 
 gopls is not published as binaries, hence `archive: go-module`: Sych downloads the pinned Go, verifies the `h1:`
@@ -127,7 +127,7 @@ installation for each side separately, before the server starts:
 - docker: `--rm --cap-drop ALL --read-only --security-opt no-new-privileges`, the same set of mounts, the uid
   of the workspace owner. Rust is not installed via docker (the host toolchain does not work in the image) — the next
   backend or the policy applies.
-- `build_configuration.dependencies` shows the outcome (`installed (bwrap, pnpm 12.30.1, scripts off)`,
+- `build_configuration.dependencies` shows the outcome (`installed (bwrap, pnpm 12.31.0, scripts off)`,
   `fetched (bwrap, sych CARGO_HOME)` or `not installed`). A degraded result is not cached.
 
 Regardless of installation, `.cargo/config*` and `rust-analyzer.toml` are not written to the workspace (they can define
