@@ -4,6 +4,97 @@ All notable changes to Sych are recorded here. The project follows
 [Semantic Versioning](https://semver.org/); before 1.0 a minor release may
 change CLI flags, JSON schemas, or the database schema.
 
+## 0.5.0 — 2026-12-28
+
+The fourth public release: configurable reviewer panels with evidence-over-voting
+aggregation, bounded deployment/observability context, strict CI evidence reuse,
+business-invariant verification, explicit task requirements and head-blind
+executable expectations, revision continuity and cross-PR tracked findings,
+base-vs-head runtime observations with multi-round stability classification,
+typed HTTP/SQL/functional/browser checks, kept regression checks, reproducible
+runtime environments with isolated worker pools, full Web UI & offline HTML
+report coverage, stage-isolated quality evaluation in CI, and updated pinned
+tools and dependencies.
+
+### Added
+
+- **Related `HEAD` source from the project index (#341).** Attaches bounded
+  caller and dependency excerpts from unchanged production files near changed
+  hunks while keeping required diff spans first and preserving gap semantics.
+- **Reviewer panel and evidence-over-voting aggregation (#342, ADR 0002).**
+  Runs discovery across a configured panel of independent model members under
+  bounded budgets and merges candidates by overlap and evidence strength rather
+  than majority voting.
+- **Deployment and observability context (#343, ADR 0003).** Attaches bounded,
+  redacted deployment topology, SLO/alerting definitions, and observability
+  links (`run-facts` and `report-view` schemas) and surfaces them in the Web UI
+  and offline HTML report.
+- **Normalized CI checks and strict evidence reuse (#359, ADR 0004).**
+  Normalizes CI suites/artifacts strictly bound to the reviewed SHA so stale or
+  foreign-commit outputs cannot satisfy obligations.
+- **Business-invariant pass and focused verification (#360, ADR 0005).** Adds a
+  bounded domain-invariant discovery and focused verification pass with explicit
+  provenance and severity calibration.
+- **Stage-isolated quality evaluation in CI (#373).** Measures review quality
+  per stage (`verification`, `deduplication`, `expectations`,
+  `revision-continuity`) on scripted offline fixtures gated in CI
+  (`eval-quality.yml`) plus optional spend-capped scheduled live runs.
+- **Base-vs-head runtime observations and stability classifier (#374, #375).**
+  Compares structured runtime observations across `DIFF_BASE` and `HEAD` with
+  cooperative cancellation and multi-round classification (`ConfirmedRegression`,
+  `StableEqual`, `Flaky`, `Inconclusive`).
+- **Kept regression checks (`kept_checks`) and Web UI (#376, #387).** Persists
+  and replays confirmed regression scenarios per repository with
+  `/v1/repositories/{id}/kept-checks`, `/v1/kept-checks/{check_id}/retire`, and
+  a Kept Checks dashboard page.
+- **Typed HTTP, read-only SQL, and functional checks (#377).** Adds sandboxed
+  execution backends for typed HTTP assertions, read-only SQL queries, and
+  functional scenarios.
+- **Explicit task requirements and head-blind expectations (#378, #379).**
+  Checks changes against explicit task requirements and derives head-blind
+  executable expectations before seeing the implementation diff.
+- **Revision continuity and traced advice regressions (#381).** Explains when a
+  new revision revises prior advice or reintroduces a traced defect, surfacing
+  continuity banners in the Web UI and offline HTML report.
+- **Rule drafts from GitHub review comments (#382) and cross-PR tracked
+  findings (#383).** `sych config learn` clusters recurring human GitHub review
+  comments into validated `.sych/` rules; the server tracks unresolved defects
+  across merged PRs and verifies later fixes.
+- **Isolated Playwright browser checks and Run Detail artifacts (#384, #390).**
+  Runs isolated `DIFF_BASE`/`HEAD` browser checks with credential redaction,
+  retention-aware artifact storage (`GET /v1/runs/{id}/browser-artifacts/{id}`
+  with sandbox CSP headers and `GET /v1/runs/{id}/runtime`), and Run Detail UI.
+- **Reproducible runtime environments, isolated worker pools, and Admin UI
+  (#385, #388).** Adds environment templates, worker registration/heartbeat,
+  lease-based isolated dispatch, drain/revoke controls, Admin UI panels for
+  Workers/Environments/Assignments, and `docs/RUNTIME_WORKERS.md`.
+- **Expanded Web UI and offline HTML report sections (#390, #392).** Renders
+  requirements/expectations, revision continuity, business-invariant provenance,
+  kept-check replays, runtime observations, browser artifacts, and deployment
+  context in the dashboard and single-file `report.html`.
+- **OpenCode Go reasoning effort (#380).** Forwards profile `reasoning_effort`
+  (including `max`, restricted to OpenCode Go) while leaving unset profiles
+  unchanged.
+
+### Changed
+
+- **Pinned tools refreshed (#320, #389).** Bumped 9 pinned tools (`agnix 0.68.0`,
+  `arbitre 3.2.0`, `hadolint 2.18.0`, `mago 1.73.0`, `oxlint 1.100.0`,
+  `squawk 2.77.0`, `vacuum 0.44.0`, `pnpm 12.31.0`, `rust-analyzer 2026-12-28`).
+- **Dependencies and TypeScript 7.1.2 (#358, #386).** Upgraded `web/` to
+  TypeScript 7.1.2 and updated Cargo/web/site packages, clearing all lockfile
+  security advisories (#293).
+- **Offline HTML template cap (#392).** Raised raw template budget from 320 KiB
+  to 350 KiB (brotli stays under 95 kB) for the new review sections.
+- **Docs and Starlight site sync (#391).** Synced `docs/ru/` and `site/` with
+  `RUNTIME_WORKERS.md`, ADRs `0002`–`0005`, and all post-`0.4.0` docs (41 pages).
+
+### Fixed
+
+- **Architecture indexing (#340) and Homebrew tap (#339).** Handled missing
+  `tsconfig` `extends`, empty manifest dirs, and `scip-typescript` stdout
+  errors; switched `homebrew.yml` to `HOMEBREW_TAP_KEY` SSH deploy key.
+
 ## 0.4.0 — 2026-12-19
 
 The third public release: model-backed whole-project reviews (`--project`,
@@ -15,169 +106,76 @@ calibrated rule suggestions, and updated pinned linters and language servers.
 ### Added
 
 - **Whole-project review (`sych review --project`, `--continue`, `--compare`,
-  `budgets.project`).** Reviews the whole `HEAD` instead of a diff: runs
-  architecture checks on every project (projects past
-  `tooling.indexers.max_projects` are named gaps, in change reviews too),
-  pinned linters in batches of up to 200 files, secret scanning, and — when a
-  model route is configured (`--models fake` keeps the free static-only run) —
-  model-backed review under `budgets.project` (`$1.50`, 48 attempts, `1_280_000`
-  in / `360_000` out tokens, 4 parallel calls, `1_200 s` deadline, integrated
-  with `--estimate` and confirmation). Deterministic risk + breadth selection
-  picks up to 8 files per run (90-day Git churn/fixes, free findings, SCIP
-  fan-in/tests, size; covering top-level crates/packages first, excluding
-  vendored/generated/secret/`review.fixture_paths` files and listing the rest as
-  `PROJECT_UNSELECTED`), feeds full `HEAD` files (`SeedMode::WholeFile`,
-  32 000-byte per-unit budget) into `project_discovery@1` + `verify@10`, and
-  groups verified findings and static counts via bounded `project_synthesis@1`
-  without affecting `recommendation` or `coverage`. `--continue [RUN]` extends a
-  prior run to unselected files while carrying forward completed unchanged files
-  and retrying stopped units. Each run compares against the previous project
-  review with the same `--path` filters (or `--compare RUN`) by fingerprint into
-  `NEW`, `REMAINING`, `FIXED`, and `NOT_COMPARABLE` (never marking excluded or
-  unreviewed files `FIXED`) across `review.json`, `report-view`, terminal,
-  Markdown, and offline HTML reports.
+  `budgets.project`).** Reviews whole `HEAD` with architecture checks, batched
+  pinned linters, secret scanning, and model-backed analysis under
+  `budgets.project` (risk + breadth selection up to 8 files per run,
+  `project_discovery@1` + `verify@10`, and bounded `project_synthesis@1`).
+  `--continue [RUN]` extends prior runs to unselected files; `--compare RUN`
+  tracks `NEW`, `REMAINING`, `FIXED`, and `NOT_COMPARABLE` findings across
+  `review.json`, `report-view`, Markdown, and HTML reports.
 
-- **`sych config bootstrap`.** Generates an initial `.sych/` policy from `HEAD`
-  Git blobs (never the working tree). The static pass runs without a model
-  (review profiles for migrations/Terraform/Kubernetes, `fixture_paths`,
-  `schema_lint`, `deploy.yaml` stub, and an inventory of rules already enforced
-  by Cargo, clippy, ESLint, oxlint, and golangci-lint); with a model, one
-  `budgets.config_bootstrap` call reads `AGENTS.md`, `CLAUDE.md`, Copilot/Cursor
-  rules, `CONTRIBUTING.md`, and ADRs as redacted data, turns covered built-in
-  `SEC-*`/`ARCH-*`/`DB-*`/generic checks on, drops linter-covered rules, and
-  emits at most 15 validated rules/effects with `# source:` comments (`--write`,
-  `--force`, `--estimate`).
+- **`sych config bootstrap`.** Generates `.sych/` policy from `HEAD` Git blobs
+  (static pass for profiles, `fixture_paths`, `schema_lint`, `deploy.yaml`, and
+  linter inventory; model pass under `budgets.config_bootstrap` reading
+  `AGENTS.md`/`CLAUDE.md`/ADRs as redacted data and emitting up to 15 validated
+  rules/effects with `# source:` comments).
 
-- **Review depth routing (`review_depth`).** `.sych/config.yaml` (read strictly
-  from the target tip) routes each change to `fast_static`, `standard`, or
-  `deep_verification` by target/head branch, risk classes, paths, diff size, and
-  explicit cost/attempt budgets bounded by server limits; downgrades cleanly
-  with `BUDGET_EXHAUSTED` and named skipped checks when remaining budget cannot
-  cover verification, surfacing the routing decision in `review.json`, Markdown,
-  SARIF, and HTML reports.
+- **Review depth routing (`review_depth`).** Target-tip `.sych/config.yaml`
+  routes changes to `fast_static`, `standard`, or `deep_verification` by branch,
+  risk, paths, diff size, and budgets, downgrading cleanly with
+  `BUDGET_EXHAUSTED` and named skipped checks.
 
 - **Multi-angle defect hunting and gap-sweep prompts.** `discovery@13`,
   `review@13`, `risk_audit@11`, `discovery_expansion@5`, and `verify@10` add
-  five structured correctness checks (line-by-line diff/enclosing function,
-  removed/moved-code invariants, cross-file caller/callee contract tracing via
-  typed `context_requests`, language pitfalls, and wrapper/proxy/cache
-  delegation), gap-sweep expansion rounds, rare-trigger severity calibration,
-  and deduplication of repeated mistakes.
+  five structured correctness checks, gap-sweep expansion rounds, rare-trigger
+  severity calibration, and duplicate deduplication.
 
 - **Base-revision error-handling contract review (`ERROR-CONTRACT`).** Detects
-  error fallbacks and swallowed errors in modified Rust, TypeScript/JavaScript,
-  and Python code; collects bounded `ErrorContractFacts` from Git objects alone
-  (enclosing `DIFF_BASE`/`HEAD` functions, docs, propagation cues, and LSP or
-  bounded literal-search callers marked `LSP_UNAVAILABLE`); keeps lint, CI, and
-  contract evidence strictly separate; and runs `error_contract@1` under
-  `ReviewProfile::Correctness` (configurable from target-tip `error_contracts.*`,
-  zero extra calls on unrelated PRs), naming the specific error-path test needed
-  when evidence is missing.
+  error fallbacks and swallowed errors in Rust, TS/JS, and Python; collects
+  bounded `ErrorContractFacts` from Git objects alone; and runs
+  `error_contract@1` under `ReviewProfile::Correctness`.
 
-- **Dismissal memory across PRs and `sych config learn`.** Server reviews see
-  recent `FALSE_POSITIVE` dismissals with rationale from merged changes over the
-  last 30 days on the unit's files as low-trust prompt data checked against
-  `HEAD` (never auto-dismissing or unblocking; `WONT_FIX` stays per-change).
-  `sych config learn` clusters settled ruleless findings across at least
-  `--min-occurrences` and two changes and proposes validated `.sych/` rules or
-  effects under `budgets.config_learn` (`--write` appends them).
+- **Dismissal memory across PRs and `sych config learn`.** Server reviews pass
+  recent merged `FALSE_POSITIVE` dismissals (30 days) as low-trust prompt data
+  verified against `HEAD`; `sych config learn` clusters recurring ruleless
+  findings into validated `.sych/` rules under `budgets.config_learn`.
 
-- **Project ast-grep rules and Python model-loading shapes.** When the target
-  branch has an `sgconfig.yml`, the pinned ast-grep runs its rules on the
-  changed files; the rules are read from the target branch only, so a change
-  that edits them is checked by the old ones, with a limitation naming the
-  edited files. Python syntax facts gain `unsafe_model_load` (`torch.load`
-  without `weights_only=True`, Bandit B614), `unpinned_model_download` (a
-  Hugging Face download without a commit `revision`, B615) and `no_op_rethrow`
-  (a last `except` that only re-raises); on changed lines they refute.
+- **Project ast-grep rules and Python model-loading shapes.** Runs pinned
+  `ast-grep` rules from target-tip `sgconfig.yml` on changed files (recording
+  edited rule files as a limitation). Python syntax facts add
+  `unsafe_model_load` (B614), `unpinned_model_download` (B615), and
+  `no_op_rethrow`.
 
-- **More pinned linters.** hadolint for Dockerfiles, shellcheck for shell
-  scripts, kubeconform for Kubernetes manifests (offline, against pinned
-  schemas of Kubernetes 1.35; a kind without a schema is a named gap), agnix
-  for agent instructions, skills and plugin files, and arbitre (formerly
-  jactionlint) in place of actionlint for workflows, composite actions and
-  `dependabot.yml`. Where arbitre and zizmor report the same rule on the same
-  line, zizmor's finding is kept. agnix has no Intel macOS build and reports
-  `UNSUPPORTED` there.
+- **More pinned linters.** Added hadolint, shellcheck, offline kubeconform
+  (Kubernetes 1.35 schemas), agnix, and arbitre (replacing actionlint; zizmor
+  wins overlaps).
 
-- **Plugin and install on the local defaults.** The Claude Code plugin's
-  `/sych:review` runs a bare `sych review` (with `--worktree` on request),
-  estimates before any paid call and writes the report bundle; the new
-  `/sych:fix` follows the run's `fix-brief.md` with consent at each step.
-  `--out-dir` now ignores a directory it creates, as `.sych-output/` does.
-  Publishing a release updates the Homebrew formula in `bondiano/homebrew-tap`,
-  and `cargo binstall --git https://github.com/bondiano/sych sych-app` takes
-  the release archive.
+- **Plugin, install, and schema exclusion expiry.** Claude Code plugin adds
+  `/sych:review` and `/sych:fix`; releases update `bondiano/homebrew-tap` and
+  support `cargo binstall`; `.sych/schema-lint.yaml` exclusions support
+  `expires_at` (`DB-EXPIRED-EXCLUSION`).
 
-- **Review dates on schema exclusions.** An exclusion in
-  `.sych/schema-lint.yaml` may carry `expires_at`. Once it passes, the
-  exclusion stops applying, the finding it hid comes back, `sych schema check`
-  exits 1 and names it, and `sych review` raises `DB-EXPIRED-EXCLUSION`.
-  Exclusions without a date work as before.
+- **First-run setup (`sych setup`) and GitLab targets.** `sych setup` writes a
+  personal single-model config and runs a one-call probe (loopback
+  `openai_compatible` endpoints may omit `api_key_env`). `sych review` accepts
+  GitLab MR, branch, and comparison URLs (`GITLAB_TOKEN`, `glab`, or anonymous).
 
-- **First-run setup.** `sych setup` writes the personal config for one model
-  (OpenRouter, OpenCode Go, a ChatGPT or GLM Coding Plan subscription, or a
-  local OpenAI-compatible server with a zero price card) with one profile on
-  every role and as `default_models`, plus the price catalog it needs. It asks
-  on a terminal and takes flags for scripts, writes only variable names, keeps
-  an existing file unless `--force` (then with a backup), and ends with a
-  one-call model check after saying what it costs. An `openai_compatible`
-  provider on a loopback `http://` endpoint may now leave out `api_key_env`.
+- **Cheap re-review, cost preview (`--estimate`), and calibrated rule
+  suggestions.** Local re-reviews reuse unchanged task answers from the latest
+  branch run (`--fresh` / `--parent RUN`); `--estimate` prints cost ceilings
+  and confirms above `confirm_above_micro_usd`; rule suggestions track
+  `findings.rule_version` with `PROMOTE`, `DEMOTE`, and `RETIRE`.
 
-- **GitLab targets.** `sych review` takes a GitLab merge request, branch or
-  comparison URL (gitlab.com or self-managed, nested groups included) with
-  `GITLAB_TOKEN`, `glab` or anonymous access; the MR description becomes the
-  intent, fork heads never run, and reports link excerpts to GitLab blobs and
-  name the request `!N` (`GROUP/PROJECT!N` in the HTML report).
-
-- **Cheap re-review.** A local review reuses the model answers of the latest
-  completed run of the same branch for every task whose input did not change,
-  and shows the reused answers and the money not spent again; `--fresh`
-  reuses nothing and `--parent RUN` picks the run. Local changes are now keyed
-  by their pinned target and head refs, so each branch is its own change and
-  existing local stores start new changes.
-
-- **Cost preview.** `sych review --estimate` plans the review and prints its
-  upper bound of calls, tokens and money, then stops before the first model
-  call with no run stored. On a terminal, a review whose money ceiling is over
-  `confirm_above_micro_usd` (ten cents by default) asks first; `--yes` skips
-  the question, and without a terminal it never asks.
-
-- **Calibrated rule suggestions.** A run records the version of the rule
-  behind each finding, and suggestions count only the findings of a rule's
-  current version, so bumping `version` starts the count afresh. Unjudged
-  findings of merged pull requests count too: `RESOLVED` for the rule, left
-  `OPEN` half against it. A noisy directory gets an exception without a
-  repository-wide `DEMOTE`; `PROMOTE` proposes requiring a proven optional
-  invariant and `RETIRE` removing a preference people mostly reject. A
-  database migration adds `findings.rule_version`.
-
-- **Pinned tool freshness refresh.** Updated all 28 pinned language servers,
-  linters, and SCIP indexers across `servers.json`, `pinned.json`,
-  `custom-rules.json`, and `indexers.json` to current stable releases (migrating
-  `jactionlint` to `arbitre 3.1.0`), adding a weekly freshness check workflow.
+- **Pinned tool freshness refresh.** Refreshed all 28 pinned tools and added a
+  weekly freshness check workflow.
 
 ### Fixed
 
-- **Prevent `ETXTBSY` during concurrent pinned tool installs.** `ToolCache::install`
-  now detaches unpacked Unix executables through a short-lived child `cp`
-  process before renaming into the cache, preventing Linux `Text file busy`
-  failures when sibling threads fork concurrently.
-
-- **Architecture index cache keys by target.** Cached SCIP architecture indexes
-  are now keyed by the target they were built for so cross-target runs do not
-  reuse mismatched indexes.
-
-- **The model probe writes to the review store.** With the personal config,
-  `sych doctor` and `--probe-model` use the store a bare `sych review` uses
-  instead of a `.sych-data` directory next to the config; the ChatGPT
-  sign-in's `.host` file is now owner-only (`0600`) like the token file.
-
-- **A long PR summary is split, not cut.** A summary over GitHub's comment
-  limit continues in further comments (`part i/N`, each with its own marker)
-  instead of hiding most unknowns behind "N more not shown"; a later shorter
-  revision rewrites the parts it no longer needs. A summary that fits stays
-  one comment, unchanged.
+- **Concurrent tool installs (`ETXTBSY`), target-keyed architecture cache,
+  model probe store, and split PR summaries.** Detached Unix executables before
+  cache rename; keyed SCIP cache by target; aligned `sych doctor` /
+  `--probe-model` store paths and `0600` `.host` permissions; split oversized
+  PR summaries into `part i/N` comments.
 
 ## 0.3.0 — 2026-12-02
 
