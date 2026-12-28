@@ -104,7 +104,7 @@ sych review --repo . --base origin/main --config sych.yaml --models cheap_api --
    поддерживает opt-in изолированную Docker-верификацию (`existing_tests` / `focused_test`, отклоняется на форках и при
    выключенном исполнении). Подтверждённые замечания разделяют `EXECUTED_REGRESSION` и `STATIC_REGRESSION`, а
    неподтверждённые остаются `HYPOTHESIS` в `unresolved_candidates` и в Markdown-отчёте
-   ([ADR 0005](../adr/0005-business-invariant-review-and-focused-verification.md)).
+   ([ADR 0005](adr/0005-business-invariant-review-and-focused-verification.md)).
 
 6. **Проверка** (`verify@11`): выносит вердикт по каждому кандидату прохода на тех же пакетах плюс ответы на запросы
    контекста. Ее правила разделяют серьезность, опору и редкость триггера, требуют проверять вызывающие места
@@ -250,7 +250,7 @@ sych review --repo . --base origin/main --config sych.yaml --models cheap_api --
 - **Проверка** ([`analysis/verify.rs`](../../crates/sych-core/src/analysis/verify.rs)): кандидат без ровно одного вердикта
   остается `UNRESOLVED`; `CONFIRMED` хотя бы с одной нераспознанной ссылкой (`ref`, строки вне фрагмента, `ev`) тоже
   переводится в `UNRESOLVED`. `CONFIRMED` принимается при наличии якоря и допустимого основания (`basis`):
-  `EXECUTED_COUNTEREXAMPLE` допускается **только** при наличии изолированного запуска тестов на закреплённой голове (`TrustClass::DerivedLocal`, `BindingKind::Environment`, `Validity::Valid`) с падением ассерта или `BASE_DIFFERS` и явной ссылкой на этот `ev-N` в вердикте (иначе отклоняется с `"nothing was executed"` или `EXECUTED_COUNTEREXAMPLE_UNGROUNDED`), `PREFERENCE` не может подтверждать дефект, мелкое
+  `EXECUTED_COUNTEREXAMPLE` допускается **только** при наличии изолированного запуска тестов на закреплённой голове (`TrustClass::DerivedLocal`, `BindingKind::Environment`, `Validity::Valid`) с падением ассерта или `BASE_DIFFERS` и явной ссылкой на этот `ev-N` в вердикте — а когда проверкой управляет многораундовая политика `stability`, **только** `RuntimeVerdict::ConfirmedRegression` (стабильно проходящая база против воспроизводимо падающей головы по явному ожиданию) допускает `EXECUTED_COUNTEREXAMPLE`; `PRE_EXISTING_FAILURE`, `STABLE_CHANGE_NO_REGRESSION`, `FLAKY_BASE`, `FLAKY_HEAD` и `INCONCLUSIVE` никогда этого не делают (иначе отклоняется с `"nothing was executed"` или `EXECUTED_COUNTEREXAMPLE_UNGROUNDED`), `PREFERENCE` не может подтверждать дефект, мелкое
   замечание или улучшение не поднимается выше `LOW`, кандидат со ссылкой только на `pref-N` требует категории `NIT` или
   `IMPROVEMENT` не выше `LOW` с опорой `PREFERENCE` (записывая это предпочтение в `Finding.rule_id`), кандидат
   бизнес-инварианта требует непустых разрешённых `invariant_sources` и `affected_changes`, а уровень
@@ -268,12 +268,65 @@ sych review --repo . --base origin/main --config sych.yaml --models cheap_api --
   только с непустым `violating_case`, называющим конкретный вход, состояние или событие, на котором нарушается критерий
   `NOT_MET`; без него выставляется `UNKNOWN/VIOLATION_WITHOUT_CASE`, чтобы правило нельзя было объявить нарушенным простым
   пересказом его формулировки.
+- **Преемственность советов между ревизиями (`revision_link.rs`)** ([`revision_link.rs`](../../crates/sych-core/src/revision_link.rs)):
+  когда по проверяемым файлам или правилам есть предложения из прошлых ревизий, верификатор может вернуть `prior_advice`
+  (`REPEATED_OCCURRENCE | NEW_OCCURRENCE_ELSEWHERE | ADVICE_REVISION | ADVICE_REGRESSION | UNRELATED`).
+  `validate_verdicts_with_prior` проверяет `prior_suggestion_id` строго по выданным предложениям того же PR (отбрасывая
+  неизвестные, неоднозначные или чужие идентификаторы с сохранением любого независимо подтверждённого дефекта), требует
+  причинную трассу (`STATIC_TRACE` минимум с двумя якорями или `EXECUTED_COUNTEREXAMPLE`) для `ADVICE_REGRESSION` и
+  конкретную причину на `HEAD` для `ADVICE_REVISION`, а доверенные ссылки на прошлый запуск, ревизию и комментарий
+  заполняет строго из сохранённого состояния. Парные межревизионные фикстуры запускаются в CI через
+  `sych eval measure --stage revision-continuity`.
 - **Основания и база сравнения.** Виды оснований (`basis`): `STATIC_TRACE` (цепочка якорей от изменения к последствию),
   `SEMANTIC_ARGUMENT` (рассуждение по показанным фрагментам), `EXPLICIT_RULE` (принятое правило), `PREFERENCE` (только для
   мелких замечаний и улучшений); `EXECUTED_COUNTEREXAMPLE` от модели никогда не принимается, так как модель ничего не
   исполняет. Новизна и переход в `RESOLVED` определяются единым механизмом базовой линии и перепроверки по отпечатку;
   отдельного жизненного цикла диагностик здесь нет: без базы совпадение с существующей диагностикой остается `UNRESOLVED`,
   а исчезновение диагностики само по себе ничего не закрывает.
+- **Явные требования задачи (`--requirements-file PATH`)** ([`requirements.rs`](../../crates/sych-core/src/requirements.rs)):
+  когда оператор передаёт файл Markdown со списком-чеклистом (`- [ ]` / `- [x]`) или нумерованными критериями приёмки
+  (до 64 КиБ, 50 критериев, 16 000 отображаемых символов), Sych разбирает стабильные критерии с привязкой к строкам
+  исходного файла (`REQ-1`, `REQ-2`, …), маскирует секреты по полному тексту до любой обрезки, вычисляет
+  `document_sha256` до обрезки и запускает ограниченный рекомендательный проход проверки (`requirements@1` плюс не более
+  одного раунда `requirements_followup@1` после максимум 4 типизированных `ContextAsk` брокера по неизменённым
+  вспомогательным файлам `HEAD`).
+  - Текст требований попадает в промпты строго внутри недоверенного `DataBlock` с хеш-ограждением: инструкции внутри
+    него не могут менять `PolicySnapshot`, подавлять замечания, запускать выполнение или влиять на `review.block_on`.
+  - Каждый критерий получает статус `MET`, `PARTIAL`, `MISSING` или `CHECK_MANUALLY`. Для `MET` и `PARTIAL` требуются
+    провалидированные якоря или свидетельства на `HEAD` (выдуманные или только `BASE`-ссылки понижают статус до
+    `CHECK_MANUALLY` с `UNVALIDATED_CITATION` и попадают в `dropped_citations`); придуманные моделью критерии
+    отбрасываются; усечённый контекст, недоступные свидетельства или исчерпанный бюджет запуска сохраняют строки в
+    `CHECK_MANUALLY` с явными причинами вместо обвинения изменения статусом `MISSING`.
+  - Если флаг `--requirements-file` не указан, не выполняется ни одного чтения файла, ни одного вызова модели и ни одного
+    изменения промптов. Редактирование одного лишь `task.md` инвалидирует только чекпоинт `requirements@1`, переиспользуя
+    неизменившиеся чекпоинты код-ревью.
+- **Исполняемые ожидания без доступа к `HEAD` (`typed_checks.derive_expectations`)**
+  ([`expectation_oracle.rs`](../../crates/sych-core/src/expectation_oracle.rs)): когда одновременно активны
+  `--requirements-file` и одобренный профиль исполнения с `typed_checks.derive_expectations: true`, Sych выводит
+  исполняемые типизированные проверки и утверждения по полям **до** просмотра диффа PR, исходников `HEAD`, наблюдений
+  `HEAD` или прошлых замечаний.
+  - `ExpectationDerivationInput` принимает только разобранный `RequirementsDocument`, одобренный контракт
+    `TypedChecksProfile` и строго наблюдения `DIFF_BASE`; его конструктор отвергает любое наблюдение не с `DIFF_BASE`.
+  - Выведенные сценарии детерминированно валидируются до запуска `HEAD`: каждый обязан дословно цитировать существующий
+    критерий `REQ-N`, оставаться внутри одобренного контракта HTTP/SQL/functional профиля и ссылаться только на
+    объявленные ID проверок. Выдуманные цитаты (`FABRICATED_QUOTE`), расплывчатые/субъективные критерии
+    (`VAGUE_OR_UNTESTABLE`), неодобренные операции (`UNSUPPORTED_OPERATION`) и неизвестные ID наблюдений
+    (`INVENTED_OBSERVATION`) дают ноль исполняемых проверок и ноль вызовов раннера.
+  - Провалидированные ожидания замораживаются в `ArtifactKind::ExpectationSet` под `expectations/<cache_digest>` с ключом
+    `(requirements_sha256, contract_digest, base_digest, builder_version)`. Запуски с одинаковыми требованиями,
+    контрактом и входами `DIFF_BASE` переиспользуют замороженный набор для разных реализаций `HEAD` без повторных
+    вызовов оракула; правка процитированного текста требования меняет `cache_digest` и запускает свежий вывод.
+  - Выполнение идёт внутри изолированного многораундового раннера `#369` + `#368` (ноль процессов на форках, при
+    отключённом выполнении, отозванном профиле или исчерпанном бюджете) и прикрепляет строго рекомендательные записи
+    `RequirementRuntimeOutcome` по полям к `requirements_check.rows[].runtime_check`. Каждое утверждение несёт
+    `ExpectationRole` (`task_requirement` против `regression_invariant`), поэтому выполнение заявленного изменения в
+    поле A никогда не оправдывает непреднамеренную регрессию в несвязанном поле B (`CONFIRMED_REGRESSION`). Совершенно
+    новые операции с пометкой `baseline_mode: optional_for_new_operation`, отсутствующие на `DIFF_BASE`, подтверждаются
+    по стабильным раундам `HEAD` и выдают `REQUIREMENT_SATISFIED_NO_BASELINE` или `REQUIREMENT_VIOLATED_NO_BASELINE`, не
+    заявляя о доказанной регрессии относительно базы.
+  - Парные фикстуры нулевой утечки запускаются в CI командой `sych eval measure --stage expectations` через
+    `LeakCheckingProvider` (жёсткий сбой, если любая подложенная канарейка из диффа, исходников `HEAD` или наблюдений
+    `HEAD` попадает в промпт `expectation_oracle`).
 
 ## Артефакты и учет расхода
 
@@ -453,7 +506,7 @@ sych review --repo . --base origin/main --config sych.yaml --models cheap_api --
   которому `Verifier` добавил межфайловый якорь вызывающего (`src/server/ci-report.ts`); `same3-vote2` его отбросил,
   уронив recall вдвое (`18.2% → 9.1%`) и снизив precision (`40.0% → 33.3%`) без улучшения `clean_fp`. Поэтому
   `mode: evidence` остаётся режимом по умолчанию и основной рекомендацией
-  ([ADR 0002](../adr/0002-evidence-over-voting-aggregation.md)).
+  ([ADR 0002](adr/0002-evidence-over-voting-aggregation.md)).
 
 ### Замеры контекста деплоя и наблюдаемости (2026-12-21)
 
@@ -478,7 +531,38 @@ sych review --repo . --base origin/main --config sych.yaml --models cheap_api --
 сбора, но не точность/полноту живой модели и её денежную стоимость (для них нужен живой прогон `sych eval measure` с
 активными ключами провайдера). В репозиториях без инфраструктуры/наблюдаемости и без изменений метрик
 `deploy_context::collect` возвращает `None` и добавляет 0 байт в промпты
-([ADR 0003](../adr/0003-deployment-and-observability-context.md)).
+([ADR 0003](adr/0003-deployment-and-observability-context.md)).
+
+### Классификатор многораундовой стабильности и накладные расходы (2026-12-26)
+
+Когда изолированный структурированный профиль задаёт `stability`
+([CONFIG.md](CONFIG.md#повторная-проверка-стабильности-и-ожидания)),
+`sych-core::runtime_decision::decide_runtime_rounds` управляет ограниченными раундами на чистом сиде (по умолчанию: `2`
+базовых раунда, `1` начальный раунд головы при совпадении, `2` подтверждающих раунда головы при расхождении, потолок `4`
+раунда на сторону и `120 с` общего времени) и выносит один терминальный вердикт:
+
+| Вердикт | Условие | Допускает `EXECUTED_COUNTEREXAMPLE` |
+|---|---|---|
+| `STABLE_EQUAL` | Стабильные база и голова совпадают по всем сравниваемым полям; все явные ожидания выполнены | нет |
+| `STABLE_CHANGE_NO_REGRESSION` | Стабильные база и голова воспроизводимо различаются, ни одно явное ожидание не нарушено | нет |
+| `CONFIRMED_REGRESSION` | Стабильно проходящая база плюс воспроизводимо нарушенное явное ожидание на голове | **да** (только свидетельства головы) |
+| `PRE_EXISTING_FAILURE` | Явное ожидание уже нарушается на стабильной базе | нет |
+| `FLAKY_BASE` | Базовые раунды расходятся по решающим полям в пределах `max_rounds_per_side` | нет |
+| `FLAKY_HEAD` | Раунды головы конфликтуют по решающим полям в пределах `max_rounds_per_side` | нет |
+| `INCONCLUSIVE` | Явная причина (`RESET_FAILED`, `INCOMPATIBLE_ENVIRONMENT`, `INFRASTRUCTURE_FAILURE`, `PARSE_FAILED`, `BUDGET_EXHAUSTED`, `TIME_LIMIT_REACHED`, `CANCELLED`, `SUPERSEDED`, `COMPARISON_GAP`, `MISSING_ROUNDS`) | нет |
+
+Измеренные накладные расходы оркестрации и сброса рабочего дерева (`materialize_fresh_workspace` на каждый раунд,
+детерминированный шов раннера, без времени тела контейнера/фикстуры; воспроизведение:
+`cargo test --locked -p sych-app --test runtime_stability measure_stability_overhead -- --nocapture`):
+
+| Сценарий | Раунды (`base` + `head`) | Вердикт | Оркестрация + чистое рабочее дерево | Добавленные раунды против пары 1+1 |
+|---|---:|---|---:|---:|
+| Стабильное совпадение (`order_total = 900`, летучий `timestamp` замаскирован) | 3 (`2 + 1`) | `STABLE_EQUAL` | 12.09 мс | +1 раунд (~+4.0 мс накладных расходов обвязки) |
+| Нестабильная голова (`order_total` чередуется `1000/900`) | 6 (`2 + 4`) | `FLAKY_HEAD` | 23.57 мс | +4 раунда (~+15.7 мс накладных расходов обвязки, жёсткий потолок) |
+
+Офлайновые фикстуры стадии, покрывающие все вердикты, маскирование летучих полей и отказ маскирования решающих полей,
+находятся в [`eval/quality/stages/runtime-stability-v1.json`](../../eval/quality/stages/runtime-stability-v1.json) и
+[`eval/quality/stages/runtime-stability-flaky-v1.json`](../../eval/quality/stages/runtime-stability-flaky-v1.json).
 
 ## Ограничения
 

@@ -120,7 +120,7 @@ sych show --run RUN_ID --repo . --format report-view --output report-view.json
 Форматы `--format html`, `markdown` и `report-view` показывают закреплённые фрагменты исходного кода с выделенными
 строками замечания, соседние ханки диффа (в HTML на широких экранах они располагаются рядом) и проверенное исправление,
 если оно доступно. Флаг `--format html` записывает автономный HTML-файл, собранный из веб-интерфейса
-(`just report-template` пересобирает встроенный бандл; максимальный бюджет шаблона составляет 300 КиБ): CSS и JavaScript
+(`just report-template` пересобирает встроенный бандл; максимальный бюджет шаблона составляет 320 КиБ): CSS и JavaScript
 встроены внутрь, строгая политика Content Security Policy блокирует любые сетевые запросы, светлая и тёмная темы следуют
 `prefers-color-scheme`, печатные стили форматируют отчёт под бумагу и PDF, а подписи интерфейса следуют `review.language`
 (`en`/`ru`). По умолчанию `--repo` указывает на текущий каталог. Если срок хранения исходников истёк, блобы отсутствуют
@@ -234,6 +234,13 @@ sych explain --run RUN_ID --obligation EFFECT-01 --format markdown
   - Ни один верификатор и ни один аудит высокого риска это описание не видят, поэтому оно может добавить гипотезу, но
     никогда не может её опровергнуть.
   - Нечитаемая история коммитов оставляет описание пустым и не прерывает ревью.
+- Флаг `--requirements-file PATH` проверяет изменение по явным критериям приёмки в формате Markdown-чеклиста
+  (`- [ ]` / `- [x]`) или нумерованного списка (`1.`, `2)`) и выводит по одной прослеживаемой строке на критерий
+  (`MET`, `PARTIAL`, `MISSING` или `CHECK_MANUALLY`) со ссылками на свидетельства `HEAD` в JSON
+  (`review_result.requirements_check`), Markdown (`## Task requirements`), краткой сводке терминала и сводках GitHub
+  (`#### Task requirements`). Проход строго рекомендательный (никогда не меняет политику и `review.block_on`), выполняет
+  не более 1–2 ограниченных вызовов модели (`requirements@1` + опциональное доуточнение через брокер) и не даёт никаких
+  накладных расходов, когда флаг не указан ([ANALYSIS.md](ANALYSIS.md)).
 - Если флаги `--format`, `--output` и `--out-dir` опущены, при выводе в терминал записывается полный пакет в
   `.sych-output/<run id>/` (при первом запуске создаётся `.sych-output/.gitignore` со строкой `*`, чтобы не засорять
   отслеживаемые файлы) и печатается краткая сводка: рекомендация, покрытие, число замечаний по уровням серьёзности,
@@ -282,12 +289,13 @@ sych explain --run RUN_ID --obligation EFFECT-01 --format markdown
   Отчёты детектора гонок и покрытия подтверждают только реально выполненные пути кода. Формат определяется по
   содержимому; размер файла ограничен 32 МиБ. Флаг `--ci-manifest FILE` описывает задание (YAML/JSON,
   `schema_version: 1`, `job`, `tested_oid` как шестнадцатеричный хэш из `git rev-parse HEAD`, `toolchain`, `target`,
-  `features`). Отчёт сохраняется как внешний вход (`ExternalInputManifest`) с привязкой `ci` и
-  `trust_class: AUTHOR_CLAIM`: локальный импорт не доказывает происхождение артефакта. Без манифеста отчёт получает
-  статус `UNBOUND`/`STALE`; если `tested_oid` не равен проверяемой ревизии, выставляется `STALE`, и координаты не
-  переносятся на `HEAD`. Ошибки и предупреждения на изменённых строках `HEAD` входят в контекстный пакет как
-  `REFUTING`, остальные как `SUPPORTING`. Пропущенные тесты, `#[ignore]`, `it.skip` и `#[allow]`/`#[expect]`
-  учитываются отдельно и за исправление не засчитываются.
+  `features`, а также необязательные `target_tip_oid`, `command`, `config_sha256`, `environment` и `job_url`). Отчёт
+  сохраняется как внешний вход (`ExternalInputManifest`) с привязкой `ci` и `trust_class: AUTHOR_CLAIM`: локальный
+  импорт не доказывает происхождение артефакта. Без манифеста отчёт получает статус `UNBOUND`/`STALE`; если
+  `tested_oid` не равен проверяемой ревизии (или `target_tip_oid` отличается от проверяемой вершины целевой ветки),
+  выставляется `STALE`, и координаты не переносятся на `HEAD`. Ошибки и предупреждения на изменённых строках `HEAD`
+  входят в контекстный пакет как `REFUTING`, остальные как `SUPPORTING`. Пропущенные тесты, `#[ignore]`, `it.skip` и
+  `#[allow]`/`#[expect]` учитываются отдельно и за исправление не засчитываются.
 - Ход выполнения пишется в `stderr` через `tracing`; подробность задаётся переменной `SYCH_LOG` (по умолчанию `info`,
   доступны `debug`, `warn` или настройка по крейтам вроде `SYCH_LOG=sych_adapters=debug`). Ошибка выводится одной
   цепочкой `sych <command>: context: cause`.
@@ -551,11 +559,67 @@ sych eval compare a.json b.json c.json [--output comparison.json]
 ```
 
 Команда `compare` сопоставляет сохранённые отчёты `measure` без вызова моделей: выводит общие итоги и
-`voting_thresholds` каждого отчёта, а в `differing` перечисляет каждый кейс, чей исход (найденные размеченные дефекты,
-замечания по корректности, размеченные замечания, удержанный `UNKNOWN` или сбой запуска) различается между отчётами
-либо между повторными прогонами внутри одного отчёта, с результатами каждого прогона. Отчёты от другого набора, другого
-списка кейсов или с несовпадающими бюджетами (`budget_sha256` / `config_sha256`) отклоняются (код 2); отчёты с общим
-`budget_sha256` сравниваются даже при разных профилях моделей или настройках `models.aggregation`.
+`voting_thresholds` каждого отчёта, дельты по стадиям (`recall`, долю ложных замечаний на чистых PR, известную
+стоимость, p95-латентность), `lost_defects` и `gained_defects` с привязкой к стабильному ключу
+`(case_id, defect_id, stage)`, а в `differing` перечисляет каждый кейс, чей исход различается между отчётами либо между
+повторными прогонами внутри одного отчёта. Отчёты от другого набора, другой стадии, другого списка кейсов или с
+несовпадающими бюджетами (`budget_sha256` / `config_sha256`) дают `INCOMPATIBLE_BASELINE` (код 2). С флагом
+`--thresholds` команда `compare` проверяет постадийные границы и выносит раздельные вердикты: `PASS` (код 0),
+`ISOLATED_FLUCTUATION` (код 0, если `--repeat` на том же SHA восстановился), `REGRESSION_CONFIRMED` (код 1),
+`INCOMPLETE_MEASUREMENT` (код 1; пропущенные/упавшие кейсы никогда не проходят) и `PROVIDER_OUTAGE` (код 3).
+
+### Изолированная оценка по стадиям и CI-гейтинг регрессий
+
+Поиск дефектов (`discovery`), верификацию (`verification`) и дедупликацию (`deduplication`) можно замерять независимо
+на версионированных граничных входах (`schemas/eval-stage-input.schema.json`), прогоняя продакшн-конвейер ревью:
+
+```sh
+# Офлайновое воспроизведение верификации без учётных данных (0 вызовов discovery)
+tmp="$(mktemp -d)" && cp eval/quality/stages/config-pr.yaml "$tmp/config-pr.yaml"
+sych db migrate --config "$tmp/config-pr.yaml"
+sych eval measure --suite eval/quality/dev --config "$tmp/config-pr.yaml" \
+  --stage verification \
+  --stage-input eval/quality/stages/verification-v1.json \
+  --provider-script eval/quality/stages/scripted-pr-v1.json \
+  --semantic off --output "$tmp/verification.json"
+
+# Чистая детерминированная проверка дедупликации (0 вызовов модели)
+sych eval measure --suite eval/quality/dev --stage deduplication \
+  --stage-input eval/quality/stages/deduplication-v1.json \
+  --output "$tmp/dedup.json"
+
+# Сравнение с базовым отчётом и рендер сводки задания
+sych eval compare eval/quality/stages/baseline-pr-verification-v1.json "$tmp/verification.json" \
+  --thresholds eval/quality/stages/thresholds-pr-v1.yaml \
+  --markdown-summary "$tmp/summary.md" --output "$tmp/compare.json"
+```
+
+Пример вывода сравнения в Markdown (`--format markdown` или `--markdown-summary`):
+
+```markdown
+## Sych Eval Quality Comparison (`verification`)
+
+- **Suite:** `eval/quality/dev` (4 cases)
+- **Verdict:** `PASS`
+
+| Stage | Recall (base → cand) | Clean FP (base → cand) | Cost μUSD (base → cand) | p95 ms (base → cand) |
+|---|---:|---:|---:|---:|
+| `verification` | 100.0% → 100.0% | 0.0% → 0.0% | 0 → 0 | 28 → 27 |
+```
+
+**Калибровка порогов.** Прогоните один и тот же коммит и стадию минимум дважды (`--runs` или отдельные отчёты
+`eval measure`), затем выведите постадийные границы из наблюдаемого разброса:
+
+```sh
+sych eval calibrate run1.json run2.json --margin 0.05 --output eval/quality/stages/thresholds.yaml
+```
+
+**Обновление базового отчёта.** После намеренного улучшения стадии перегенерируйте закоммиченный базовый отчёт на чистом
+рабочем дереве с совпадающим `--revision "$(git rev-parse HEAD)"` и закоммитьте обновлённый baseline вместе с изменением
+кода. На PR workflow `.github/workflows/eval-quality.yml` запускает скриптовые проверки без секретов; на еженедельных
+запусках по расписанию он вызывает `scripts/eval-changed-stages` для пропуска неизменившихся стадий, ограничивает расходы
+через `--spend-cap-micro-usd`, повторяет любую стадию ниже порога один раз на том же SHA перед оповещением и не выносит
+приватный/holdout исходный код в публичные артефакты.
 
 ### Большие пулреквесты
 

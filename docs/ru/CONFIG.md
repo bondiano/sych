@@ -124,6 +124,168 @@ Failed on the head`.
 
 Без свидетельств времени выполнения верификатор оставляет ограниченный статический аргумент или конкретный `UNKNOWN`; генерация новых тестов необязательна и никогда не выполняется при чтении тура.
 
+### Структурированные наблюдения времени выполнения
+
+Профили могут включать структурированные наблюдения `DIFF_BASE` против `HEAD`, задав `structured_observations: true` (с
+`report: runtime_observation` или `report: sych_manifest` и `compare_base: true`) плюс необязательный детерминированный
+`seed`. Профили без этого флага полностью сохраняют прежний вывод и `PolicySnapshotId`.
+
+- Каждая сторона запускается в собственном свежем материализованном рабочем дереве с переменными окружения
+  `SYCH_OBSERVATION_SIDE` (`diff_base` или `head`), `SYCH_OBSERVATION_COMMIT`, `SYCH_OBSERVATION_SCENARIO`,
+  `SYCH_OBSERVATION_INPUT_DIGEST`, `SYCH_OBSERVATION_ENV_DIGEST` и опциональной `SYCH_OBSERVATION_SEED`.
+- JSON-схема `runtime_observation` (`schema_version: 1`, см. `schemas/runtime-observation.schema.json`) фиксирует
+  именованные скалярные значения (`null`, `bool`, целое, конечное десятичное число или ограниченная отредактированная
+  строка) и упорядоченные последовательности событий (`string` или `{name, attributes}`). `sych_manifest` также принимает
+  необязательный массив `observations`, не меняя существующие манифесты без него.
+- Sych авторитетно привязывает каждый отчёт к фактическому коммиту (`DIFF_BASE` или `HEAD`), стороне, идентификатору
+  сценария, дайджесту входов, имени профиля, дайджесту образа раннера, дайджесту окружения и сиду. Свидетельства базы и
+  головы остаются строго раздельными в хранилище и отчётах; базовые свидетельства никогда не могут закрыть проверку,
+  привязанную к голове. Если базовая сторона не запустилась или разобрался только один отчёт, пригодные свидетельства
+  головы сохраняются, а сравнение помечается `INCOMPLETE` с типизированным кодом пробела.
+- `sych-core` чисто сравнивает парные наблюдения (`schemas/observation-comparison.schema.json`), показывая скалярные
+  расхождения, расхождения упорядоченных событий (`ORDER_CHANGED`, если те же события пришли в другом порядке, против
+  `CONTENT_CHANGED`), отредактированные ограниченные значения, маркеры усечения и явные пробелы
+  (`MISSING_BASE_OBSERVATION`, `MISSING_HEAD_OBSERVATION`, `DUPLICATE_OBSERVATION_ID`, `INPUT_DIGEST_MISMATCH`,
+  `ENVIRONMENT_DIGEST_MISMATCH`, `SEED_MISMATCH` и др.). Само по себе расхождение в сравнении служит информационным
+  свидетельством и никогда не меняет `Recommendation`, `blocked_by` или политику слияния.
+
+### Повторная проверка стабильности и ожидания
+
+Структурированные профили сравнения базы и головы могут включить ограниченную многораундовую классификацию стабильности,
+добавив политику `stability` (`schemas/runtime-decision.schema.json`) и необязательные явные `expectations`:
+
+- Значения по умолчанию: `initial_base_rounds: 2`, `initial_head_rounds: 1` (быстрый путь, когда голова совпадает со
+  стабильной базой), `confirm_head_rounds: 2` (свежие подтверждающие раунды при расхождении головы),
+  `max_rounds_per_side: 4` (жёсткий потолок 10) и `max_total_elapsed_ms: 120000`.
+- Каждый раунд запускается в свежем материализованном рабочем дереве (`SYCH_OBSERVATION_ROUND` и
+  `SYCH_OBSERVATION_SEED`), поэтому записи одного раунда не протекают в следующий. Отмена или вытеснение новым пушем
+  кооперативно останавливает активный раннер и не запускает ни одного нового раунда.
+- Необязательный список `eligible_volatile_fields` (имя поля или `<observation_id>.<field>`) применяет аудируемое
+  маскирование только к нерешающим полям (например, `timestamp`); поля, на которые ссылается явное утверждение
+  `expectations`, отклоняются с `MASK_REFUSED_DECISIVE_FIELD` и фиксируются в `masked_fields`.
+- Чистый классификатор в `sych-core` (`decide_runtime_rounds` / офлайновый `replay_runtime_decision`) выносит один из
+  вердиктов: `STABLE_EQUAL`, `STABLE_CHANGE_NO_REGRESSION`, `CONFIRMED_REGRESSION` (стабильно проходящая база плюс
+  воспроизводимо нарушенное явное ожидание на голове), `PRE_EXISTING_FAILURE`, `FLAKY_BASE`, `FLAKY_HEAD` либо
+  `INCONCLUSIVE` с конкретной причиной (`RESET_FAILED`, `INCOMPATIBLE_ENVIRONMENT`, `INFRASTRUCTURE_FAILURE`,
+  `PARSE_FAILED`, `BUDGET_EXHAUSTED`, `TIME_LIMIT_REACHED`, `CANCELLED`, `SUPERSEDED`, `COMPARISON_GAP`,
+  `MISSING_ROUNDS`). Только `CONFIRMED_REGRESSION` открывает `Support::ExecutedCounterexample` по свидетельствам головы.
+
+Рабочий пример: [`examples/personal/runtime-observations.yaml`](../../examples/personal/runtime-observations.yaml).
+
+### Типизированные проверки HTTP, read-only SQL, функциональные и браузерные проверки
+
+Одобренный профиль исполнения с `structured_observations: true` и `report: runtime_observation` (или `sych_manifest`)
+может включить закрытую политику `typed_checks` (`schemas/typed-check-plan.schema.json`), охватывающую четыре
+машинопроверяемых типа операций:
+
+- **`http`**: ограниченные запросы строго на loopback (`http://127.0.0.1` / `http://localhost`, без userinfo, редиректы
+  отключены), суженные параметрами `allowed_methods`, `allowed_path_prefixes`, `allowed_request_headers`,
+  `max_request_body_bytes` (по умолчанию `65536`, жёсткий потолок `262144`), `max_response_body_bytes` (по умолчанию
+  `262144`, жёсткий потолок `1048576`) и `timeout_ms`. Заголовки с учётными данными (`Authorization`, `Cookie`,
+  `Set-Cookie`, `X-Api-Key`) и обход путей через `..` отклоняются. Извлекает `http.status`, разрешённые заголовки ответа
+  и скаляры по RFC 6901 JSON Pointer; отсутствующие указатели, не-JSON-тела, усечение или таймауты порождают явные
+  пробелы свидетельств вместо пустых значений.
+- **`read_only_sql`**: ссылается только на одобренные администратором `query_id` из `typed_checks.sql.queries` с
+  типизированными параметрами привязки (`null`, `bool`, `integer`, `decimal`, `text`) и `max_rows` (по умолчанию `64`,
+  жёсткий потолок `256`). Каждый одобренный запрос статически проверяется через `sqlparser` как единственный
+  read-only-запрос `SELECT`/`WITH` и выполняется по строгому соединению `read_only(true)` без приёма произвольного SQL
+  или учётных данных из сценариев.
+- **`functional`**: вызывает только одобренные администратором `action_id` из `typed_checks.functional.actions` с
+  типизированными входами и собирает упорядоченные события (`ObservedEvent`); отсутствие трассы событий порождает пробел
+  `MISSING_EVENT_TRACE` вместо пустого списка.
+- **`browser`**: выполняет закрытую декларативную последовательность шагов Playwright (`navigate`, `fill`,
+  `select_option`, `click`, `wait_visible`, `assert_text`, `assert_url`, `assert_state`, `screenshot`) внутри
+  изолированного headless-контекста браузера только против loopback-списков `allowed_origins` и `allowed_path_prefixes`.
+  Внешние переходы, редиректы на чужой origin (`OFF_ORIGIN_REDIRECT`), произвольное выполнение скриптов, общие сессии и
+  учётные данные хоста запрещены. Каждый раунд открывает свежий инкогнито-контекст с закреплёнными `viewport` (по
+  умолчанию `1280x720`, диапазон `320..=3840`), `locale` (по умолчанию `en-US`), `timezone` (по умолчанию `UTC`) и
+  сидом профиля `seed`, сбрасывая хранилище браузера и состояние фикстур между раундами. Лимиты: `max_steps` (по
+  умолчанию `32`, жёсткий потолок `64`), `timeout_ms` (по умолчанию `15000`, в пределах `timeout_seconds`),
+  `max_output_bytes` (по умолчанию `65536`, жёсткий потолок `262144`) и `max_artifact_bytes` (по умолчанию `2097152`,
+  жёсткий потолок `5242880`).
+
+#### Образ браузерного раннера, артефакты и измеренная латентность
+
+- **Образ раннера и отсутствие браузера для небраузерных профилей**: упакуйте Playwright и headless Chromium в
+  закреплённый по дайджесту и одобренный оператором образ раннера
+  ([`docker/playwright-runner/Dockerfile`](../../docker/playwright-runner/Dockerfile), собранный на закреплённом по
+  дайджесту `node:24.22.2-slim` с `playwright-core@1.65.1` и `chromium-headless-shell` под непривилегированным UID
+  `10001`). Рекомендуемые лимиты контейнера: `memory_mb: 1024`, `cpu_millis: 1000`, `pids: 128`,
+  `--network none --cap-drop ALL --read-only`. Небраузерные профили никогда не вызывают раннер Playwright и не требуют
+  установки браузера.
+- **Обработка артефактов, маскирование, контроль доступа и сроки хранения**: браузерные проверки маскируют
+  `input[type="password"]`, селекторы, похожие на секреты, чувствительные поля `fill` и настроенные `mask_selectors` до
+  снятия PNG-скриншотов, прогоняют логи консоли и поля наблюдений через `Redactor` + замену чувствительных литералов и
+  пропускают любую трассу (`OMITTED_UNREDACTABLE_TRACE`) или скриншот (`OMITTED_UNREDACTABLE_SCREENSHOT`), которые
+  нельзя безопасно отредактировать. Сохранённые артефакты пишутся под `ArtifactKind::BrowserArtifact` с 7-дневным сроком
+  GC и разделением по тенанту и области доступа и отдаются только через `GET /v1/runs/{id}/browser-artifacts/{artifact_id}`
+  с проверкой `ApiRole::Reader` и видимости репозитория (`404` вне области, `409 RESULT_PRUNED` после истечения срока
+  хранения) и заголовками `Content-Security-Policy: default-src 'none'; sandbox` + `X-Content-Type-Options: nosniff`.
+- **Классификация и измеренное время на раунд**: упорядоченные шаги и первое расходящееся утверждение (`expected` против
+  `observed`) поступают в сравнения `#367` и многораундовые решения стабильности `#368`. Отличия только на скриншотах
+  при прошедших функциональных утверждениях классифицируются как `STABLE_CHANGE_NO_REGRESSION` (отображаются как вопрос
+  на ревью, никогда как `CONFIRMED_REGRESSION`); падения входа (`PRE_EXISTING_FAILURE`) и отсутствующий/недоступный
+  браузер (`INCONCLUSIVE / INFRASTRUCTURE_FAILURE`) не могут породить подтверждённую функциональную регрессию. Измеренное
+  сквозное время одного раунда на Linux с headless Chromium против локальной фикстуры checkout: ~1.5–1.65 с на
+  проходящий раунд (3 изолированных раунда за ~4.4–5.0 с) и ~3.0–3.1 с на раунд при ожидании 3-секундного таймаута
+  отсутствующего элемента (4 раунда за ~12.0–12.6 с).
+
+Когда профиль запускается в Docker (`--network none --cap-drop ALL --read-only`), Sych монтирует провалидированный план
+только для чтения и передаёт его путь в `SYCH_TYPED_CHECKS_SPEC` (плюс свежий доступный на запись каталог
+`SYCH_BROWSER_ARTIFACTS_DIR` на каждый раунд для браузерных проверок), сбрасывает рабочее дерево и одноразовые данные
+фикстур между раундами и передаёт полученный отчёт `runtime_observation` в многораундовый классификатор стабильности.
+
+Рабочие примеры и офлайновое воспроизведение:
+
+- [`examples/personal/typed-checks.yaml`](../../examples/personal/typed-checks.yaml) (проверяется офлайн без Docker
+  командой `cargo test --locked -p sych-app --test typed_checks`).
+- [`examples/personal/browser-checks.yaml`](../../examples/personal/browser-checks.yaml) (проверяется локально с
+  headless Chromium командой `cargo test --locked -p sych-app --test browser_checks`).
+
+### Лимиты сохранённых регрессионных проверок
+
+Серверный блок `execution` принимает два необязательных ограничения для независимого от поиска дефектов воспроизведения
+сохранённых регрессионных проверок ([SERVER.md](SERVER.md#сохранённые-регрессионные-проверки)); когда они не заданы,
+поля опускаются, чтобы существующие конфигурации сохраняли прежний `PolicySnapshotId`:
+
+- `max_kept_checks_per_review` (по умолчанию `5`, при задании `>= 1`): максимальное число релевантных активных
+  сохранённых проверок, запускаемых на одном pull request; остальные релевантные проверки фиксируются как
+  `SKIPPED (BUDGET_EXHAUSTED)`.
+- `max_kept_check_seconds` (по умолчанию `180`, при задании `>= 1`): общий лимит реального времени на все сохранённые
+  проверки, воспроизводимые в одном ревью; оставшиеся после исчерпания лимита проверки фиксируются как
+  `SKIPPED (BUDGET_EXHAUSTED)`.
+
+```yaml
+execution:
+  enabled: false
+  max_kept_checks_per_review: 5
+  max_kept_check_seconds: 180
+  allowed_profiles: [checkout-obs]
+  profiles:
+    checkout-obs:
+      image: "alpine:3.20@sha256:<digest>"
+      executable: /bin/sh
+      args: [-eu, { param: fixture, one_of: [scripts/observe-checkout.sh] }]
+      timeout_seconds: 60
+      report: runtime_observation
+      compare_base: true
+      structured_observations: true
+      seed: "checkout-v1"
+      stability:
+        schema_version: 1
+        initial_base_rounds: 2
+        initial_head_rounds: 1
+        confirm_head_rounds: 2
+        max_rounds_per_side: 4
+        max_total_elapsed_ms: 120000
+        eligible_volatile_fields: [timestamp]
+      expectations:
+        - kind: scalar_equals
+          observation_id: order-1
+          field: order_total
+          expected: { type: integer, value: 900 }
+```
+
 ```yaml
 execution:
   enabled: false
@@ -248,14 +410,14 @@ deploy_context:
 прежние хеши политики. Секретные пути, тела `Secret`/`SealedSecret`, значения `ConfigMap`, `*.tfvars` и литеральные блоки
 `env[].value` в Kubernetes никогда не передаются в модель. Подробности:
 [SEMANTIC.md](SEMANTIC.md#контекст-развёртывания-и-наблюдаемости), [DEPLOYMENT.md](DEPLOYMENT.md) и
-[ADR 0003](../adr/0003-deployment-and-observability-context.md).
+[ADR 0003](adr/0003-deployment-and-observability-context.md).
 
 ## Ожидания свидетельств CI
 
 Секция `ci.expected_checks` в `.sych/config.yaml` (наряду с `ci.expected_reports`, читается строго с вершины целевой
 ветки) задает проверки GitHub Check Runs или джобы пайплайнов GitLab, которые Sych нормализует и сопоставляет по
 тестируемой ревизии, окружению и команде/конфигурации ([SERVER.md](SERVER.md#свидетельства-ci),
-[ADR 0004](../adr/0004-ci-evidence-normalization-and-reuse.md)):
+[ADR 0004](adr/0004-ci-evidence-normalization-and-reuse.md)):
 
 ```yaml
 ci:
@@ -282,7 +444,7 @@ ci:
 Секция `invariants` в `.sych/config.yaml` ограничивает прототипный проход по бизнес-инвариантам
 (`business_invariant@1`) для трёх доменов — `state_transition`, `cache_consistency` и `idempotency` — сохраняя
 границу без исполнения кода по умолчанию ([ANALYSIS.md](ANALYSIS.md#проходы),
-[ADR 0005](../adr/0005-business-invariant-review-and-focused-verification.md)):
+[ADR 0005](adr/0005-business-invariant-review-and-focused-verification.md)):
 
 ```yaml
 invariants:

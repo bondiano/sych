@@ -38,6 +38,7 @@ export const GROUPS = [
 		pages: [
 			['docs/SERVER.md', 'server'],
 			['docs/STORAGE.md', 'storage'],
+			['docs/RUNTIME_WORKERS.md', 'runtime-workers'],
 		],
 	},
 	{
@@ -64,6 +65,10 @@ export const GROUPS = [
 		pages: [
 			['CHANGELOG.md', 'changelog'],
 			['docs/adr/0001-execution-outcome-values.md', 'adr/0001-execution-outcome-values'],
+			['docs/adr/0002-evidence-over-voting-aggregation.md', 'adr/0002-evidence-over-voting-aggregation'],
+			['docs/adr/0003-deployment-and-observability-context.md', 'adr/0003-deployment-and-observability-context'],
+			['docs/adr/0004-ci-evidence-normalization-and-reuse.md', 'adr/0004-ci-evidence-normalization-and-reuse'],
+			['docs/adr/0005-business-invariant-review-and-focused-verification.md', 'adr/0005-business-invariant-review-and-focused-verification'],
 			['docs/brand/README.md', 'brand'],
 		],
 	},
