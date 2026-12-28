@@ -109,11 +109,14 @@ function mountView(
     repositoryId?: number
     state?: Schemas['KeptCheckState']
     canMaintain?: boolean
+    queryClient?: QueryClient
   } = {},
 ) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
+  const queryClient =
+    props.queryClient ??
+    new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
   return mount(KeptChecksView, {
     props: {
       repositoryId: props.repositoryId,
@@ -290,7 +293,9 @@ describe('KeptChecksView', () => {
       return jsonResponse({ check_id: checkId, state: 'RETIRED', already_retired: false })
     }
 
-    const wrapper = mountView({ repositoryId: 7, canMaintain: true })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+    const wrapper = mountView({ repositoryId: 7, canMaintain: true, queryClient })
     await flushPromises()
 
     // Open confirmation and cancel cleanly without sending a POST.
@@ -331,7 +336,8 @@ describe('KeptChecksView', () => {
     expect(posts[0]?.key).toMatch(/^[0-9a-f-]{36}$/)
     expect(posts[1]?.key).toBe(posts[0]?.key)
 
-    // Cache invalidation refetched the list and updated the card to RETIRED.
+    // Cache invalidation targets only the kept-checks query family and refetches the list.
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['kept-checks'] })
     const gets = sent.filter((r) => r.method === 'GET')
     expect(gets.length).toBeGreaterThanOrEqual(2)
     expect(wrapper.text()).toContain('Retired by alice')
@@ -389,7 +395,9 @@ describe('KeptChecksView', () => {
       return jsonResponse({ check: created, deduplicated: true }, 201)
     }
 
-    const wrapper = mountView({ repositoryId: 7, canMaintain: true })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+    const wrapper = mountView({ repositoryId: 7, canMaintain: true, queryClient })
     await flushPromises()
 
     await wrapper.find('#kept-check-run-id').setValue('01950000-0000-7000-8000-000000000001')
@@ -407,6 +415,7 @@ describe('KeptChecksView', () => {
       finding_id: '01950000-0000-7000-8000-000000000003',
       scope_paths: ['crates/orders/**', 'crates/pay/**'],
     })
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['kept-checks'] })
     expect(wrapper.text()).toContain('An equivalent active check already exists and was reused.')
     expect(wrapper.text()).toContain('Saved via form')
   })
