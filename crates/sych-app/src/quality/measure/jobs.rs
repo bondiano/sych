@@ -226,6 +226,20 @@ pub(super) fn run_expectations_stage(args: &MeasureArguments<'_>) -> anyhow::Res
 pub(super) fn run_revision_continuity_stage(
     args: &MeasureArguments<'_>,
 ) -> anyhow::Result<ExitCode> {
+    if args.replay.is_some() {
+        return Err(Failure::invalid(
+            "--replay is not used by --stage revision-continuity; its cases come from --stage-input",
+        )
+        .into());
+    }
+
+    if args.runs != 1 {
+        return Err(Failure::invalid(
+            "--runs must be 1 for --stage revision-continuity; scripted cases run once deterministically",
+        )
+        .into());
+    }
+
     let stage_path = args.stage_input.ok_or_else(|| {
         Failure::invalid("--stage revision-continuity requires --stage-input <PATH>")
     })?;

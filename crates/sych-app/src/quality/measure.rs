@@ -341,13 +341,6 @@ pub fn measure(args: &MeasureArguments<'_>) -> anyhow::Result<ExitCode> {
     }
 
     if args.stage == EvalStage::RevisionContinuity {
-        if args.replay.is_some() {
-            return Err(Failure::invalid(
-                "--replay is not used by --stage revision-continuity; its cases come from --stage-input",
-            )
-            .into());
-        }
-
         return run_revision_continuity_stage(args);
     }
 
@@ -364,7 +357,9 @@ pub fn measure(args: &MeasureArguments<'_>) -> anyhow::Result<ExitCode> {
     }
 
     let config_path = args.config.ok_or_else(|| {
-        Failure::invalid("eval measure requires --config except for --stage deduplication")
+        Failure::invalid(
+            "eval measure requires --config except for --stage deduplication, expectations, or revision-continuity",
+        )
     })?;
     let effective_verify = match args.stage {
         EvalStage::Discovery => false,

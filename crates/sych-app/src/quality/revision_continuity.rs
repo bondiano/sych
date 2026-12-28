@@ -86,6 +86,13 @@ fn evaluate_case(
     case: &RevisionContinuityStageCase,
     scripted: &Arc<ScriptedProvider>,
 ) -> Result<Measured, String> {
+    if case.variants.is_empty() {
+        return Err(format!(
+            "case `{}` has an empty variants list; at least one variant is required",
+            case.case_id
+        ));
+    }
+
     let prior = build_prior_context(&case.prior_suggestions);
     let mut acc = ScoreAcc::default();
 

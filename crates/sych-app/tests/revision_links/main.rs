@@ -3,6 +3,7 @@
 //! safety, replay idempotency, and prompt-hash preservation.
 
 mod helpers;
+mod stage_cli;
 
 use std::slice;
 use std::sync::Arc;
@@ -499,37 +500,5 @@ fn reviews_without_relevant_history_retain_identical_prompt_hashes() {
                 .as_bytes()
         ),
         base_hash
-    );
-}
-
-#[test]
-fn revision_continuity_stage_rejects_replay_flag() {
-    use std::path::Path;
-    use std::process::Command;
-
-    let out = Command::new(env!("CARGO_BIN_EXE_sych"))
-        .args([
-            "eval",
-            "measure",
-            "--suite",
-            "eval/quality/dev",
-            "--stage",
-            "revision-continuity",
-            "--provider-script",
-            "eval/quality/stages/scripted-pr-revision-continuity-v1.json",
-            "--replay",
-            "eval/quality/stages/baseline-pr-revision-continuity-v1.json",
-        ])
-        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
-        .output()
-        .expect("run sych eval measure");
-    assert!(
-        !out.status.success(),
-        "expected --replay with --stage revision-continuity to fail"
-    );
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("--replay is not used by --stage revision-continuity"),
-        "unexpected stderr: {stderr}"
     );
 }

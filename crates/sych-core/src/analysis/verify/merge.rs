@@ -4,8 +4,24 @@ use std::cmp::Reverse;
 
 use super::super::aggregation::merge_provenance;
 use super::overlaps;
-use crate::invariants::InvariantVerificationKind;
+use crate::invariants::{InvariantLink, InvariantVerificationKind};
 use crate::{AlsoFinding, Finding, FindingCategory};
+
+fn merge_invariant(target: &mut Option<InvariantLink>, incoming: Option<InvariantLink>) {
+    let Some(dup_inv) = incoming else {
+        return;
+    };
+    match target {
+        None => *target = Some(dup_inv),
+        Some(prim_inv)
+            if dup_inv.verification_kind == InvariantVerificationKind::ExecutedRegression
+                && prim_inv.verification_kind != InvariantVerificationKind::ExecutedRegression =>
+        {
+            *prim_inv = dup_inv;
+        }
+        Some(_) => {}
+    }
+}
 
 /// Merges a confirmed duplicate candidate's provenance, rules, and evidence into `primary`
 /// without repeating identical prose inside `Finding.also`.
@@ -42,19 +58,7 @@ pub(super) fn absorb_duplicate(primary: &mut Finding, duplicate: Finding) {
         primary.revision_link = duplicate.revision_link;
     }
 
-    if let Some(dup_inv) = duplicate.invariant {
-        match &mut primary.invariant {
-            None => primary.invariant = Some(dup_inv),
-            Some(prim_inv)
-                if dup_inv.verification_kind == InvariantVerificationKind::ExecutedRegression
-                    && prim_inv.verification_kind
-                        != InvariantVerificationKind::ExecutedRegression =>
-            {
-                *prim_inv = dup_inv;
-            }
-            Some(_) => {}
-        }
-    }
+    merge_invariant(&mut primary.invariant, duplicate.invariant);
 }
 
 /// One finding per location: confirmed findings whose anchors overlap are reported once, by
@@ -104,6 +108,8 @@ pub fn merge_overlapping(mut findings: Vec<Finding>) -> Vec<Finding> {
                 if k.revision_link.is_none() {
                     k.revision_link = f.revision_link;
                 }
+
+                merge_invariant(&mut k.invariant, f.invariant);
             }
             None => kept.push(f),
         }

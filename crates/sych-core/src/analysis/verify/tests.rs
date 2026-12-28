@@ -218,3 +218,66 @@ fn evaluate_confirmation_handles_drop_link_and_reject_reversal() {
             .any(|l| l.contains("ADVICE_REVERSAL_WITHOUT_REASON"))
     );
 }
+
+#[test]
+fn merge_overlapping_preserves_absorbed_executed_regression_invariant() {
+    use super::merge_overlapping;
+    use crate::invariants::{InvariantDomain, InvariantLink, InvariantVerificationKind};
+    use crate::{EvidenceId, Finding, Lifecycle};
+
+    let reader = FixedReader;
+    let path: RepoPath = "src/sync.rs".parse().expect("path");
+    let code_ref = reader
+        .code_ref(SourceSide::Head, &path, 10, 14)
+        .expect("code_ref");
+
+    let base_finding =
+        |severity: Severity, title: &str, invariant: Option<InvariantLink>| Finding {
+            id: FindingId::new_v7(),
+            category: FindingCategory::Defect,
+            severity,
+            title: title.into(),
+            explanation: "expl".into(),
+            triggering_conditions: Vec::new(),
+            consequence: "conseq".into(),
+            anchors: vec![code_ref.clone()],
+            evidence_ids: vec![EvidenceId::new_v7()],
+            support: Support::StaticTrace,
+            rule_id: None,
+            obligation_ids: Vec::new(),
+            suggested_action: "fix".into(),
+            validation_expectation: "test".into(),
+            fingerprint: sha256(title.as_bytes()),
+            predecessor_finding_id: None,
+            lifecycle: Lifecycle::Open,
+            scope: "unit".into(),
+            limitations: Vec::new(),
+            suggested_change: None,
+            also: Vec::new(),
+            proposed_by: Vec::new(),
+            invariant,
+            kept_check: None,
+            revision_link: None,
+        };
+
+    let kept = base_finding(Severity::High, "high finding without invariant", None);
+    let absorbed_inv = InvariantLink {
+        domain: InvariantDomain::Idempotency,
+        invariant_statement: "must not delete on outage".into(),
+        invariant_sources: vec![code_ref.clone()],
+        affected_changes: vec![code_ref.clone()],
+        observable_mismatch: "deletes all rows".into(),
+        verification_kind: InvariantVerificationKind::ExecutedRegression,
+        existing_tests: Vec::new(),
+        focused_test: None,
+    };
+    let absorbed = base_finding(
+        Severity::Medium,
+        "medium finding with executed regression",
+        Some(absorbed_inv.clone()),
+    );
+
+    let merged = merge_overlapping(vec![absorbed, kept]);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].invariant, Some(absorbed_inv));
+}
