@@ -2,11 +2,19 @@
 import { computed } from 'vue'
 
 import type { Schemas } from '@/modules/Api'
-import { ProseText, safeText, strings, type Lang } from '@/modules/Runs'
+import {
+  FindingProvenanceBlocks,
+  ProseText,
+  safeText,
+  strings,
+  type AnyCodeLinks,
+  type Lang,
+} from '@/modules/Runs'
 import { StatusBadge } from '@/modules/Ui'
 
 const props = defineProps<{
   gaps: Schemas['ReportGaps']
+  links?: AnyCodeLinks
   language?: Lang
 }>()
 
@@ -118,6 +126,13 @@ const hasAnyGap = computed(
               <StatusBadge :value="c.verification_status" />
               <span class="gap-code">{{ c.id.slice(0, 8) }}</span>
             </div>
+            <FindingProvenanceBlocks
+              v-if="c.invariant"
+              :invariant="c.invariant"
+              :links="links"
+              :language="lang"
+              class="mt-2"
+            />
             <p v-for="lim in c.limitations" :key="lim" class="gap-note">
               <ProseText :text="lim" />
             </p>

@@ -7,6 +7,7 @@ use serde_json::{Map, Value, json};
 
 use crate::analysis::followup::Exchange;
 use crate::config::CheckRequest;
+use crate::deploy_context::DeployContextFacts;
 use crate::handoff::Handoff;
 use crate::runtime_decision::RuntimeDecision;
 use crate::runtime_obs::ObservationComparison;
@@ -235,6 +236,9 @@ pub struct RunRuntime {
     pub comparisons: Vec<ObservationComparison>,
     pub decisions: Vec<RuntimeDecision>,
     pub browser_artifacts: Vec<RunBrowserArtifact>,
+    /// Bounded deployment, permission and observability context (`#287`), when collected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deploy_context: Option<DeployContextFacts>,
 }
 
 /// `POST /v1/runs/:id/cancel`: the state after the call; a committed run keeps its own.

@@ -2,7 +2,19 @@
 import { computed, nextTick, ref } from 'vue'
 
 import type { Schemas } from '@/modules/Api'
-import { agentPrompt, CopyPrompt, place, ProseText, safeText, strings } from '@/modules/Runs'
+import {
+  agentPrompt,
+  CopyPrompt,
+  DeployContextSection,
+  KeptCheckResultsSection,
+  place,
+  ProseText,
+  RequirementsSection,
+  RevisionContinuityBanner,
+  RuntimeObservationsView,
+  safeText,
+  strings,
+} from '@/modules/Runs'
 import { StatusBadge } from '@/modules/Ui'
 
 import ReportArchitecture from './ReportArchitecture.vue'
@@ -114,6 +126,24 @@ async function followFinding(event: MouseEvent, id: string) {
         :lang="lang"
       />
 
+      <RevisionContinuityBanner
+        v-if="view.revision_continuity"
+        :continuity="view.revision_continuity"
+        :language="lang"
+      />
+
+      <section v-if="view.requirements_check" data-section="requirements" class="space-y-3">
+        <div class="report-section-top">
+          <p class="report-kicker">
+            {{ lang === 'ru' ? 'ТРЕБОВАНИЯ ЗАДАЧИ' : 'TASK REQUIREMENTS' }}
+          </p>
+          <h2 class="report-heading">
+            {{ lang === 'ru' ? 'Проверка по требованиям' : 'Task requirements' }}
+          </h2>
+        </div>
+        <RequirementsSection :report="view.requirements_check" :links="links" :language="lang" />
+      </section>
+
       <section v-if="openFindings.length || view.fixes_patch" class="report-priorities">
         <h2 class="report-kicker">02 / {{ t.fixFirst }}</h2>
         <ol v-if="openFindings.length" class="priority-list">
@@ -221,7 +251,55 @@ async function followFinding(event: MouseEvent, id: string) {
       </section>
 
       <!-- 4. Gaps (as visible as findings) -->
-      <ReportGapsSection :gaps="view.gaps" :language="lang" />
+      <ReportGapsSection :gaps="view.gaps" :links="links" :language="lang" />
+
+      <section
+        v-if="
+          view.kept_check_results?.length ||
+          view.runtime_decisions?.length ||
+          view.runtime_comparisons?.length
+        "
+        data-section="runtime"
+        class="space-y-4"
+      >
+        <div class="report-section-top">
+          <p class="report-kicker">
+            {{ lang === 'ru' ? 'RUNTIME И РЕГРЕССИИ' : 'RUNTIME & REGRESSIONS' }}
+          </p>
+          <h2 class="report-heading">
+            {{
+              lang === 'ru' ? 'Runtime-проверки и сохранённые сценарии' : 'Runtime & kept checks'
+            }}
+          </h2>
+        </div>
+        <KeptCheckResultsSection
+          v-if="view.kept_check_results?.length"
+          :results="view.kept_check_results"
+          :language="lang"
+        />
+        <RuntimeObservationsView
+          v-if="view.runtime_decisions?.length || view.runtime_comparisons?.length"
+          :decisions="view.runtime_decisions ?? []"
+          :comparisons="view.runtime_comparisons ?? []"
+          :language="lang"
+        />
+      </section>
+
+      <section v-if="view.deploy_context" data-section="deploy-context" class="space-y-3">
+        <div class="report-section-top">
+          <p class="report-kicker">
+            {{ lang === 'ru' ? 'ВЫКЛАДКА И НАБЛЮДАЕМОСТЬ' : 'DEPLOYMENT & OBSERVABILITY' }}
+          </p>
+          <h2 class="report-heading">
+            {{
+              lang === 'ru'
+                ? 'Контекст выкладки и наблюдаемости'
+                : 'Deployment & observability context'
+            }}
+          </h2>
+        </div>
+        <DeployContextSection :context="view.deploy_context" :links="links" :language="lang" />
+      </section>
 
       <!-- 5. Architecture pictures -->
       <ReportArchitecture

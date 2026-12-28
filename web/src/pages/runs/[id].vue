@@ -9,12 +9,16 @@ import {
   AttemptsTable,
   CandidateList,
   CopyPrompt,
-  RunDisclosure,
+  DeployContextSection,
   FindingArticle,
   hex,
+  KeptCheckResultsSection,
   optional,
   problems,
+  RequirementsSection,
+  RevisionContinuityBanner,
   RunChecks,
+  RunDisclosure,
   RunFacts,
   RunRuntimeSection,
   RunScope,
@@ -131,6 +135,16 @@ const tracked = computed(
     <div class="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_19rem]">
       <div class="min-w-0 space-y-8">
         <template v-if="result.data.value">
+          <RevisionContinuityBanner
+            v-if="result.data.value.revision_continuity"
+            :continuity="result.data.value.revision_continuity"
+          />
+
+          <section v-if="result.data.value.requirements_check" class="space-y-3">
+            <h2 class="text-lg font-medium">Task requirements</h2>
+            <RequirementsSection :report="result.data.value.requirements_check" :links="links" />
+          </section>
+
           <section v-if="found.length" class="space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h2 class="text-lg font-medium">Problems</h2>
@@ -152,6 +166,11 @@ const tracked = computed(
             <RunChecks :result="result.data.value" />
           </section>
 
+          <section v-if="result.data.value.kept_check_results?.length" class="space-y-3">
+            <h2 class="text-lg font-medium">Kept regression checks</h2>
+            <KeptCheckResultsSection :results="result.data.value.kept_check_results" />
+          </section>
+
           <section v-if="runtime.error.value || hasRuntime" class="space-y-3">
             <h2 class="text-lg font-medium">Runtime checks and browser artifacts</h2>
             <ErrorNotice v-if="runtime.error.value" :error="runtime.error.value" />
@@ -160,6 +179,11 @@ const tracked = computed(
               :run-id="id"
               :runtime="runtime.data.value"
             />
+          </section>
+
+          <section v-if="runtime.data.value?.deploy_context" class="space-y-3">
+            <h2 class="text-lg font-medium">Deployment and observability context</h2>
+            <DeployContextSection :context="runtime.data.value.deploy_context" :links="links" />
           </section>
 
           <div class="space-y-2">
