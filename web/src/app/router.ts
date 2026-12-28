@@ -46,6 +46,11 @@ export function createAppRouter() {
         meta: { title: 'Waivers' },
       },
       {
+        path: '/kept-checks',
+        component: () => import('@/pages/kept-checks/index.vue'),
+        meta: { title: 'Kept checks' },
+      },
+      {
         path: '/queue',
         component: () => import('@/pages/queue/index.vue'),
         meta: { title: 'Queue' },

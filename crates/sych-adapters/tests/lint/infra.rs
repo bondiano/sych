@@ -144,7 +144,7 @@ fn a_host_without_a_build_is_unsupported_and_a_lint_unavailable_gap() {
     let agnix = find_facts(&facts, "agnix");
     assert_eq!(agnix.status, BackendStatus::Unsupported, "{agnix:?}");
     let gaps = context_gaps(&packets_for(&snap, &facts));
-    let expected = "LINT_UNAVAILABLE: agnix for AGENTS.md: unsupported: agnix 0.66.2 has no \
+    let expected = "LINT_UNAVAILABLE: agnix for AGENTS.md: unsupported: agnix 0.68.0 has no \
                     x86_64-macos build";
     assert!(gaps.iter().any(|g| g == expected), "{gaps:?}");
 }

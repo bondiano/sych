@@ -1,8 +1,10 @@
 const format = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
 
-/** Unix seconds as a local date and time; `—` when there is none yet. */
-export function formatTime(seconds: number | null | undefined): string {
-  return seconds === null || seconds === undefined ? '—' : format.format(seconds * 1000)
+/** Unix seconds or an ISO-8601 timestamp as a local date and time; `—` when absent or invalid. */
+export function formatTime(value: number | string | null | undefined): string {
+  if (value === null || value === undefined) return '—'
+  const ms = typeof value === 'number' ? value * 1000 : Date.parse(value)
+  return Number.isFinite(ms) ? format.format(ms) : '—'
 }
 
 /** A duration in seconds as `45 s`, `12 min`, `3 h` or `2 d`. */
