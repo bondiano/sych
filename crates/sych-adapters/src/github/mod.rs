@@ -21,7 +21,9 @@ pub use app::{AppKey, InstallationToken, Secret, TokenCache, TokenScope};
 pub use client::{Github, Installation};
 pub use comments::{Comment, MAX_COMMENTS, own_comment};
 pub use remote::{
-    GithubReader, GithubTarget, GithubTargetKind, parse_github_target, resolve_github_token,
+    FetchedPull, FetchedPullFiles, FetchedReviewHistory, GithubReader, GithubRepoTarget,
+    GithubTarget, GithubTargetKind, ReviewFetchLimits, parse_github_repo, parse_github_target,
+    resolve_github_token,
 };
 pub use reviews::{CheckOutput, CheckRun};
 

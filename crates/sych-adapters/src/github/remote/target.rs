@@ -24,6 +24,23 @@ pub enum GithubTargetKind {
     },
 }
 
+/// A GitHub repository coordinates without a specific pull request or branch, used by read-only
+/// history commands such as `sych config learn --source human-reviews`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GithubRepoTarget {
+    /// Hostname passed to `gh auth token --hostname`.
+    pub host: String,
+    pub http_port: Option<u16>,
+    /// Web origin without trailing slash, e.g. `https://github.com`.
+    pub base_url: String,
+    /// REST API base without trailing slash, e.g. `https://api.github.com` or `https://ghe.example/api/v3`.
+    pub api_base: String,
+    pub owner: String,
+    pub repo: String,
+    /// Canonical `owner/repo`.
+    pub full_name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GithubTarget {
     /// Hostname passed to `gh auth token --hostname` and matched against local clone remotes.
@@ -231,6 +248,62 @@ pub fn parse_github_target(raw: &str) -> Result<Option<GithubTarget>, String> {
     Ok(None)
 }
 
+/// Parses a GitHub repository reference (`OWNER/REPO`, `https://github.com/OWNER/REPO`, a GitHub
+/// Enterprise URL, or a loopback `http://127.0.0.1:<port>/OWNER/REPO` test URL).
+pub fn parse_github_repo(raw: &str) -> Result<GithubRepoTarget, String> {
+    let trimmed = raw.trim();
+    if trimmed.contains("://") {
+        let parsed = Url::parse(trimmed).map_err(|_| "invalid GitHub repository URL".to_owned())?;
+        let ParsedOrigin { origin, api_base } = parse_origin(&parsed)?;
+        let path = parsed.path().trim_matches('/');
+        let (owner_raw, repo_raw) = path
+            .split_once('/')
+            .ok_or_else(|| "expected repository URL path /OWNER/REPO".to_owned())?;
+        if repo_raw.contains('/') {
+            return Err("expected repository URL path /OWNER/REPO".into());
+        }
+
+        let owner = decode_percent(owner_raw)?;
+        let repo_decoded = decode_percent(repo_raw)?;
+        let repo = repo_decoded
+            .strip_suffix(".git")
+            .unwrap_or(&repo_decoded)
+            .to_owned();
+        if !valid_repo_segment(&owner) || !valid_repo_segment(&repo) {
+            return Err("invalid repository owner or name in URL".into());
+        }
+
+        let full_name = format!("{owner}/{repo}");
+        return Ok(GithubRepoTarget {
+            host: origin.host,
+            http_port: origin.http_port,
+            base_url: origin.base_url,
+            api_base,
+            owner,
+            repo,
+            full_name,
+        });
+    }
+
+    let (owner, repo_part) = trimmed
+        .split_once('/')
+        .ok_or_else(|| "expected repository as OWNER/REPO or a GitHub URL".to_owned())?;
+    let repo = repo_part.strip_suffix(".git").unwrap_or(repo_part);
+    if repo.contains('/') || !valid_repo_segment(owner) || !valid_repo_segment(repo) {
+        return Err("expected repository as OWNER/REPO or a GitHub URL".into());
+    }
+
+    Ok(GithubRepoTarget {
+        host: "github.com".into(),
+        http_port: None,
+        base_url: "https://github.com".into(),
+        api_base: "https://api.github.com".into(),
+        owner: owner.to_owned(),
+        repo: repo.to_owned(),
+        full_name: format!("{owner}/{repo}"),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -314,5 +387,35 @@ mod tests {
         assert!(parse_github_target("https://tok@github.com/bondiano/sych/pull/1").is_err());
         assert!(parse_github_target("bondiano/sych#0").is_err());
         assert!(parse_github_target("bondiano/sych#abc").is_err());
+    }
+
+    #[test]
+    fn parses_github_repo_shorthand_enterprise_and_loopback_urls() {
+        let bare = parse_github_repo("bondiano/sych").expect("bare");
+        assert_eq!(bare.host, "github.com");
+        assert_eq!(bare.api_base, "https://api.github.com");
+        assert_eq!(bare.full_name, "bondiano/sych");
+
+        let https = parse_github_repo("https://github.com/bondiano/sych.git/").expect("https");
+        assert_eq!(https.api_base, "https://api.github.com");
+        assert_eq!(https.full_name, "bondiano/sych");
+
+        let ghe = parse_github_repo("https://ghe.corp.example/Acme/Shop").expect("ghe");
+        assert_eq!(ghe.host, "ghe.corp.example");
+        assert_eq!(ghe.api_base, "https://ghe.corp.example/api/v3");
+
+        let local = parse_github_repo("http://127.0.0.1:4100/Acme/Shop").expect("loopback");
+        assert_eq!(local.host, "127.0.0.1");
+        assert_eq!(local.http_port, Some(4100));
+        assert_eq!(local.api_base, "http://127.0.0.1:4100/api/v3");
+
+        let gh_local =
+            parse_github_repo("http://github.localhost:4100/Acme/Shop").expect("gh localhost");
+        assert_eq!(gh_local.api_base, "http://api.github.localhost:4100");
+
+        assert!(parse_github_repo("http://github.com/bondiano/sych").is_err());
+        assert!(parse_github_repo("https://tok@github.com/bondiano/sych").is_err());
+        assert!(parse_github_repo("bondiano/sych/extra").is_err());
+        assert!(parse_github_repo("just-owner").is_err());
     }
 }
