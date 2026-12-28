@@ -179,7 +179,8 @@ fn transport(
         Adapter::OpencodeGo => {
             overage_off(provider, provider_name)?;
             let base = endpoint(server, provider, provider_name, "/chat/completions")?;
-            let p = OpencodeGo::new(base, key()?, model).map_err(invalid)?;
+            let p =
+                OpencodeGo::new(base, key()?, model, profile.reasoning_effort).map_err(invalid)?;
             (
                 "opencode_go",
                 opencode_go::CAPABILITIES,

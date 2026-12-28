@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 use sych_adapters::chat::parse_stream;
 use sych_adapters::opencode_go::{OpencodeGo, USER_AGENT, exact_model, request_body};
+use sych_core::config::ReasoningEffort;
 use sych_core::model::{Message, ModelProvider, ModelRequest, Speaker};
 use sych_core::{AttemptId, MicroUsd, TaskId};
 
@@ -52,7 +53,8 @@ const FROM_BALANCE: &str = concat!(
 
 #[test]
 fn body_claims_no_native_schema_and_asks_for_usage() {
-    let body = request_body(&request(TaskId::new_v7()));
+    let body = request_body(&request(TaskId::new_v7()), None);
+    assert!(body.get("reasoning_effort").is_none(), "{body}");
     assert_eq!(body["model"], "deepseek-v4.1-flash");
     assert_eq!(body["stream_options"]["include_usage"], true);
     assert!(body.get("response_format").is_none(), "{body}");
@@ -83,15 +85,20 @@ fn models_are_exact_go_ids() {
     assert!(exact_model("deepseek-v4.1-flash"));
     assert!(!exact_model("opencode-go/deepseek-v4.1-flash"));
     assert!(!exact_model("deepseek-latest"));
-    assert!(OpencodeGo::new("http://127.0.0.1:1/x", "k".into(), "a/b").is_err());
+    assert!(OpencodeGo::new("http://127.0.0.1:1/x", "k".into(), "a/b", None).is_err());
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn sends_go_path_own_agent_and_task_session() {
     let (endpoint, server) =
         common::serve_once("/inference/go/openai/v1", "200 OK", WITHIN_PLAN).await;
-    let adapter =
-        OpencodeGo::new(&endpoint, "go-key".into(), "deepseek-v4.1-flash").expect("adapter");
+    let adapter = OpencodeGo::new(
+        &endpoint,
+        "go-key".into(),
+        "deepseek-v4.1-flash",
+        Some(ReasoningEffort::Max),
+    )
+    .expect("adapter");
     let task = TaskId::new_v7();
     let reply = adapter.complete(&request(task)).await.expect("reply");
     assert_eq!(reply.allowance, Some(MicroUsd(210)));
@@ -104,4 +111,5 @@ async fn sends_go_path_own_agent_and_task_session() {
     let body: Value =
         serde_json::from_str(raw.split_once("\r\n\r\n").expect("body").1).expect("json");
     assert_eq!(body["stream"], true);
+    assert_eq!(body["reasoning_effort"], "max");
 }

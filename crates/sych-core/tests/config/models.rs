@@ -1,6 +1,6 @@
 //! Server config the engine refuses: model routes, billing and the worker loop it cannot keep.
 
-use sych_core::config::ServerConfig;
+use sych_core::config::{ReasoningEffort, ServerConfig};
 
 use super::read;
 
@@ -63,6 +63,24 @@ fn opencode_go_stays_on_the_go_path() {
     );
     let errors = ServerConfig::parse("sych.yaml", &text).expect_err("rejected");
     assert_eq!(errors[0].path, "models.providers.opencode_go.endpoint");
+}
+
+#[test]
+fn max_reasoning_effort_is_specific_to_opencode_go() {
+    let personal = read("examples/personal/sych.yaml");
+    let go = personal.replace(
+        "provider: opencode_go",
+        "provider: opencode_go\n      reasoning_effort: max",
+    );
+    let config = ServerConfig::parse("sych.yaml", &go).expect("Go supports max");
+    assert_eq!(
+        config.models.profiles["cheap_go"].reasoning_effort,
+        Some(ReasoningEffort::Max)
+    );
+
+    let other = personal.replacen("reasoning_effort: low", "reasoning_effort: max", 1);
+    let errors = ServerConfig::parse("sych.yaml", &other).expect_err("not a Go profile");
+    assert_eq!(errors[0].path, "models.profiles.cheap_api.reasoning_effort");
 }
 
 #[test]
