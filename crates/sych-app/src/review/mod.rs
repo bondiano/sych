@@ -9,7 +9,7 @@ use std::{fs, io, mem};
 
 use anyhow::Context;
 
-use sych_adapters::execution::{self, DockerRunner};
+use sych_adapters::execution::{self, CapturedArtifact, DockerRunner};
 use sych_adapters::git::{LocalHead, LocalSnapshot};
 use sych_adapters::{error_contract, invariants, rule_checks as adapter_checks, syntax};
 use sych_core::analysis::Discovered;
@@ -141,7 +141,7 @@ fn migration_changed(file: &FileChange) -> bool {
 }
 
 /// Facts, rule-check facts, SCIP selection signals, derived and external evidence, CI gaps,
-/// and kept-check replay outputs.
+/// kept-check replay outputs, and captured browser artifacts.
 type Collected = (
     RunFacts,
     RuleCheckFacts,
@@ -151,7 +151,16 @@ type Collected = (
     Vec<String>,
     Vec<KeptCheckReplayResult>,
     Vec<sych_core::Finding>,
+    Vec<CapturedArtifact>,
 );
+
+struct CollectedExecution {
+    facts: Vec<CiFacts>,
+    comparisons: Vec<ObservationComparison>,
+    decisions: Vec<RuntimeDecision>,
+    browser_artifacts: Vec<CapturedArtifact>,
+    ci_gaps: Vec<String>,
+}
 
 fn collect_execution_ci(
     args: &Request,
@@ -159,22 +168,24 @@ fn collect_execution_ci(
     effective: &EffectiveConfig,
     routed: &mut routing::RoutedPlan,
     options: FactOptions<'_>,
-) -> (
-    Vec<CiFacts>,
-    Vec<ObservationComparison>,
-    Vec<RuntimeDecision>,
-    Vec<String>,
-) {
+) -> CollectedExecution {
     let profiles = args
         .execution
         .as_ref()
         .unwrap_or(&effective.server.execution);
-    let (executed, comparisons, decisions, refused, attempted) =
+    let (facts, comparisons, decisions, browser_artifacts, refused, attempted) =
         match (&routed.execution, options.allow_execution) {
             (routing::ExecutionPlan::Run(checks), true) if args.comparison.fork => {
                 let refused = execution::refused_for_fork(profiles, checks);
                 let attempted = refused.len();
-                (Vec::new(), Vec::new(), Vec::new(), refused, attempted)
+                (
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
+                    refused,
+                    attempted,
+                )
             }
             (routing::ExecutionPlan::Run(checks), true) => {
                 let attempted = execution::selected_checks(profiles, checks).len();
@@ -191,11 +202,19 @@ fn collect_execution_ci(
                     out.facts,
                     out.comparisons,
                     out.decisions,
+                    out.browser_artifacts,
                     out.gaps,
                     attempted,
                 )
             }
-            _ => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), 0),
+            _ => (
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                0,
+            ),
         };
     let succeeded = attempted.saturating_sub(refused.len());
     routing::apply_execution_outcome(args, effective, succeeded, &refused, routed);
@@ -205,7 +224,13 @@ fn collect_execution_ci(
         .cloned()
         .chain(refused.iter().map(ToString::to_string))
         .collect();
-    (executed, comparisons, decisions, ci_gaps)
+    CollectedExecution {
+        facts,
+        comparisons,
+        decisions,
+        browser_artifacts,
+        ci_gaps,
+    }
 }
 
 /// Flags steering optional fact-collection stages in [`derived_facts`].
@@ -333,6 +358,51 @@ fn collect_kept_checks(
     })
 }
 
+struct CollectedAllCi {
+    ci: Vec<CiFacts>,
+    ci_checks: Vec<sych_core::CiCheckRun>,
+    exec_ci: CollectedExecution,
+    kept_results: Vec<KeptCheckReplayResult>,
+    kept_findings: Vec<sych_core::Finding>,
+}
+
+fn collect_all_ci(
+    args: &Request,
+    snap: &LocalSnapshot,
+    effective: &EffectiveConfig,
+    routed: &mut routing::RoutedPlan,
+    options: FactOptions<'_>,
+    now: Timestamp,
+) -> anyhow::Result<CollectedAllCi> {
+    let mut ci = ci::import(snap, &args.ci_facts, args.ci_manifest.as_deref())?;
+    ci.extend(args.ci_imported.iter().cloned());
+    // Off unless the server allows profiles and the routed depth requests execution;
+    // a refused or failed check is a task gap (never launched during `--estimate`).
+    let mut exec_ci = collect_execution_ci(args, snap, effective, routed, options);
+    ci.extend(mem::take(&mut exec_ci.facts));
+    let kept_out = collect_kept_checks(args, snap, effective, options);
+    ci.extend(kept_out.ci_facts);
+    exec_ci.comparisons.extend(kept_out.comparisons);
+    exec_ci.decisions.extend(kept_out.decisions);
+    exec_ci.ci_gaps.extend(kept_out.gaps);
+    let mut ci_checks = args.ci_checks.clone();
+    collect_remote_ci_checks(
+        args,
+        snap,
+        effective,
+        &mut ci_checks,
+        &mut exec_ci.ci_gaps,
+        now,
+    );
+    Ok(CollectedAllCi {
+        ci,
+        ci_checks,
+        exec_ci,
+        kept_results: kept_out.results,
+        kept_findings: kept_out.findings,
+    })
+}
+
 /// Semantic (optional) and syntax facts of the snapshot with the evidence derived from them.
 /// Imported CI reports come back as external evidence.
 fn derived_facts(
@@ -344,20 +414,13 @@ fn derived_facts(
     options: FactOptions<'_>,
     now: Timestamp,
 ) -> anyhow::Result<Collected> {
-    let mut ci = ci::import(snap, &args.ci_facts, args.ci_manifest.as_deref())?;
-    ci.extend(args.ci_imported.iter().cloned());
-    // Off unless the server allows profiles and the routed depth requests execution;
-    // a refused or failed check is a task gap (never launched during `--estimate`).
-    let (executed, mut runtime_comparisons, mut runtime_decisions, mut ci_gaps) =
-        collect_execution_ci(args, snap, effective, routed, options);
-    ci.extend(executed);
-    let kept_out = collect_kept_checks(args, snap, effective, options);
-    ci.extend(kept_out.ci_facts);
-    runtime_comparisons.extend(kept_out.comparisons);
-    runtime_decisions.extend(kept_out.decisions);
-    ci_gaps.extend(kept_out.gaps);
-    let mut ci_checks = args.ci_checks.clone();
-    collect_remote_ci_checks(args, snap, effective, &mut ci_checks, &mut ci_gaps, now);
+    let CollectedAllCi {
+        ci,
+        ci_checks,
+        exec_ci,
+        kept_results,
+        kept_findings,
+    } = collect_all_ci(args, snap, effective, routed, options, now)?;
 
     let need_scip =
         adapter_checks::needs_scip(&effective.repository.rules) || options.need_project_scip;
@@ -429,8 +492,8 @@ fn derived_facts(
         error_contracts,
         deploy_context,
         invariants: None,
-        runtime_comparisons,
-        runtime_decisions,
+        runtime_comparisons: exec_ci.comparisons,
+        runtime_decisions: exec_ci.decisions,
         schema_refs: schema::schema_refs(snap),
     };
     facts.invariants = collect_invariants(args, snap, effective, routed, &facts);
@@ -442,9 +505,10 @@ fn derived_facts(
         scip_map,
         derived,
         external,
-        ci_gaps,
-        kept_out.results,
-        kept_out.findings,
+        exec_ci.ci_gaps,
+        kept_results,
+        kept_findings,
+        exec_ci.browser_artifacts,
     ))
 }
 
@@ -950,6 +1014,7 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         ci_gaps,
         kept_check_results,
         kept_check_findings,
+        browser_artifacts,
     ) = derived_facts(
         args,
         &snap,
@@ -1190,6 +1255,7 @@ fn execute(args: &Request, store: Option<StoreConfig>, target: Target) -> anyhow
         cancel_flag,
         kept_check_results,
         kept_check_findings,
+        browser_artifacts,
         requirements,
         redactor: &redactor,
         now,

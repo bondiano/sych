@@ -1,0 +1,85 @@
+# Example server config with an opt-in isolated Playwright browser check profile (#371).
+# Keep `execution.enabled: false` until an operator approves the digest-pinned browser runner image.
+schema_version: 1
+mode: personal
+
+storage:
+  database_url_env: SYCH_DATABASE_URL
+  artifact_store:
+    kind: local
+    path: "./.sych-data/artifacts"
+
+execution:
+  enabled: false
+  allowed_profiles: [checkout-browser]
+  profiles:
+    checkout-browser:
+      image: "sych-playwright-runner:1.65.1@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      executable: /usr/local/bin/run-browser-checks
+      args: []
+      timeout_seconds: 60
+      report: runtime_observation
+      compare_base: true
+      structured_observations: true
+      seed: "checkout-browser-v1"
+      memory_mb: 1024
+      cpu_millis: 1000
+      pids: 128
+      stability:
+        schema_version: 1
+        initial_base_rounds: 2
+        initial_head_rounds: 1
+        confirm_head_rounds: 2
+        max_rounds_per_side: 4
+        max_total_elapsed_ms: 120000
+      expectations:
+        - kind: scalar_equals
+          observation_id: checkout_ui_flow
+          field: browser.passed
+          expected: { type: bool, value: true }
+      typed_checks:
+        browser:
+          allowed_origins:
+            - "http://127.0.0.1"
+          allowed_path_prefixes:
+            - /checkout
+          viewport:
+            width: 1280
+            height: 720
+          locale: en-US
+          timezone: UTC
+          max_steps: 20
+          timeout_ms: 15000
+          max_output_bytes: 65536
+          max_artifact_bytes: 2097152
+          capture_screenshots: true
+          capture_trace: false
+          mask_selectors:
+            - "[data-testid='secret-banner']"
+        checks:
+          - kind: browser
+            id: checkout_ui_flow
+            steps:
+              - action: navigate
+                path: /checkout
+              - action: fill
+                selector: "#customer-email"
+                value: "buyer@fixture.local"
+              - action: select_option
+                selector: "#shipping-method"
+                value: "express"
+              - action: click
+                selector: "#submit-order"
+              - action: wait_visible
+                selector: "#confirmation"
+                timeout_ms: 3000
+              - action: assert_text
+                selector: "#confirmation"
+                expected: "Order confirmed"
+              - action: assert_url
+                expected_path: /checkout
+              - action: assert_state
+                selector: "#submit-order"
+                expected: enabled
+              - action: screenshot
+                name: confirmation

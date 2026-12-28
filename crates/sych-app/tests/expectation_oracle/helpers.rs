@@ -146,6 +146,7 @@ pub(crate) fn execution_config(
                     }),
                     sql: None,
                     functional: None,
+                    browser: None,
                     checks: Vec::new(),
                     derive_expectations: true,
                 }),
@@ -280,6 +281,7 @@ impl IsolatedRunner for WorkspaceFixtureRunner {
             stdout: serde_json::to_string(&payload).expect("json"),
             exit: None,
             left_out,
+            artifacts: Vec::new(),
         })
     }
 }

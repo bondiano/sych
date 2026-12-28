@@ -22,7 +22,7 @@ use sych_core::{
 use crate::git::LocalSnapshot;
 
 use super::run::{RunContext, SideError};
-use super::runner::{CANCELLED_PREFIX, IsolatedRunner, RESET_FAILED_PREFIX};
+use super::runner::{CANCELLED_PREFIX, CapturedArtifact, IsolatedRunner, RESET_FAILED_PREFIX};
 use super::typed_checks::validate_profile_and_plan;
 
 /// Inputs to [`run_repeated_scenario`] (shared by profile stability checks and `#362` replay).
@@ -45,6 +45,7 @@ pub struct RepeatedScenarioOutcome {
     pub decision: RuntimeDecision,
     pub sequence: SavedRoundSequence,
     pub facts: Vec<CiFacts>,
+    pub browser_artifacts: Vec<CapturedArtifact>,
     pub gaps: Vec<CiGap>,
 }
 
@@ -180,7 +181,8 @@ fn append_head_confirmation_rounds(
         let res = ctx.run_and_import_round(SourceSide::Head, Some(round_num));
         let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         match res {
-            Ok((_, round_facts)) => {
+            Ok((ran, round_facts)) => {
+                out.browser_artifacts.extend(ran.artifacts);
                 let ev_id = round_facts.evidence_id();
                 let outcome = match round_facts.runtime_observations.as_deref() {
                     Some(report) => RoundOutcome::Observed {
@@ -227,6 +229,7 @@ pub(super) fn drive_rounds(
 ) -> RepeatedScenarioOutcome {
     let mut rounds: Vec<RoundRecord> = Vec::new();
     let mut facts: Vec<CiFacts> = Vec::new();
+    let mut browser_artifacts: Vec<CapturedArtifact> = Vec::new();
     let mut gaps: Vec<CiGap> = Vec::new();
     let (mut base_round, mut head_round) = (0u32, 0u32);
     let mut run_state = RunBudgetState::Active;
@@ -260,7 +263,8 @@ pub(super) fn drive_rounds(
                 }
 
                 match res {
-                    Ok((_, round_facts)) => {
+                    Ok((ran, round_facts)) => {
+                        browser_artifacts.extend(ran.artifacts);
                         let ev_id = round_facts.evidence_id();
                         let outcome = match round_facts.runtime_observations.as_deref() {
                             Some(report) => RoundOutcome::Observed {
@@ -312,6 +316,7 @@ pub(super) fn drive_rounds(
         decision,
         sequence,
         facts,
+        browser_artifacts,
         gaps,
     }
 }

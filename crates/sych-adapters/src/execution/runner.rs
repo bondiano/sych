@@ -11,10 +11,12 @@ use std::time::Duration;
 use sych_core::config::ExecutionProfile;
 use sych_core::invariants::FocusedTestSpec;
 use sych_core::runtime_decision::{RuntimeDecision, SavedRoundSequence};
-use sych_core::runtime_obs::ObservationComparison;
-use sych_core::typed_checks::TypedCheckPlan;
+use sych_core::runtime_obs::{ObservationComparison, RuntimeArtifactKind};
+use sych_core::typed_checks::{DEFAULT_BROWSER_MAX_ARTIFACT_BYTES, TypedCheckPlan, TypedCheckSpec};
 use sych_core::{CiFacts, CiGap, GitObjectId, SourceSide};
 use tempfile::TempDir;
+
+use super::typed_checks::browser_artifact_role;
 
 use crate::git::LocalSnapshot;
 use crate::sandbox::{self, Isolation, Job, Mount, SandboxError};
@@ -64,12 +66,27 @@ pub struct SideRunRequest<'a> {
     pub cancel: Option<&'a AtomicBool>,
 }
 
-/// Raw stdout and workspace summary produced by running one side of a profile.
+/// Raw redacted artifact bytes captured during an isolated browser round (`#371`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapturedArtifact {
+    pub side: SourceSide,
+    pub round: Option<u32>,
+    pub observation_id: String,
+    pub name: String,
+    pub kind: RuntimeArtifactKind,
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+    pub redacted: bool,
+    pub storage_role: String,
+}
+
+/// Raw stdout, captured browser artifacts, and workspace summary produced by running one side.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SideRunOutput {
     pub stdout: String,
     pub exit: Option<String>,
     pub left_out: usize,
+    pub artifacts: Vec<CapturedArtifact>,
 }
 
 /// Execution seam for running an approved profile on one materialized side.
@@ -104,33 +121,7 @@ impl IsolatedRunner for DockerRunner {
             writable: true,
         }];
         let mut env = req.env.to_vec();
-        if let Some(spec) = req.spec {
-            let spec_path = root.join("sych-focused-test.json");
-            let body = serde_json::to_vec_pretty(spec).map_err(|e| e.to_string())?;
-            fs::write(&spec_path, body).map_err(io)?;
-            env.push((
-                "SYCH_FOCUSED_TEST_SPEC".into(),
-                spec_path.display().to_string(),
-            ));
-            mounts.push(Mount {
-                path: spec_path,
-                writable: false,
-            });
-        }
-
-        if let Some(typed_checks) = req.typed_checks {
-            let typed_path = root.join("sych-typed-checks.json");
-            let body = serde_json::to_vec_pretty(typed_checks).map_err(|e| e.to_string())?;
-            fs::write(&typed_path, body).map_err(io)?;
-            env.push((
-                "SYCH_TYPED_CHECKS_SPEC".into(),
-                typed_path.display().to_string(),
-            ));
-            mounts.push(Mount {
-                path: typed_path,
-                writable: false,
-            });
-        }
+        let browser_artifacts_dir = stage_side_mounts(&root, req, &mut mounts, &mut env)?;
 
         let job = Job {
             program: Path::new(program),
@@ -178,6 +169,23 @@ impl IsolatedRunner for DockerRunner {
             }
             Err(e) => return Err(e.to_string()),
         };
+        let max_artifact_bytes = req
+            .profile
+            .typed_checks
+            .as_ref()
+            .and_then(|t| t.browser.as_ref())
+            .map_or(DEFAULT_BROWSER_MAX_ARTIFACT_BYTES, |b| b.max_artifact_bytes);
+        let round = req.env.iter().find_map(|(k, v)| {
+            (k == "SYCH_OBSERVATION_ROUND")
+                .then(|| v.parse().ok())
+                .flatten()
+        });
+        let artifacts = browser_artifacts_dir
+            .as_deref()
+            .map(|dir| {
+                collect_docker_artifacts(dir, req.side, round, req.label, max_artifact_bytes)
+            })
+            .unwrap_or_default();
         Ok(SideRunOutput {
             stdout: if req.profile.report.is_some() {
                 fs::read_to_string(&stdout).map_err(io)?
@@ -186,18 +194,128 @@ impl IsolatedRunner for DockerRunner {
             },
             exit,
             left_out,
+            artifacts,
         })
     }
 }
 
+fn stage_side_mounts(
+    root: &Path,
+    req: &SideRunRequest<'_>,
+    mounts: &mut Vec<Mount>,
+    env: &mut Vec<(String, String)>,
+) -> Result<Option<PathBuf>, String> {
+    let io = |e: io::Error| e.to_string();
+    if let Some(spec) = req.spec {
+        let spec_path = root.join("sych-focused-test.json");
+        let body = serde_json::to_vec_pretty(spec).map_err(|e| e.to_string())?;
+        fs::write(&spec_path, body).map_err(io)?;
+        env.push((
+            "SYCH_FOCUSED_TEST_SPEC".into(),
+            spec_path.display().to_string(),
+        ));
+        mounts.push(Mount {
+            path: spec_path,
+            writable: false,
+        });
+    }
+
+    let mut browser_artifacts_dir = None;
+    if let Some(typed_checks) = req.typed_checks {
+        let typed_path = root.join("sych-typed-checks.json");
+        let body = serde_json::to_vec_pretty(typed_checks).map_err(|e| e.to_string())?;
+        fs::write(&typed_path, body).map_err(io)?;
+        env.push((
+            "SYCH_TYPED_CHECKS_SPEC".into(),
+            typed_path.display().to_string(),
+        ));
+        mounts.push(Mount {
+            path: typed_path,
+            writable: false,
+        });
+        if typed_checks
+            .checks
+            .iter()
+            .any(|c| matches!(c, TypedCheckSpec::Browser(_)))
+        {
+            let art_dir = root.join("artifacts");
+            fs::create_dir(&art_dir).map_err(io)?;
+            env.push((
+                "SYCH_BROWSER_ARTIFACTS_DIR".into(),
+                art_dir.display().to_string(),
+            ));
+            mounts.push(Mount {
+                path: art_dir.clone(),
+                writable: true,
+            });
+            browser_artifacts_dir = Some(art_dir);
+        }
+    }
+
+    Ok(browser_artifacts_dir)
+}
+
+fn collect_docker_artifacts(
+    dir: &Path,
+    side: SourceSide,
+    round: Option<u32>,
+    label: &str,
+    max_bytes: usize,
+) -> Vec<CapturedArtifact> {
+    const MAX_FILES: usize = 16;
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten().take(MAX_FILES) {
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            continue;
+        }
+
+        if usize::try_from(meta.len()).unwrap_or(usize::MAX) > max_bytes {
+            continue;
+        }
+
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let Ok(bytes) = fs::read(&path) else {
+            continue;
+        };
+        let (kind, content_type) = match path.extension().and_then(|e| e.to_str()) {
+            Some("png") => (RuntimeArtifactKind::Screenshot, "image/png"),
+            Some("zip") => (RuntimeArtifactKind::Trace, "application/zip"),
+            _ => (RuntimeArtifactKind::ConsoleLog, "text/plain; charset=utf-8"),
+        };
+        let storage_role = browser_artifact_role(side, round, label, name);
+        out.push(CapturedArtifact {
+            side,
+            round,
+            observation_id: label.to_owned(),
+            name: name.to_owned(),
+            kind,
+            content_type: content_type.to_owned(),
+            bytes,
+            redacted: true,
+            storage_role,
+        });
+    }
+    out
+}
+
 /// Everything executing one or more profiles produced: normalized CI facts (keeping head and
 /// base observations strictly distinct), structured comparisons, multi-round stability decisions,
-/// replayable round sequences, and gaps for refused/failed runs.
+/// replayable round sequences, captured browser artifacts, and gaps for refused/failed runs.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ProfileRunOutcome {
     pub facts: Vec<CiFacts>,
     pub comparisons: Vec<ObservationComparison>,
     pub decisions: Vec<RuntimeDecision>,
     pub sequences: Vec<SavedRoundSequence>,
+    pub browser_artifacts: Vec<CapturedArtifact>,
     pub gaps: Vec<CiGap>,
 }

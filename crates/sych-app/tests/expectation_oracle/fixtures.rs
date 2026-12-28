@@ -112,6 +112,7 @@ pub(crate) fn head_ci_with_canary(
                 truncated: false,
                 truncation_notes: Vec::new(),
             }],
+            artifacts: Vec::new(),
             truncated: false,
             truncation_notes: Vec::new(),
         })),

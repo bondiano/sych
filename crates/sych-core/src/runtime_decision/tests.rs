@@ -58,6 +58,7 @@ fn mk_round(
                     truncated: false,
                     truncation_notes: Vec::new(),
                 }],
+                artifacts: Vec::new(),
                 truncated: false,
                 truncation_notes: Vec::new(),
             }),

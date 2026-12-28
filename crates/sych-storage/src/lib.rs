@@ -46,8 +46,7 @@ use serde::de::DeserializeOwned;
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::{AnyPool, Row};
 use sych_core::{
-    DecodeError, ReviewResult, RunId, SCHEMA_VERSION, Sha256Digest, Timestamp, canonical_json,
-    decode, sha256,
+    DecodeError, ReviewResult, RunId, Sha256Digest, Timestamp, canonical_json, decode,
 };
 use thiserror::Error;
 
@@ -139,6 +138,8 @@ pub enum ArtifactKind {
     Tour,
     /// Frozen head-blind executable expectations derived before observing `HEAD` (`#370`).
     ExpectationSet,
+    /// Bounded, redacted browser check screenshots, traces, and console logs (`#371`).
+    BrowserArtifact,
 }
 
 impl ArtifactKind {
@@ -157,13 +158,14 @@ impl ArtifactKind {
             Self::Checkpoint => "checkpoint",
             Self::Tour => "tour",
             Self::ExpectationSet => "expectation_set",
+            Self::BrowserArtifact => "browser_artifact",
         }
     }
 
-    /// Source data 7 days; normalized results and evidence 30 days.
+    /// Source data and browser artifacts 7 days; normalized results and evidence 30 days.
     pub const fn retention_seconds(self) -> i64 {
         match self {
-            Self::SourceSnapshot | Self::DiffManifest => 7 * DAY,
+            Self::SourceSnapshot | Self::DiffManifest | Self::BrowserArtifact => 7 * DAY,
             _ => 30 * DAY,
         }
     }
@@ -213,7 +215,7 @@ pub struct Storage {
     postgres: bool,
 }
 
-fn int(value: u64) -> i64 {
+pub(crate) fn int(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
@@ -229,65 +231,7 @@ impl Storage {
         now: Timestamp,
     ) -> Result<Sha256Digest, StorageError> {
         let bytes = canonical_json(value)?;
-        let digest = sha256(&bytes);
-        let key = ArtifactStore::key(&run.partition, &digest);
-        let p = &run.partition;
-        let mut tx = self.write().await?;
-        sqlx::query(
-            "INSERT INTO artifacts (tenant_id, access_scope, sha256, kind, schema_version,
-                 store_key, size, created_at, retain_until)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-             ON CONFLICT (tenant_id, access_scope, sha256)
-             DO UPDATE SET retain_until = CASE
-                 WHEN artifacts.retain_until > excluded.retain_until THEN artifacts.retain_until
-                 ELSE excluded.retain_until END",
-        )
-        .bind(&p.tenant_id)
-        .bind(&p.access_scope)
-        .bind(digest.to_string())
-        .bind(kind.as_str())
-        .bind(i64::from(SCHEMA_VERSION))
-        .bind(&key)
-        .bind(int(bytes.len() as u64))
-        .bind(now.as_second())
-        .bind(now.as_second() + kind.retention_seconds())
-        .execute(&mut *tx)
-        .await?;
-        // A retried server run pins again under its current fence; a stale one pins nothing.
-        let fence = run.fence.as_ref();
-        let pinned = sqlx::query(concat!(
-            "INSERT INTO run_artifacts (run_id, role, tenant_id, access_scope, sha256)
-             SELECT $1, $2, $3, $4, $5 WHERE CAST($6 AS BIGINT) IS NULL
-                 OR EXISTS (SELECT 1 FROM runs WHERE runs.id = $7 AND runs.state IN ",
-            active!(),
-            " AND ",
-            fenced!("$8", "$9", "$10", "$11"),
-            ")
-             ON CONFLICT (run_id, role) DO UPDATE SET sha256 = excluded.sha256"
-        ))
-        .bind(run.id.to_string())
-        .bind(role)
-        .bind(&p.tenant_id)
-        .bind(&p.access_scope)
-        .bind(digest.to_string())
-        .bind(fence.map(|f| f.job_id))
-        .bind(run.id.to_string())
-        .bind(fence.map(|f| f.job_id))
-        .bind(fence.map(|f| f.owner.clone()))
-        .bind(fence.map(|f| f.epoch))
-        .bind(now.as_second())
-        .execute(&mut *tx)
-        .await?;
-        if pinned.rows_affected() != 1 {
-            return Err(StorageError::Conflict(format!(
-                "run {} is no longer worked under this lease",
-                run.id
-            )));
-        }
-
-        tx.commit().await?;
-        self.store.put(&key, &bytes)?;
-        Ok(digest)
+        self.put_raw_artifact(run, role, kind, &bytes, now).await
     }
 
     /// Result pointer, usage and terminal state in one transaction. Fails, and

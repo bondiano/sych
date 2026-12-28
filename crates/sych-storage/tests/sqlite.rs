@@ -538,3 +538,55 @@ async fn expectation_set_loads_latest_by_role_within_partition_only() {
         "partition isolation must hide other scopes"
     );
 }
+
+#[tokio::test]
+async fn browser_artifacts_enforce_tenant_isolation_and_7_day_retention() {
+    let (_dir, storage) = migrated().await;
+    let role = "browser_artifact/head-r1-checkout-final.png";
+    let png_bytes = b"\x89PNG\r\n\x1a\nredacted-png-payload";
+
+    let run = storage
+        .begin_run(
+            &partition(),
+            "main...head-browser",
+            &SourceSnapshotId(sha256(b"snap-browser")),
+            &PolicySnapshotId(sha256(b"policy-browser")),
+            at(0),
+        )
+        .await
+        .expect("begin run");
+    storage
+        .put_raw_artifact(&run, role, ArtifactKind::BrowserArtifact, png_bytes, at(0))
+        .await
+        .expect("put browser artifact");
+    complete(&storage, &run).await;
+
+    // Authorized tenant can read the raw artifact bytes before retention expires.
+    let loaded = storage
+        .load_raw_artifact(TENANT_LOCAL, run.id, role)
+        .await
+        .expect("load raw artifact");
+    assert_eq!(loaded.as_deref(), Some(png_bytes.as_slice()));
+
+    // Another tenant cannot see the artifact.
+    let other_tenant = storage
+        .load_raw_artifact("other-tenant", run.id, role)
+        .await
+        .expect("other tenant lookup");
+    assert!(other_tenant.is_none());
+
+    // After 7 days + 1 second, GC prunes the browser artifact while keeping the 30-day result.
+    let after_7_days = at(7 * 86_400 + 1);
+    let pruned = storage.prune(after_7_days, false).await.expect("prune");
+    assert!(
+        pruned
+            .candidates
+            .iter()
+            .any(|c| c.kind == "browser_artifact"),
+        "{pruned:?}"
+    );
+    assert!(matches!(
+        storage.load_raw_artifact(TENANT_LOCAL, run.id, role).await,
+        Err(StorageError::ArtifactUnavailable(_))
+    ));
+}

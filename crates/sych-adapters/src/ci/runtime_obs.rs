@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::Value;
 use sych_core::runtime_obs::{
-    ObservationIdentity, ObservedEvent, RuntimeObservationReport, ScalarValue, ScenarioObservation,
+    ObservationIdentity, ObservedArtifact, ObservedEvent, RuntimeArtifactKind,
+    RuntimeArtifactStatus, RuntimeObservationReport, ScalarValue, ScenarioObservation,
 };
 use sych_core::{
     CiFacts, Redactor, SchemaVersion, Sha256Digest, SourceSide, SourceSnapshot, canonical_sha256,
@@ -23,6 +24,7 @@ pub(crate) const MAX_SCALARS_PER_OBSERVATION: usize = 128;
 pub(crate) const MAX_EVENTS_PER_OBSERVATION: usize = 256;
 pub(crate) const MAX_ATTRIBUTES_PER_EVENT: usize = 32;
 pub(crate) const MAX_SCALAR_TEXT_BYTES: usize = 512;
+pub(crate) const MAX_ARTIFACTS_PER_REPORT: usize = 32;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,6 +40,28 @@ struct WireReport {
     seed: Option<String>,
     #[serde(default)]
     observations: Vec<WireObservation>,
+    #[serde(default)]
+    artifacts: Vec<WireArtifact>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireArtifact {
+    observation_id: String,
+    name: String,
+    kind: RuntimeArtifactKind,
+    content_type: String,
+    status: RuntimeArtifactStatus,
+    #[serde(default)]
+    sha256: Option<String>,
+    #[serde(default)]
+    size_bytes: Option<u64>,
+    #[serde(default)]
+    storage_role: Option<String>,
+    #[serde(default)]
+    redacted: bool,
+    #[serde(default)]
+    omitted_reason: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -69,6 +93,7 @@ pub(crate) struct WireDetailedEvent {
 
 pub(crate) struct NormalizedObservations {
     pub(crate) observations: Vec<ScenarioObservation>,
+    pub(crate) artifacts: Vec<ObservedArtifact>,
     pub(crate) truncated: bool,
     pub(crate) truncation_notes: Vec<String>,
 }
@@ -101,7 +126,9 @@ pub(crate) fn parse(
         environment_digest: raw.environment_digest,
         seed: raw.seed,
     };
-    let normalized = normalize_wire_observations(raw.observations, redactor)
+    let mut normalized = normalize_wire_observations(raw.observations, redactor)
+        .map_err(|detail| malformed(facts, &detail))?;
+    normalize_wire_artifacts(raw.artifacts, redactor, &mut normalized)
         .map_err(|detail| malformed(facts, &detail))?;
     attach_report(snapshot, facts, &meta, normalized, redactor);
     Ok(())
@@ -178,6 +205,7 @@ pub(crate) fn attach_report(
             seed,
         },
         observations: normalized.observations,
+        artifacts: normalized.artifacts,
         truncated: normalized.truncated,
         truncation_notes: normalized.truncation_notes,
     }));
@@ -226,9 +254,74 @@ pub(crate) fn normalize_wire_observations(
 
     Ok(NormalizedObservations {
         observations,
+        artifacts: Vec::new(),
         truncated,
         truncation_notes,
     })
+}
+
+fn normalize_wire_artifacts(
+    raw: Vec<WireArtifact>,
+    redactor: &Redactor,
+    out: &mut NormalizedObservations,
+) -> Result<(), String> {
+    let total = raw.len();
+    if total > MAX_ARTIFACTS_PER_REPORT {
+        out.truncated = true;
+        out.truncation_notes.push(format!(
+            "{} artifacts over the {MAX_ARTIFACTS_PER_REPORT} limit were dropped",
+            total - MAX_ARTIFACTS_PER_REPORT
+        ));
+    }
+
+    for item in raw.into_iter().take(MAX_ARTIFACTS_PER_REPORT) {
+        let observation_id = neutralize_prose(&redactor.redact(item.observation_id.trim()));
+        let name = neutralize_prose(&redactor.redact(item.name.trim()));
+        if observation_id.is_empty() || name.is_empty() {
+            return Err("artifact observation_id and name must not be empty".into());
+        }
+
+        let sha256 = match item
+            .sha256
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(raw_sha) => {
+                let parsed = raw_sha
+                    .parse::<Sha256Digest>()
+                    .or_else(|_| format!("sha256:{raw_sha}").parse::<Sha256Digest>())
+                    .map_err(|e| format!("artifact `{name}` invalid sha256: {e}"))?;
+                Some(parsed)
+            }
+            None => None,
+        };
+        let storage_role = item
+            .storage_role
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|r| neutralize_prose(&redactor.redact(r)));
+        let omitted_reason = item
+            .omitted_reason
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|r| truncate_text(&neutralize_prose(&redactor.redact(r))).0);
+        out.artifacts.push(ObservedArtifact {
+            observation_id,
+            name,
+            kind: item.kind,
+            content_type: neutralize_prose(&redactor.redact(item.content_type.trim())),
+            status: item.status,
+            sha256,
+            size_bytes: item.size_bytes,
+            storage_role,
+            redacted: item.redacted,
+            omitted_reason,
+        });
+    }
+    Ok(())
 }
 
 fn normalize_one(raw: WireObservation, redactor: &Redactor) -> Result<ScenarioObservation, String> {

@@ -100,6 +100,53 @@ pub struct ScenarioObservation {
     pub truncation_notes: Vec<String>,
 }
 
+/// Kind of bounded runtime artifact captured during an isolated browser or scenario run (`#371`).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum RuntimeArtifactKind {
+    Screenshot,
+    Trace,
+    ConsoleLog,
+}
+
+/// Whether a runtime artifact was stored under access control or explicitly omitted for safety.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RuntimeArtifactStatus {
+    Stored,
+    Omitted,
+}
+
+/// Bounded metadata for a screenshot, trace, or log captured during a runtime observation round.
+///
+/// Raw artifact bytes are stored separately under tenant/access-scope partitioning and retention;
+/// an artifact that cannot be safely redacted is recorded as [`RuntimeArtifactStatus::Omitted`].
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct ObservedArtifact {
+    pub observation_id: String,
+    pub name: String,
+    pub kind: RuntimeArtifactKind,
+    pub content_type: String,
+    pub status: RuntimeArtifactStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<Sha256Digest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_role: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub redacted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub omitted_reason: Option<String>,
+}
+
 /// Versioned runtime observation report produced by one isolated run on one side.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -108,6 +155,8 @@ pub struct RuntimeObservationReport {
     pub identity: ObservationIdentity,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub observations: Vec<ScenarioObservation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifacts: Vec<ObservedArtifact>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -270,6 +319,27 @@ pub(crate) fn clean_text(redactor: &Redactor, text: &str) -> String {
     neutralize_prose(&redactor.redact(text))
 }
 
+pub(crate) fn clean_artifact(redactor: &Redactor, artifact: &ObservedArtifact) -> ObservedArtifact {
+    ObservedArtifact {
+        observation_id: clean_text(redactor, &artifact.observation_id),
+        name: clean_text(redactor, &artifact.name),
+        kind: artifact.kind,
+        content_type: clean_text(redactor, &artifact.content_type),
+        status: artifact.status,
+        sha256: artifact.sha256.clone(),
+        size_bytes: artifact.size_bytes,
+        storage_role: artifact
+            .storage_role
+            .as_deref()
+            .map(|r| clean_text(redactor, r)),
+        redacted: artifact.redacted,
+        omitted_reason: artifact
+            .omitted_reason
+            .as_deref()
+            .map(|r| clean_text(redactor, r)),
+    }
+}
+
 pub(crate) fn clean_scalar(redactor: &Redactor, key: &str, value: &ScalarValue) -> ScalarValue {
     match value {
         ScalarValue::Text(t) => ScalarValue::Text(neutralize_prose(&redactor.redact_field(key, t))),
@@ -346,6 +416,11 @@ impl RuntimeObservationReport {
                 .observations
                 .iter()
                 .map(|o| o.clean(redactor))
+                .collect(),
+            artifacts: self
+                .artifacts
+                .iter()
+                .map(|a| clean_artifact(redactor, a))
                 .collect(),
             truncated: self.truncated,
             truncation_notes: self

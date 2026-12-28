@@ -35,6 +35,7 @@ fn report(
         schema_version: SchemaVersion,
         identity: identity(side, commit),
         observations,
+        artifacts: Vec::new(),
         truncated: false,
         truncation_notes: Vec::new(),
     }

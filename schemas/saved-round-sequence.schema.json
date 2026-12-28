@@ -138,6 +138,68 @@
         "environment_digest"
       ]
     },
+    "ObservedArtifact": {
+      "description": "Bounded metadata for a screenshot, trace, or log captured during a runtime observation round.\n\nRaw artifact bytes are stored separately under tenant/access-scope partitioning and retention;\nan artifact that cannot be safely redacted is recorded as [`RuntimeArtifactStatus::Omitted`].",
+      "type": "object",
+      "properties": {
+        "content_type": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/RuntimeArtifactKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "observation_id": {
+          "type": "string"
+        },
+        "omitted_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "redacted": {
+          "type": "boolean"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sha256Digest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size_bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "status": {
+          "$ref": "#/$defs/RuntimeArtifactStatus"
+        },
+        "storage_role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "observation_id",
+        "name",
+        "kind",
+        "content_type",
+        "status"
+      ]
+    },
     "ObservedEvent": {
       "description": "One ordered event emitted by a runtime fixture.",
       "type": "object",
@@ -272,6 +334,23 @@
         "BUDGET_EXHAUSTED"
       ]
     },
+    "RuntimeArtifactKind": {
+      "description": "Kind of bounded runtime artifact captured during an isolated browser or scenario run (`#371`).",
+      "type": "string",
+      "enum": [
+        "screenshot",
+        "trace",
+        "console_log"
+      ]
+    },
+    "RuntimeArtifactStatus": {
+      "description": "Whether a runtime artifact was stored under access control or explicitly omitted for safety.",
+      "type": "string",
+      "enum": [
+        "STORED",
+        "OMITTED"
+      ]
+    },
     "RuntimeExpectation": {
       "description": "Explicit assertion that distinguishes a confirmed regression from a plain behavioral change.",
       "oneOf": [
@@ -379,6 +458,12 @@
       "description": "Versioned runtime observation report produced by one isolated run on one side.",
       "type": "object",
       "properties": {
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ObservedArtifact"
+          }
+        },
         "identity": {
           "$ref": "#/$defs/ObservationIdentity"
         },

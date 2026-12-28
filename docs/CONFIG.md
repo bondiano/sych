@@ -172,10 +172,10 @@ policy (`schemas/runtime-decision.schema.json`) and optional explicit `expectati
 
 Working example: [`examples/personal/runtime-observations.yaml`](../examples/personal/runtime-observations.yaml).
 
-### Typed HTTP, read-only SQL, and functional checks
+### Typed HTTP, read-only SQL, functional, and browser checks
 
 An approved execution profile with `structured_observations: true` and `report: runtime_observation` (or
-`sych_manifest`) may opt into a closed `typed_checks` policy (`schemas/typed-check-plan.schema.json`) covering three
+`sych_manifest`) may opt into a closed `typed_checks` policy (`schemas/typed-check-plan.schema.json`) covering four
 machine-checkable operation types:
 
 - **`http`**: bounded loopback-only (`http://127.0.0.1` / `http://localhost`, no userinfo, redirects disabled) requests
@@ -191,14 +191,51 @@ machine-checkable operation types:
 - **`functional`**: invokes only admin-approved `action_id`s from `typed_checks.functional.actions` with typed inputs
   and collects ordered events (`ObservedEvent`); a missing event trace produces a `MISSING_EVENT_TRACE` gap rather than
   an empty list.
+- **`browser`**: runs a closed declarative Playwright step sequence (`navigate`, `fill`, `select_option`, `click`,
+  `wait_visible`, `assert_text`, `assert_url`, `assert_state`, `screenshot`) inside an isolated headless browser
+  context against loopback-only `allowed_origins` and `allowed_path_prefixes`. External browsing, off-origin redirects
+  (`OFF_ORIGIN_REDIRECT`), arbitrary script evaluation, shared sessions, and host credentials are refused. Each round
+  starts a fresh incognito browser context with pinned `viewport` (default `1280x720`, range `320..=3840`), `locale`
+  (default `en-US`), `timezone` (default `UTC`), and profile `seed`, resetting browser storage and fixture state
+  between rounds. Bounds: `max_steps` (default `32`, hard ceiling `64`), `timeout_ms` (default `15000`, within
+  `timeout_seconds`), `max_output_bytes` (default `65536`, hard ceiling `262144`), and `max_artifact_bytes` (default
+  `2097152`, hard ceiling `5242880`).
+
+#### Browser runner image, artifacts, and measured latency
+
+- **Runner image and zero browser requirement for non-browser profiles**: package Playwright and headless Chromium in a
+  digest-pinned, operator-approved runner image ([`docker/playwright-runner/Dockerfile`](../docker/playwright-runner/Dockerfile),
+  built on digest-pinned `node:24.22.2-slim` with `playwright-core@1.65.1` and `chromium-headless-shell` running as
+  non-root UID `10001`). Recommended container bounds: `memory_mb: 1024`, `cpu_millis: 1000`, `pids: 128`,
+  `--network none --cap-drop ALL --read-only`. Non-browser profiles never invoke the Playwright runner and require no
+  browser installation.
+- **Artifact handling, redaction, access control, and retention**: browser checks mask `input[type="password"]`,
+  secret-like selectors, sensitive `fill` targets, and configured `mask_selectors` before capturing PNG screenshots,
+  scrub console logs and observation fields through `Redactor` + sensitive-literal replacement, and omit any trace
+  (`OMITTED_UNREDACTABLE_TRACE`) or screenshot (`OMITTED_UNREDACTABLE_SCREENSHOT`) that cannot be safely redacted.
+  Stored artifacts are persisted under `ArtifactKind::BrowserArtifact` with 7-day GC retention and tenant/access-scope
+  partitioning, and served only through `GET /v1/runs/{id}/browser-artifacts/{artifact_id}` with `ApiRole::Reader` +
+  repository visibility checks (`404` outside scope, `409 RESULT_PRUNED` after retention expiry) and
+  `Content-Security-Policy: default-src 'none'; sandbox` + `X-Content-Type-Options: nosniff`.
+- **Classification and measured time per round**: ordered steps and the first divergent assertion (`expected` vs
+  `observed`) flow into `#367` comparisons and `#368` multi-round stability decisions. Screenshot-only differences
+  with passing functional assertions classify as `STABLE_CHANGE_NO_REGRESSION` (rendered as a review question, never
+  `CONFIRMED_REGRESSION`); failed logins (`PRE_EXISTING_FAILURE`) and missing/unavailable browsers
+  (`INCONCLUSIVE / INFRASTRUCTURE_FAILURE`) cannot create a confirmed functional regression. Measured end-to-end round
+  time on Linux with headless Chromium against the local checkout fixture: ~1.5–1.65 s per passing round (3 isolated
+  rounds in ~4.4–5.0 s) and ~3.0–3.1 s per round when waiting on a 3 s missing-element timeout (4 rounds in ~12.0–12.6 s).
 
 When a profile runs in Docker (`--network none --cap-drop ALL --read-only`), Sych mounts the validated plan read-only
-and sets `SYCH_TYPED_CHECKS_SPEC` to its path, resets workspace and disposable fixture data between rounds, and feeds
-the emitted `runtime_observation` report into the multi-round stability classifier.
+and sets `SYCH_TYPED_CHECKS_SPEC` to its path (plus a fresh per-round writable `SYCH_BROWSER_ARTIFACTS_DIR` for browser
+checks), resets workspace and disposable fixture data between rounds, and feeds the emitted `runtime_observation`
+report into the multi-round stability classifier.
 
-Working example and offline reproduction:
-[`examples/personal/typed-checks.yaml`](../examples/personal/typed-checks.yaml) (verified offline without Docker by
-`cargo test --locked -p sych-app --test typed_checks`).
+Working examples and offline reproductions:
+
+- [`examples/personal/typed-checks.yaml`](../examples/personal/typed-checks.yaml) (verified offline without Docker by
+  `cargo test --locked -p sych-app --test typed_checks`).
+- [`examples/personal/browser-checks.yaml`](../examples/personal/browser-checks.yaml) (verified locally with headless
+  Chromium by `cargo test --locked -p sych-app --test browser_checks`).
 
 ### Kept regression check limits
 

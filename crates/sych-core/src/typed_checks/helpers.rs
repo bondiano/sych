@@ -20,6 +20,129 @@ pub(super) fn is_loopback_http(text: &str) -> bool {
     }
 }
 
+/// Validates a loopback-only browser origin (`http://127.0.0.1[:port]`, `http://localhost[:port]`,
+/// `http://[::1][:port]`) with no userinfo, path segments, query, or fragment.
+///
+/// # Errors
+/// Returns an explanation when `origin` is malformed, external, non-HTTP, or carries credentials
+/// or path/query components.
+pub fn validate_browser_origin(origin: &str) -> Result<(), String> {
+    let url = Url::parse(origin).map_err(|e| format!("invalid origin `{origin}`: {e}"))?;
+    if url.scheme() != "http" {
+        return Err(format!(
+            "origin `{origin}` must use local http:// (external or non-HTTP schemes are forbidden)"
+        ));
+    }
+
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(format!(
+            "origin `{origin}` must not contain embedded credentials"
+        ));
+    }
+
+    if url.query().is_some()
+        || url.fragment().is_some()
+        || (url.path() != "/" && !url.path().is_empty())
+    {
+        return Err(format!(
+            "origin `{origin}` must contain only scheme, loopback host, and optional port"
+        ));
+    }
+
+    let loopback = match url.host() {
+        Some(Host::Domain(domain)) => domain == "localhost",
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    };
+    if !loopback {
+        return Err(format!(
+            "origin `{origin}` is not a loopback origin (external browsing is forbidden)"
+        ));
+    }
+
+    Ok(())
+}
+
+/// Returns `true` when `candidate` is a valid loopback origin allowed by `allowed`.
+///
+/// An `allowed` entry with an explicit port matches only that exact origin; an entry without a
+/// port (e.g. `http://127.0.0.1`) matches any port on the same loopback scheme and host.
+#[must_use]
+pub fn origin_matches_allowed(candidate: &str, allowed: &str) -> bool {
+    if validate_browser_origin(candidate).is_err() || validate_browser_origin(allowed).is_err() {
+        return false;
+    }
+
+    let (Ok(cand), Ok(allow)) = (Url::parse(candidate), Url::parse(allowed)) else {
+        return false;
+    };
+    if cand.scheme() != allow.scheme() || cand.host() != allow.host() {
+        return false;
+    }
+
+    match allow.port() {
+        Some(port) => cand.port() == Some(port),
+        None => true,
+    }
+}
+
+pub(super) fn validate_browser_locale(locale: &str) -> Result<(), String> {
+    if locale.is_empty()
+        || locale.len() > 35
+        || !locale
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return Err(format!("locale `{locale}` must be a valid BCP-47 tag"));
+    }
+
+    Ok(())
+}
+
+pub(super) fn validate_browser_timezone(tz: &str) -> Result<(), String> {
+    if tz.is_empty()
+        || tz.len() > 64
+        || tz.contains("..")
+        || tz.starts_with('/')
+        || tz.ends_with('/')
+        || !tz
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-' | b'+'))
+    {
+        return Err(format!("timezone `{tz}` must be a valid IANA zone name"));
+    }
+
+    Ok(())
+}
+
+pub(super) fn validate_browser_selector(selector: &str) -> Result<(), String> {
+    if selector.trim().is_empty() || selector.len() > 256 || selector.chars().any(char::is_control)
+    {
+        return Err("selector must be 1..=256 characters without control characters".into());
+    }
+
+    Ok(())
+}
+
+pub(super) fn validate_artifact_name(name: &str) -> Result<(), String> {
+    if name.is_empty()
+        || name.len() > 64
+        || name == "."
+        || name == ".."
+        || name.contains("..")
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err(format!(
+            "screenshot name `{name}` must be 1..=64 safe ASCII characters ([A-Za-z0-9._-])"
+        ));
+    }
+
+    Ok(())
+}
+
 pub(super) fn validate_relative_path(path: &str) -> Result<(), String> {
     if !path.starts_with('/') {
         return Err(format!(

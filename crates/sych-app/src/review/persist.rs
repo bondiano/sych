@@ -135,6 +135,17 @@ impl Session<'_> {
             let role = format!("evidence/{}", ev.id);
             put(storage, run, &role, ArtifactKind::Evidence, ev, now).await?;
         }
+        for art in out.browser_artifacts {
+            storage
+                .put_raw_artifact(
+                    run,
+                    &art.storage_role,
+                    ArtifactKind::BrowserArtifact,
+                    &art.bytes,
+                    now,
+                )
+                .await?;
+        }
         put(storage, run, "facts", ArtifactKind::Facts, out.facts, now).await?;
         if let Some(record) = out.record {
             put(

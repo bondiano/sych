@@ -223,6 +223,7 @@ impl IsolatedRunner for ScriptedObsRunner {
             stdout: charge_obs_json(count),
             exit: None,
             left_out: 0,
+            artifacts: Vec::new(),
         })
     }
 }

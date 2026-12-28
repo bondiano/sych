@@ -8,6 +8,7 @@ use super::helpers::{
     is_loopback_http, is_valid_header_name, path_matches_prefix, sql_lexical_read_only_check,
     validate_json_pointer, validate_relative_path,
 };
+use super::validate_browser::{validate_browser_policy, validate_browser_spec};
 use super::{
     ApprovedSqlQuery, FunctionalCheckPolicy, FunctionalCheckSpec, HttpCheckPolicy, HttpCheckSpec,
     MAX_HTTP_REQUEST_BODY_BYTES, MAX_HTTP_RESPONSE_BODY_BYTES, MAX_SQL_ROWS_CEILING,
@@ -30,10 +31,14 @@ impl TypedChecksProfile {
         let mut out = Vec::new();
         let max_ms = profile_timeout_seconds.saturating_mul(1000);
 
-        if self.http.is_none() && self.sql.is_none() && self.functional.is_none() {
+        if self.http.is_none()
+            && self.sql.is_none()
+            && self.functional.is_none()
+            && self.browser.is_none()
+        {
             out.push((
                 String::new(),
-                "typed_checks must enable at least one of http, sql, or functional".into(),
+                "typed_checks must enable at least one of http, sql, functional, or browser".into(),
             ));
         }
 
@@ -47,6 +52,10 @@ impl TypedChecksProfile {
 
         if let Some(functional) = &self.functional {
             validate_functional_policy(functional, max_ms, &mut out);
+        }
+
+        if let Some(browser) = &self.browser {
+            validate_browser_policy(browser, max_ms, &mut out);
         }
 
         if !self.checks.is_empty() {
@@ -101,6 +110,9 @@ impl TypedChecksProfile {
                 }
                 TypedCheckSpec::Functional(spec) => {
                     validate_functional_spec(spec, self.functional.as_ref(), &mut errors);
+                }
+                TypedCheckSpec::Browser(spec) => {
+                    validate_browser_spec(spec, self.browser.as_ref(), &mut errors);
                 }
             }
         }

@@ -4,7 +4,7 @@ use std::fmt::Display;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use sych_adapters::execution::IsolatedRunner;
+use sych_adapters::execution::{CapturedArtifact, IsolatedRunner};
 use sych_adapters::git::LocalSnapshot;
 use sych_core::analysis::{Discovered, PriorRevisionContext};
 use sych_core::broker::{ContextPackets, EvidencePacket, Limits, RelatedContext};
@@ -40,6 +40,7 @@ pub(super) struct OutputBundle<'a> {
     pub(super) record: Option<&'a AnalysisRecord>,
     pub(super) document: &'a ContextPackets,
     pub(super) evidence_manifest: &'a EvidenceManifest,
+    pub(super) browser_artifacts: &'a [CapturedArtifact],
     pub(super) result: &'a ReviewResult,
 }
 
@@ -151,6 +152,8 @@ pub(super) struct Session<'a> {
     pub(super) kept_check_results: Vec<KeptCheckReplayResult>,
     /// Reintroduced kept-check findings.
     pub(super) kept_check_findings: Vec<Finding>,
+    /// Redacted browser check artifacts captured during isolated rounds (`#371`).
+    pub(super) browser_artifacts: Vec<CapturedArtifact>,
     /// Explicit parsed task requirements document (`--requirements-file`), when provided (`#363`).
     pub(super) requirements: Option<RequirementsDocument>,
     /// Configured secret redactor for sanitizing model-produced requirements prose.
@@ -421,6 +424,7 @@ impl Session<'_> {
                 record: analysis.as_ref().map(|a| &a.outcome.record),
                 document: &document,
                 evidence_manifest: &evidence_manifest,
+                browser_artifacts: &self.browser_artifacts,
                 result: &result,
             },
         )

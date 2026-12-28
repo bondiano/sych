@@ -60,6 +60,7 @@ fn synthetic_order_total_report(
             truncated: false,
             truncation_notes: Vec::new(),
         }],
+        artifacts: Vec::new(),
         truncated: false,
         truncation_notes: Vec::new(),
     }
