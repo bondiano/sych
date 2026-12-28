@@ -146,6 +146,16 @@ impl<'a> CoverageIndex<'a> {
         label: &str,
     ) -> Option<String> {
         let paths = finding_paths(finding);
+        self.gap_for_paths(&paths, origin, own_paths, label)
+    }
+
+    pub(super) fn gap_for_paths(
+        &self,
+        paths: &[RepoPath],
+        origin: &FindingOrigin<'_>,
+        own_paths: Option<&[String]>,
+        label: &str,
+    ) -> Option<String> {
         match self.run.paths {
             None => {
                 return Some(format!(
@@ -173,7 +183,7 @@ impl<'a> CoverageIndex<'a> {
             return Some(format!("{label} coverage was unavailable"));
         }
 
-        for path in &paths {
+        for path in paths {
             if let Some(&reason) = self.excluded.get(path.as_str()) {
                 // `scan()` still flags a committed secret path (`.env`, private key) as
                 // `SEC-SECRET` even though the planner marks its content `SECRET_PATH`.
@@ -196,7 +206,11 @@ impl<'a> CoverageIndex<'a> {
             }
         }
 
-        self.origin_gap(&paths, origin, label)
+        self.origin_gap(paths, origin, label)
+    }
+
+    pub(super) fn file_present(&self, paths: &[RepoPath]) -> bool {
+        paths.is_empty() || paths.iter().any(|p| self.unit_paths.contains(p.as_str()))
     }
 
     fn origin_gap(

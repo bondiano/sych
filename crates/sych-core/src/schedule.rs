@@ -66,6 +66,8 @@ pub struct ScmState {
     pub base_sha: String,
     pub base_ref: String,
     pub fork: bool,
+    pub merge_commit_sha: Option<String>,
+    pub merged_at: Option<i64>,
 }
 
 /// The latest generation of the change.
@@ -242,6 +244,8 @@ mod tests {
             base_sha: base.into(),
             base_ref: "main".into(),
             fork: false,
+            merge_commit_sha: None,
+            merged_at: None,
         }
     }
 

@@ -31,6 +31,16 @@ export function createAppRouter() {
         meta: { title: 'Finding' },
       },
       {
+        path: '/tracked-findings',
+        component: () => import('@/pages/tracked-findings/index.vue'),
+        meta: { title: 'Tracked findings' },
+      },
+      {
+        path: '/tracked-findings/:id(\\d+)',
+        component: () => import('@/pages/tracked-findings/[id].vue'),
+        meta: { title: 'Tracked finding' },
+      },
+      {
         path: '/waivers',
         component: () => import('@/pages/waivers/index.vue'),
         meta: { title: 'Waivers' },

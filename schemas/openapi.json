@@ -1,6 +1,19 @@
 {
   "components": {
     "schemas": {
+      "AcceptTrackedFindingRiskRequest": {
+        "additionalProperties": false,
+        "description": "`POST /v1/tracked-findings/{id}/accept-risk`: explicitly accept risk on an open tracked\nfinding, keeping risk acceptance distinct from a verified fix.",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "Accepted": {
         "description": "202 of `POST /v1/reviews` and reruns: durable admission, not a finished review.",
         "properties": {
@@ -9428,6 +9441,521 @@
         ],
         "type": "object"
       },
+      "TrackedCheckOutcome": {
+        "description": "Structured outcome of the most recent reconciliation check on a tracked finding.",
+        "enum": [
+          "CONFIRMED",
+          "STILL_OPEN",
+          "PROPOSED_FIX",
+          "UNRELATED_CHANGE",
+          "PARTIAL_REVIEW",
+          "AMBIGUOUS_RENAME",
+          "MISSING_CHECK",
+          "INCOMPATIBLE_RULE_VERSION",
+          "RESOLVED",
+          "OBSOLETE",
+          "ACCEPTED_RISK"
+        ],
+        "type": "string"
+      },
+      "TrackedFindingCounts": {
+        "description": "Counts across tracked findings for the active scope and non-state filters.",
+        "properties": {
+          "accepted_risk": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "obsolete": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "open": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "resolved": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "with_proposed_fix": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "open",
+          "with_proposed_fix",
+          "resolved",
+          "obsolete",
+          "accepted_risk"
+        ],
+        "type": "object"
+      },
+      "TrackedFindingDetail": {
+        "description": "`GET /v1/tracked-findings/{id}`.",
+        "properties": {
+          "observations": {
+            "items": {
+              "$ref": "#/components/schemas/TrackedFindingObservation"
+            },
+            "type": "array"
+          },
+          "original_finding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Finding"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Original finding payload from the immutable originating run result when still retained."
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TrackedFindingSummary"
+          }
+        },
+        "required": [
+          "summary",
+          "observations"
+        ],
+        "type": "object"
+      },
+      "TrackedFindingListResponse": {
+        "description": "`GET /v1/tracked-findings`.",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/TrackedFindingCounts"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TrackedFindingSummary"
+            },
+            "type": "array"
+          },
+          "next_before": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "counts"
+        ],
+        "type": "object"
+      },
+      "TrackedFindingObservation": {
+        "description": "One append-only observation recorded on a tracked finding.",
+        "properties": {
+          "actor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "change_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "change_number": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "finding_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finding_row_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "head_sha": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TrackedObservationKind"
+          },
+          "merge_commit_sha": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/TrackedCheckOutcome"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "rule_version": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "run_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_kind": {
+            "$ref": "#/components/schemas/TrackedSourceKind"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "source_kind",
+          "outcome",
+          "reason",
+          "evidence_ids",
+          "at"
+        ],
+        "type": "object"
+      },
+      "TrackedFindingState": {
+        "description": "Lifecycle state of a repository-level tracked finding.",
+        "enum": [
+          "OPEN",
+          "RESOLVED",
+          "OBSOLETE",
+          "ACCEPTED_RISK"
+        ],
+        "type": "string"
+      },
+      "TrackedFindingSummary": {
+        "description": "Summary of one repository-level tracked finding.",
+        "properties": {
+          "accepted_at": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "accepted_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accepted_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "age_seconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "category": {
+            "type": "string"
+          },
+          "end_line": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "first_change_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "first_change_number": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "first_evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "first_finding_id": {
+            "type": "string"
+          },
+          "first_finding_row_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "first_head_sha": {
+            "type": "string"
+          },
+          "first_merge_commit_sha": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "first_run_id": {
+            "type": "string"
+          },
+          "first_seen_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "last_check_outcome": {
+            "$ref": "#/components/schemas/TrackedCheckOutcome"
+          },
+          "last_check_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_checked_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "last_checked_change_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "last_checked_change_number": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "last_checked_run_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proposed_fix_at": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "proposed_fix_basis": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proposed_fix_change_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "proposed_fix_change_number": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "proposed_fix_run_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repository": {
+            "$ref": "#/components/schemas/Repository"
+          },
+          "resolved_at": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "resolved_basis": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_change_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "resolved_change_number": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "resolved_evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "resolved_head_sha": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_merge_commit_sha": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_run_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rule_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rule_version": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "severity": {
+            "type": "string"
+          },
+          "start_line": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/TrackedFindingState"
+          },
+          "target_branch": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "repository",
+          "target_branch",
+          "fingerprint",
+          "state",
+          "category",
+          "severity",
+          "title",
+          "first_change_id",
+          "first_run_id",
+          "first_finding_id",
+          "first_head_sha",
+          "first_evidence_ids",
+          "first_seen_at",
+          "age_seconds",
+          "last_checked_at",
+          "last_check_outcome",
+          "resolved_evidence_ids",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "TrackedObservationKind": {
+        "description": "Append-only observation event kind recorded on a tracked finding.",
+        "enum": [
+          "MERGED_OPEN",
+          "REOBSERVED_MERGED",
+          "CHECKED_OPEN",
+          "PROPOSED_FIX",
+          "RESOLVED",
+          "OBSOLETE",
+          "ACCEPTED_RISK"
+        ],
+        "type": "string"
+      },
+      "TrackedSourceKind": {
+        "description": "Origin of a tracked-finding observation.",
+        "enum": [
+          "MERGED_PR",
+          "OPEN_PR",
+          "PROJECT_REVIEW",
+          "RISK_ACCEPTANCE"
+        ],
+        "type": "string"
+      },
       "TrustClass": {
         "description": "Provenance class. `AuthenticatedCi` proves origin, not oracle independence from the author.",
         "enum": [
@@ -14682,6 +15210,365 @@
           }
         ],
         "summary": "Totals since a time over readable repositories"
+      }
+    },
+    "/v1/tracked-findings": {
+      "get": {
+        "parameters": [
+          {
+            "description": "only this repository",
+            "in": "query",
+            "name": "repository_id",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "only this target branch",
+            "in": "query",
+            "name": "target_branch",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`OPEN`, `RESOLVED`, `OBSOLETE` or `ACCEPTED_RISK`",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "finding severity",
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`DEFECT` or `RULE_VIOLATION`",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "only this rule",
+            "in": "query",
+            "name": "rule_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "substring match on file path",
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "the `next_before` of the previous page",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1 to 200, 50 by default",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackedFindingListResponse"
+                }
+              }
+            },
+            "description": "List repository-level tracked findings across merged pull requests with filterable counts"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "List repository-level tracked findings across merged pull requests with filterable counts"
+      }
+    },
+    "/v1/tracked-findings/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackedFindingDetail"
+                }
+              }
+            },
+            "description": "One repository tracked finding with its append-only observation history and original finding details"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "One repository tracked finding with its append-only observation history and original finding details"
+      }
+    },
+    "/v1/tracked-findings/{id}/accept-risk": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptTrackedFindingRiskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackedFindingSummary"
+                }
+              }
+            },
+            "description": "Record explicit risk acceptance for an open tracked finding, distinct from a verified fix (triage)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Record explicit risk acceptance for an open tracked finding, distinct from a verified fix (triage)"
       }
     },
     "/v1/usage": {

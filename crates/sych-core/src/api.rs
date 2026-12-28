@@ -25,6 +25,7 @@ mod playground;
 mod queue;
 mod report;
 mod suggestions;
+mod tracked_findings;
 mod views;
 
 pub use admin::{ConnectionView, Delivery, DigestDelivery, ScmReadFailure};
@@ -41,6 +42,10 @@ pub use playground::PlaygroundRequest;
 pub use queue::{JobEntry, ReconcileRequest, UnresolvedPublication};
 pub use report::WeeklyReport;
 pub use suggestions::{Suggestion, SuggestionDecision};
+pub use tracked_findings::{
+    AcceptTrackedFindingRiskRequest, TrackedFindingCounts, TrackedFindingDetail,
+    TrackedFindingListResponse, TrackedFindingObservation, TrackedFindingSummary,
+};
 pub use views::*;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -463,6 +468,7 @@ pub fn openapi() -> Value {
     extra.extend(admin::paths(&mut c, &simple));
     extra.extend(schema_paths(&mut c, &op));
     extra.extend(kept_checks::paths(&mut c, &op));
+    extra.extend(tracked_findings::paths(&mut c, &op));
     let mut doc = json!({
         "openapi": "3.1.0",
         "info": {"title": "Sych", "version": env!("CARGO_PKG_VERSION")},

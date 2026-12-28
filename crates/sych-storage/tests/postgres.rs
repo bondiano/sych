@@ -11,6 +11,8 @@ mod kept_checks;
 #[path = "postgres/races.rs"]
 mod races;
 mod support;
+#[path = "postgres/tracked_findings.rs"]
+mod tracked_findings;
 
 use std::fs;
 use std::path::{Path, PathBuf};

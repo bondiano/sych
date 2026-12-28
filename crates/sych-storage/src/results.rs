@@ -3,6 +3,7 @@
 use sqlx::Row;
 use sqlx::any::AnyRow;
 use sych_core::publication::DismissedFinding;
+use sych_core::schedule::RunInputs;
 use sych_core::{ResultId, ReviewResult, RunId};
 
 use crate::lineage::category;
@@ -35,8 +36,23 @@ impl Storage {
         tenant_id: &str,
         change_id: i64,
     ) -> Result<Option<ReviewResult>, StorageError> {
+        let Some((run, _)) = self
+            .latest_completed_review_run(tenant_id, change_id)
+            .await?
+        else {
+            return Ok(None);
+        };
+        self.load_result(tenant_id, run).await.map(Some)
+    }
+
+    /// The newest completed `REVIEW` run of `change_id` and its parsed `inputs` (when stored).
+    pub async fn latest_completed_review_run(
+        &self,
+        tenant_id: &str,
+        change_id: i64,
+    ) -> Result<Option<(RunId, Option<RunInputs>)>, StorageError> {
         let row = sqlx::query(
-            "SELECT id FROM runs
+            "SELECT id, inputs FROM runs
              WHERE change_id = $1 AND tenant_id = $2 AND mode = 'REVIEW' AND state = 'COMPLETED'
              ORDER BY generation DESC LIMIT 1",
         )
@@ -52,7 +68,11 @@ impl Storage {
             .parse()
             .map(RunId)
             .map_err(|_| StorageError::Corrupt(format!("run id {id}")))?;
-        self.load_result(tenant_id, run).await.map(Some)
+        let inputs = row
+            .get::<Option<String>, _>(1)
+            .map(|raw| serde_json::from_str::<RunInputs>(&raw))
+            .transpose()?;
+        Ok(Some((run, inputs)))
     }
 
     /// The newest completed review run of the change `change_key` in `partition`: the run a

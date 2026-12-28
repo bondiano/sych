@@ -464,6 +464,34 @@ separate from `severity`, `support`, and `lifecycle`), Sych validates the link d
 binding; the worker passes the active ones into the review as rule exceptions: they lower the risk decision, while
 `VIOLATED`/`UNKNOWN` stay as assessed.
 
+### Tracked findings across merged pull requests
+
+When a pull request **merges** into a target branch, Sych checks the change's latest completed `REVIEW` run against the
+merged head revision (`head_sha`). An unreviewed merge revision (no completed run, or commits pushed after the last
+completed review) never creates tracked debt and never resolves existing records. Closing a pull request without merging,
+dismissed false positives (`DISMISSED`), `NIT`/`IMPROVEMENT` items, and unresolved hypotheses (`unresolved_candidates`)
+create no repository records.
+
+For each confirmed `OPEN` `DEFECT` or `RULE_VIOLATION` carried by a verified merged revision, Sych creates or updates a
+single repository-level record in `tracked_findings` scoped to `(tenant_id, repository_id, access_scope, target_branch,
+fingerprint)` and appends an idempotent observation in `tracked_finding_observations` without rewriting per-PR
+`findings` or `finding_events`:
+
+- **Deduplication and re-observation:** Duplicate webhook deliveries for the same merged `(change_id, run_id)` are
+  no-ops. A second merged pull request carrying the same open defect on the same repository and target branch keeps one
+  record and appends a `REOBSERVED_MERGED` observation linking both pull requests.
+- **Provisional fix on an open PR:** When a later open pull request targeting the same branch completes a comparable
+  review that resolves the defect, the repository record stays `OPEN` and links the open pull request as a provisional
+  proposed fix (`PROPOSED_FIX`). If a later push on that open PR reintroduces the defect, the provisional link clears.
+- **Conservative settlement on merge or project review:** A record closes at most once (`RESOLVED`) when a subsequent
+  merged pull request or a comparable project review of the tracked branch supplies comparable evidence (`CompleteForScope`
+  coverage, compatible `rule_version`, touched/covered path, required analyzer/model execution, and supported obligation
+  when applicable). Unrelated changes, partial reviews, ambiguous renames, missing checks, and incompatible rule versions
+  keep the record `OPEN` with the structured `last_check_outcome` and `last_check_reason` visible.
+- **Distinct terminal states:** A verified fix (`RESOLVED`), deleted/obsolete code (`OBSOLETE`), and explicit triage risk
+  acceptance (`ACCEPTED_RISK` via `POST /v1/tracked-findings/:id/accept-risk`) remain distinct states. Tracked findings
+  are strictly independent of automatic publication and `review.block_on`.
+
 ### Kept regression checks
 
 Maintainers (`maintain` or `admin`) can retain a confirmed, reproducibly executed regression scenario so Sych replays
@@ -584,6 +612,9 @@ as `before`, gives the next one. Times are Unix seconds, money micro-USD.
 | `GET /v1/changes/:id` | reader | every generation's run, the event log and publication attempts; findings are `GET /v1/findings?change_id=` |
 | `GET /v1/findings[?repository_id=&change_id=&state=&category=&severity=&rule_id=&before=&limit=&format=]` | reader | findings, newest first, with the `id` feedback is posted to; `format=csv` — a CSV download of up to 10000 rows (`limit`), the next page's cursor in `Sych-Next-Before` |
 | `GET /v1/findings/:id` | reader | the lineage row, its history, feedback and the finding as the latest result states it (`null` once that result was pruned) |
+| `GET /v1/tracked-findings[?repository_id=&target_branch=&state=&severity=&category=&rule_id=&path=&before=&limit=]` | reader | repository-level tracked findings across merged pull requests with filterable state counts (`{items, next_before, counts}`), strictly scoped by readable repositories and target branch |
+| `GET /v1/tracked-findings/:id` | reader | one repository tracked finding with its append-only observation history and original finding payload (`null` once pruned); foreign repository — 404 |
+| `POST /v1/tracked-findings/:id/accept-risk` | triage | 200 `{...}`: records explicit risk acceptance (`{reason}`, `TRACKED_FINDING_ACCEPTED_RISK` audit) as `ACCEPTED_RISK`, distinct from `RESOLVED` and `OBSOLETE`; already settled — 409 `INVALID_STATE` |
 | `GET /v1/summary[?repository_id=&since=]` | reader | since 30 days ago by default: runs by state and coverage, unknown obligations, finding transitions, known cost and unknown-cost attempts; the queue and `UNCERTAIN` publications are current |
 | `GET /v1/me` | any | the caller (`github:<login>` or the client name), `user` or `client`, its role on each readable repository, and `admin` for a maintainer client of `*`; `instances` — `http.instances` with `current` on this server |
 | `GET /v1/audit[?action=&before=&limit=&format=]` | maintainer | recorded actions on the repositories the caller maintains, newest first; actions of no repository (sign-in) only for a maintainer client of `*`; `format=csv` as for findings |

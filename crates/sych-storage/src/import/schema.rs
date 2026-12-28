@@ -8,7 +8,7 @@ use crate::{MIGRATOR, POSTGRES_MIGRATOR, StorageError};
 
 use super::{Column, Kind, Table};
 
-const TABLES: [&str; 27] = [
+const TABLES: [&str; 29] = [
     "repositories",
     "changes",
     "suggestion_decisions",
@@ -35,6 +35,8 @@ const TABLES: [&str; 27] = [
     "publication_operations",
     "finding_events",
     "kept_checks",
+    "tracked_findings",
+    "tracked_finding_observations",
     "feedback",
 ];
 

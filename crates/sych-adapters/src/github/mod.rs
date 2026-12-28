@@ -11,6 +11,7 @@ mod reviews;
 pub mod webhook;
 
 use serde_json::Value;
+use sych_core::Timestamp;
 use sych_core::scm::{ProviderCapabilities, RepositoryRef, ScmError, ScmErrorKind};
 
 pub use actions::{
@@ -77,6 +78,8 @@ pub struct PullState {
     pub base_ref: String,
     pub base_sha: String,
     pub changed_files: u64,
+    pub merge_commit_sha: Option<String>,
+    pub merged_at: Option<Timestamp>,
 }
 
 fn missing(field: &str) -> ScmError {
@@ -106,6 +109,8 @@ impl PullState {
             base_ref: text("/base/ref").ok_or_else(|| missing("base.ref"))?,
             base_sha: text("/base/sha").ok_or_else(|| missing("base.sha"))?,
             changed_files: v["changed_files"].as_u64().unwrap_or(0),
+            merge_commit_sha: text("/merge_commit_sha"),
+            merged_at: text("/merged_at").and_then(|s| s.parse::<Timestamp>().ok()),
         })
     }
 
@@ -282,5 +287,25 @@ mod tests {
         let body = pull.body.as_deref().expect("body");
         assert!(body.len() <= MAX_DESCRIPTION_BYTES, "len = {}", body.len());
         assert!(body.chars().all(|c| c == 'я'));
+    }
+
+    #[test]
+    fn pull_state_parses_optional_merge_metadata() {
+        let mut raw = pull_value(Some("Merge me"), Some("details"));
+        raw["state"] = json!("closed");
+        raw["merged"] = json!(true);
+        raw["merge_commit_sha"] = json!("deadbeef");
+        raw["merged_at"] = json!("2026-10-30T12:00:00Z");
+        let merged = PullState::from_json(&raw).expect("merged pull");
+        assert!(merged.merged);
+        assert_eq!(merged.merge_commit_sha.as_deref(), Some("deadbeef"));
+        assert_eq!(
+            merged.merged_at,
+            Some("2026-10-30T12:00:00Z".parse::<Timestamp>().expect("ts"))
+        );
+
+        let open = PullState::from_json(&pull_value(None, None)).expect("open pull");
+        assert_eq!(open.merge_commit_sha, None);
+        assert_eq!(open.merged_at, None);
     }
 }
