@@ -11,10 +11,14 @@ use crate::remote::{ApiReader, RemoteChange, change_intent, encode_segment, is_v
 use target::encode_compare_side;
 
 mod auth;
+mod reviews;
 mod target;
 
 pub use auth::resolve_github_token;
-pub use target::{GithubTarget, GithubTargetKind, parse_github_target};
+pub use reviews::{FetchedPull, FetchedPullFiles, FetchedReviewHistory, ReviewFetchLimits};
+pub use target::{
+    GithubRepoTarget, GithubTarget, GithubTargetKind, parse_github_repo, parse_github_target,
+};
 
 const HEADERS: &[(&str, &str)] = &[
     ("accept", "application/vnd.github+json"),

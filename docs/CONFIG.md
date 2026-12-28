@@ -653,7 +653,7 @@ An expired exception is not applied and is recorded in limitations.
 sych setup --provider openrouter            # writes the personal config for one model (first-run setup)
 sych config init --personal                 # writes ./sych.yaml, leaves an existing file untouched (exit 2)
 sych config validate --config sych.yaml --repo .
-sych config learn --config sych.yaml --repo . [--since 90d] [--min-occurrences 3] [--write]
+sych config learn --config sych.yaml --repo . [--source findings|human-reviews] [--repository OWNER/NAME] [--since 90d] [--min-occurrences 3] [--write]
 sych config bootstrap --repo . [--config sych.yaml] [--models PROFILE] [--estimate] [--yes] [--write [--force]]
 sych doctor --config sych.yaml --repo .
 sych review --repo . --base main --head HEAD --config sych.yaml --models fake
@@ -661,6 +661,7 @@ sych review --repo . --base main --head HEAD --config sych.yaml --models fake
 
 - `config validate` checks the schema, paths, role → profile → provider references, fallback chains and limits, reads
   `.sych/` from the **working tree** (for authoring) and prints the effective config as JSON. Errors go to stderr, exit 2.
+
 - `config learn` turns recurring settled findings without a rule into proposed `.sych/` entries. It reads, from the
   store of `--config` (the server's, where lineage and feedback live), the repository's findings with no `rule_id`
   that settled in the `--since` window: `RESOLVED`, or `DISMISSED` with a `FALSE_POSITIVE`/`WONT_FIX` rationale.
@@ -676,8 +677,60 @@ sych review --repo . --base main --head HEAD --config sych.yaml --models fake
   diff with a `# derived from findings …` comment over each entry; `--write` appends it. `--repository OWNER/NAME`
   picks the repository when the store holds several. Proposals are derived from authors' rationales: review them like
   any policy change.
+
+- `config learn --source human-reviews --repository OWNER/REPO [--since 90d] [--min-occurrences 3] [--models fake|roles|PROFILE] [--write]`
+  extends the same workflow to recurring human review comments on closed GitHub pull requests (the default
+  `--source findings` behavior is unchanged). It uses strictly read-only GitHub REST `GET` requests bounded by
+  pagination, time window (`--since`), pull-request count (100 PRs / 5 pages), and comment volume (1 000 comments / 5
+  pages per PR).
+  - **Required GitHub permissions:** public repositories work anonymously or with `GH_TOKEN`/`GITHUB_TOKEN` (or
+    `gh auth login`) for higher rate limits; private repositories require a token with read-only pull request access
+    (`pull_requests: read` on a fine-grained PAT or GitHub App, or `repo` read access on a classic PAT). Missing
+    permissions (`401`/`403`, exit 4), rate limits (`403`/`429`, exit 3), and pagination/volume caps are reported
+    explicitly and never look like an empty history.
+
+  - **Filtering and grouping:** before any model call, Sych excludes duplicate deliveries/comment ids, bots, Sych's own
+    comments, PR author replies, comments on secret paths, and non-actionable chatter (`LGTM`, `+1`, `thanks`, etc.),
+    then groups remaining guidance deterministically by path scope and topic. Thresholds count **independent PRs**
+    (at least `--min-occurrences`, minimum 2), so repeated replies in one thread cannot trigger a proposal. Conflicting
+    guidance, duplicates, and overlaps with existing `.sych/rules.yaml` rules are surfaced on stderr for manual review.
+    `--models fake` prints the eligible clusters and stops without inference or a local database.
+
+  - **Proposal validation and security:** review comments are sent as hash-fenced, redacted `DATA` blocks under
+    `budgets.config_learn` (`config-learn-human@1`). Proposals are always optional (`required: false`), must cite real
+    comment ids from at least two distinct PRs in that cluster (any fabricated or foreign id invalidates the candidate),
+    reject secret-like values or secret paths, and are re-parsed by `sych config validate` before printing or writing.
+
+  - **Reviewing the preview before adoption:** stdout prints the unified YAML diff with supporting comment permalinks
+    and stderr prints each rule's `scope coverage` preview — which historical closed PRs in the window match the
+    proposed `applies_to.paths` globs. Scope coverage checks **path filters only**; actual violations require evaluating
+    changes against the rule. Inspect the diff, permalinks, conflicts, overlaps, and partial-history warnings first,
+    then run with `--write` (which preserves existing `.sych/rules.yaml` entries and refuses symlinks) or copy the
+    rule by hand.
+
+    ```diff
+    --- a/.sych/rules.yaml
+    +++ b/.sych/rules.yaml
+    @@ -10,0 +11,13 @@
+    +  # derived from human review comments (sych config learn, cluster c1)
+    +  # - PR #12: https://github.com/owner/repo/pull/12#discussion_r101
+    +  # - PR #15: https://github.com/owner/repo/pull/15#discussion_r201
+    +  - id: HTTP-CLIENT-TIMEOUT
+    +    version: 1
+    +    title: Explicit timeout on HTTP clients
+    +    kind: preference
+    +    required: false
+    +    owner: maintainers
+    +    applies_to:
+    +      paths:
+    +      - src/http/**
+    +    statement: Configure an explicit timeout on every HTTP client request.
+    +    rationale: Recurring human review guidance across HTTP client changes.
+    ```
+
 - `budgets.config_learn` bounds that call (attempts, tokens, money, inside the tenant pools); while unset it is two
   attempts of at most 4 000 output tokens each and 100 000 micro-USD, left out of the config hash.
+
 - `config bootstrap` writes a first `.sych/` policy from what the repository already holds at `HEAD`: it reads Git
   blobs of the `HEAD` commit, never the working tree, and follows no symlink or submodule. It prints each generated
   file under a `==> path <==` line; `--write` also writes them to the working tree, and an existing `config.yaml`,
@@ -713,17 +766,21 @@ sych review --repo . --base main --head HEAD --config sych.yaml --models fake
   - `--models` defaults to `default_models` of the config, else `fake`, as for `review`. `--estimate` prints the
     upper bound of the call and stops; on a terminal a call whose bound is over `confirm_above_micro_usd` asks first,
     unless `--yes` ([cost preview](MODELS.md#cost-preview)).
+
 - `budgets.config_bootstrap` bounds that call; while unset it is two attempts of at most 8 000 output tokens each,
   160 000 input tokens and 300 000 micro-USD, left out of the config hash.
+
 - `budgets.project` bounds `sych review --project` model runs (separate from `budgets.analysis`, still inside the
   tenant daily/weekly/monthly pools). While unset, it defaults to 1 500 000 micro-USD ($1.50), 48 attempts,
   1 280 000 input tokens, 360 000 output tokens (8 000 per request), 4 parallel calls and a 1 200 s active deadline
   (with 1 attempt and 90 s reserved for advisory synthesis), and is omitted from the config hash so existing snapshots
   keep their hashes.
+
 - `doctor` additionally checks the Git repository, the presence of environment variables (only «set/not set»),
   write access to the artifact store and parsing of the price catalog (format — [MODELS.md](MODELS.md)). It does not deploy, does not publish a comment, and
   calls a model only with `--probe-model PROFILE` (see [MODELS.md](MODELS.md)). With the personal config it checks
   and probes the store a bare `sych review` uses. Exit 0 on `ok/warn`, 4 on `FAIL`, 2 on an invalid configuration.
+
 - `doctor --scm-smoke CONNECTION --pr N` is the one explicit write: through the connection's first repository it
   creates a comment marked `<!-- sych:smoke:<uuid> -->`, reads it back by id, updates it, reads it again, finds it by
   marker as the App's own and deletes it, then prints a JSON report (installation id, permissions, capabilities,

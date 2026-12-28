@@ -2,8 +2,6 @@
 //! whole policy is parsed again with the policy's own validators. A candidate that fails, cites
 //! another cluster's findings or cannot be appended cleanly is reported and left out.
 
-use std::iter;
-
 use serde::Serialize;
 
 use super::{Candidate, Cluster, LearnAnswer, LearnedEffect, LearnedRule};
@@ -59,23 +57,23 @@ pub struct Proposal {
 }
 
 #[derive(Serialize)]
-struct Scope<'a> {
-    paths: &'a [String],
+pub(super) struct Scope<'a> {
+    pub(super) paths: &'a [String],
 }
 
 /// A learned rule as written: never required, no severity, no check.
 #[derive(Serialize)]
-struct RuleEntry<'a> {
-    id: &'a str,
-    version: u32,
-    title: &'a str,
-    kind: RuleKind,
-    required: bool,
-    owner: &'a str,
-    applies_to: Scope<'a>,
-    statement: &'a str,
+pub(super) struct RuleEntry<'a> {
+    pub(super) id: &'a str,
+    pub(super) version: u32,
+    pub(super) title: &'a str,
+    pub(super) kind: RuleKind,
+    pub(super) required: bool,
+    pub(super) owner: &'a str,
+    pub(super) applies_to: Scope<'a>,
+    pub(super) statement: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    rationale: Option<&'a str>,
+    pub(super) rationale: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -86,7 +84,7 @@ struct EffectEntry<'a> {
     effect_kind: EffectKind,
 }
 
-fn rule(r: &LearnedRule, glob: &str, owner: &str) -> Rule {
+pub(super) fn rule(r: &LearnedRule, glob: &str, owner: &str) -> Rule {
     let rationale = r.rationale.trim();
     let paths = if r.paths.is_empty() {
         vec![glob.to_owned()]
@@ -171,7 +169,7 @@ fn draft(c: &Candidate, glob: &str, owner: &str) -> Option<(Learned, String)> {
     }
 }
 
-fn text(files: &PolicyFiles, path: &RepoPath) -> String {
+pub(super) fn text(files: &PolicyFiles, path: &RepoPath) -> String {
     (files.files.get(path))
         .map(|b| String::from_utf8_lossy(b).into_owned())
         .unwrap_or_default()
@@ -208,7 +206,7 @@ pub(crate) fn append(text: &str, key: &str, comment: &str, entry: &str) -> Optio
         out.push('\n');
         "  ".to_owned()
     };
-    for line in iter::once(comment).chain(entry.lines()) {
+    for line in comment.lines().chain(entry.lines()) {
         if !line.is_empty() {
             out.push_str(&indent);
             out.push_str(line);

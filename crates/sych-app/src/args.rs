@@ -21,7 +21,7 @@ pub use common::{
     ModelSelection, ShowArguments, Switch,
 };
 
-pub use config::{ConfigBootstrapArguments, ConfigLearnArguments};
+pub use config::{ConfigBootstrapArguments, ConfigLearnArguments, LearnSource};
 pub use eval::{
     CompareFormat, EvalAutoJudgeArguments, EvalCalibrateArguments, EvalCommands,
     EvalCompareArguments, EvalJudgeArguments, EvalMeasureArguments, EvalRunArguments, EvalStageArg,

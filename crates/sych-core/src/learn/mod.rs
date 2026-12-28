@@ -3,12 +3,22 @@
 //! model call ([`prompt`]); what it proposes is checked by the policy's own validators
 //! ([`propose`]) and applied only on request.
 
+mod human;
+mod human_analysis;
+mod human_prompt;
+mod human_propose;
 mod prompt;
 mod propose;
 
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
+pub use human::{
+    ConflictNotice, FilterStats, HistoricalChange, HumanCluster, HumanClusterReport,
+    HumanReviewComment, OverlapNotice, ScopePreview, analyze_human_comments, scope_preview,
+};
+pub use human_prompt::{HUMAN_LEARN, HumanCandidate, HumanLearnAnswer, human_prompt};
+pub use human_propose::{HumanProposal, propose_human};
 pub use prompt::{Candidate, LEARN, LearnAnswer, LearnedEffect, LearnedRule, prompt};
 pub use propose::{Appended, Proposal, propose};
 pub(crate) use propose::{append, yaml};
@@ -98,6 +108,10 @@ pub fn clusters(findings: &[SettledFinding], min_occurrences: usize) -> Vec<Clus
     }
     all
 }
+
+#[cfg(test)]
+#[path = "human_tests.rs"]
+mod human_tests;
 
 #[cfg(test)]
 mod tests {
