@@ -446,12 +446,12 @@ fn finding(out: &mut String, f: &ReportFinding, links: Option<&ReportCodeLinks>)
             meta.push(format!("[earlier comment]({url})"));
         }
 
-        let _ = writeln!(
-            out,
-            "  - prior advice ({}): {}",
-            meta.join(" · "),
-            md(&link.reason)
-        );
+        let reason = md(&link.reason);
+        if reason.trim().is_empty() {
+            let _ = writeln!(out, "  - prior advice ({})", meta.join(" · "));
+        } else {
+            let _ = writeln!(out, "  - prior advice ({}): {reason}", meta.join(" · "));
+        }
     }
 
     if let Some(rule) = &f.rule_id {

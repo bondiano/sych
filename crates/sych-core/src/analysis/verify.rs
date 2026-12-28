@@ -453,3 +453,6 @@ pub fn validate_with_prior(
         findings,
     }
 }
+
+#[cfg(test)]
+mod tests;

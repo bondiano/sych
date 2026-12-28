@@ -52,7 +52,8 @@ pub struct MeasureArguments<'a> {
     pub semantic: Switch,
     /// An earlier report whose runs are verified again on their stored discoveries.
     pub replay: Option<&'a Path>,
-    /// Pipeline stage under test (`all`, `discovery`, `verification`, `deduplication`).
+    /// Pipeline stage under test (`all`, `discovery`, `verification`, `deduplication`,
+    /// `expectations`, `revision-continuity`).
     pub stage: EvalStage,
     /// Standalone versioned stage boundary input (`EvalStageInput` JSON).
     pub stage_input: Option<&'a Path>,
@@ -340,6 +341,13 @@ pub fn measure(args: &MeasureArguments<'_>) -> anyhow::Result<ExitCode> {
     }
 
     if args.stage == EvalStage::RevisionContinuity {
+        if args.replay.is_some() {
+            return Err(Failure::invalid(
+                "--replay is not used by --stage revision-continuity; its cases come from --stage-input",
+            )
+            .into());
+        }
+
         return run_revision_continuity_stage(args);
     }
 

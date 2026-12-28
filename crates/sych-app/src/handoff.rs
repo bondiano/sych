@@ -121,6 +121,17 @@ fn write_anchor(
     }
 }
 
+fn single_line(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\n' | '\r' | '\t' => ' ',
+            other => other,
+        })
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
 fn write_revision_link(details: &mut String, f: &HandoffFinding) {
     let Some(link) = f.revision_link.as_ref().filter(|x| x.relation.is_linked()) else {
         return;
@@ -130,17 +141,37 @@ fn write_revision_link(details: &mut String, f: &HandoffFinding) {
         let _ = write!(header, " · rev {rev}");
     }
 
-    if let Some(title) = link.prior_title.as_deref().filter(|s| !s.is_empty()) {
+    if let Some(title) = link
+        .prior_title
+        .as_deref()
+        .map(single_line)
+        .filter(|s| !s.is_empty())
+    {
         let _ = write!(header, " · \"{title}\"");
     }
 
-    if let Some(url) = link.prior_comment_url.as_deref() {
+    if let Some(url) = link
+        .prior_comment_url
+        .as_deref()
+        .map(single_line)
+        .filter(|s| !s.is_empty())
+    {
         let _ = write!(header, " · {url}");
-    } else if let Some(cid) = link.prior_comment_id.as_deref() {
+    } else if let Some(cid) = link
+        .prior_comment_id
+        .as_deref()
+        .map(single_line)
+        .filter(|s| !s.is_empty())
+    {
         let _ = write!(header, " · comment {cid}");
     }
 
-    let _ = writeln!(details, "{header}: {}", link.reason);
+    let reason = single_line(&link.reason);
+    if reason.is_empty() {
+        let _ = writeln!(details, "{header}");
+    } else {
+        let _ = writeln!(details, "{header}: {reason}");
+    }
 }
 
 fn write_also(details: &mut String, f: &HandoffFinding) {
