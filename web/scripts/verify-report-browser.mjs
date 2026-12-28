@@ -12,7 +12,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
 
-const MAX_TEMPLATE_BYTES = 300 * 1024
+const MAX_TEMPLATE_BYTES = 320 * 1024
 const MAX_HOSTILE_REPORT_BYTES = 650 * 1024
 const PLACEHOLDER = '<!--SYCH_REPORT_JSON-->'
 

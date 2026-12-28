@@ -669,7 +669,7 @@ http:
 вход и база данных; панель никогда не отправляет запросы на чужой origin.
 
 Для разработки требуются Node 22.18+ или 24 (в CI и образе используется 24) и pnpm; рецепт `just check` вызывает
-`just web-check` (`pnpm check`: генерация типов API, oxlint и ESLint, Knip, Prettier, `vue-tsc`, Vitest, сборка бандла и его бюджеты
+`just web-check` (`pnpm check`: генерация типов API, oxlint и ESLint, Knip, Prettier, `tsc --build --runExternalCode`, Vitest, сборка бандла и его бюджеты
 `size-limit`). В пулл-реквесте CI также запускает StrykerJS на изменённом TypeScript в `web/src`
 (`scripts/check-web-mutation`).
 Форматирование запускается через `just web-fmt`. При поднятом локально `sych serve` на `127.0.0.1:8080` команда
