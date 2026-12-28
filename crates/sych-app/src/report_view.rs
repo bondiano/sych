@@ -151,6 +151,7 @@ pub fn build_with_config(
         .requirements_check
         .as_ref()
         .map(|r| r.clean(redactor));
+    view.deploy_context.clone_from(&report.deploy_context_facts);
     for finding in &mut view.findings {
         if let Some(preview) = previews.remove(&finding.id) {
             finding.suggested_patch = preview.patch;

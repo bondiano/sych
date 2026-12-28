@@ -7,11 +7,14 @@ use serde_json::{Map, Value, json};
 
 use crate::analysis::followup::Exchange;
 use crate::config::CheckRequest;
+use crate::deploy_context::DeployContextFacts;
 use crate::handoff::Handoff;
+use crate::runtime_decision::RuntimeDecision;
+use crate::runtime_obs::ObservationComparison;
 use crate::tour::{QuestionKind, TourArtifact, TourSession};
 use crate::{
-    FindingCategory, FindingId, PolicySnapshot, ReportView, ReviewResult, Severity, SourceSnapshot,
-    SourceSnapshotId, Timestamp,
+    FindingCategory, FindingId, PolicySnapshot, ReportView, ReviewResult, Severity, Sha256Digest,
+    SourceSnapshot, SourceSnapshotId, Timestamp,
 };
 
 mod admin;
@@ -212,6 +215,32 @@ pub struct RunSnapshots {
     pub policy: PolicySnapshot,
 }
 
+/// One redacted browser artifact pinned to a run (`#371`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RunBrowserArtifact {
+    pub artifact_id: String,
+    pub content_type: String,
+    pub size_bytes: u64,
+    pub sha256: Sha256Digest,
+    /// `false` once retention pruned the raw bytes; download returns 409.
+    pub available: bool,
+}
+
+/// `GET /v1/runs/:id/runtime`: structured runtime observations, multi-round stability decisions,
+/// and stored browser artifacts for one committed run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RunRuntime {
+    pub run_id: String,
+    /// `false` once retention pruned the run's facts artifact.
+    pub facts_available: bool,
+    pub comparisons: Vec<ObservationComparison>,
+    pub decisions: Vec<RuntimeDecision>,
+    pub browser_artifacts: Vec<RunBrowserArtifact>,
+    /// Bounded deployment, permission and observability context (`#287`), when collected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deploy_context: Option<DeployContextFacts>,
+}
+
 /// `POST /v1/runs/:id/cancel`: the state after the call; a committed run keeps its own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CancelOutcome {
@@ -407,6 +436,7 @@ pub fn openapi() -> Value {
     let handoff_request = component::<HandoffRequest>(&mut c, "HandoffRequest");
     let handoff = component::<Handoff>(&mut c, "Handoff");
     let snapshots = component::<RunSnapshots>(&mut c, "RunSnapshots");
+    let runtime = component::<RunRuntime>(&mut c, "RunRuntime");
     // Shared by the offline renderers. The server does not serve report source material.
     let _ = component::<ReportView>(&mut c, "ReportView");
     let error = component::<ErrorEnvelope>(&mut c, "ErrorEnvelope");
@@ -468,6 +498,7 @@ pub fn openapi() -> Value {
             "/v1/runs/{id}": {"get": op("Run state, stage, usage and links", None, 200, &status, false, &[401, 403, 404, 503])},
             "/v1/runs/{id}/result": {"get": op("The immutable result", None, 200, &result, false, &[401, 403, 404, 409, 503])},
             "/v1/runs/{id}/snapshots": {"get": op("The source and policy snapshots the result is bound to", None, 200, &snapshots, false, &[401, 403, 404, 409, 503])},
+            "/v1/runs/{id}/runtime": {"get": op("Structured runtime comparisons, multi-round stability decisions, and stored browser artifacts", None, 200, &runtime, false, &[401, 403, 404, 409, 503])},
             "/v1/runs/{id}/browser-artifacts/{artifact_id}": {"get": browser_artifact_operation(&error)},
             "/v1/runs/{id}/cancel": {"post": op("Cancel an active run; committed results keep their state", None, 200, &cancel, true, &[400, 401, 403, 404, 409, 503])},
             "/v1/changes/{id}/reruns": {"post": op("An explicit new generation", Some(&rerun), 202, &accepted, true, &[400, 401, 403, 404, 409, 429, 503])},

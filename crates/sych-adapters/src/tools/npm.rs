@@ -14,7 +14,7 @@ use super::{Artifact, PinnedTool, ToolError};
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// The pnpm that wrote these lockfiles and installs them.
-pub(super) const PNPM: &str = "12.30.1";
+pub(super) const PNPM: &str = "12.31.0";
 
 /// `(tool, package.json, pnpm-lock.yaml)` of each [`super::ArchiveKind::PnpmLock`] tool.
 const LOCKS: &[(&str, &str, &str)] = &[(

@@ -9,18 +9,24 @@ import {
   AttemptsTable,
   CandidateList,
   CopyPrompt,
-  RunDisclosure,
+  DeployContextSection,
   FindingArticle,
   hex,
+  KeptCheckResultsSection,
   optional,
   problems,
+  RequirementsSection,
+  RevisionContinuityBanner,
   RunChecks,
+  RunDisclosure,
   RunFacts,
+  RunRuntimeSection,
   RunScope,
   RunVerdict,
   useAttempts,
   useResult,
   useRun,
+  useRunRuntime,
   useSnapshots,
 } from '@/modules/Runs'
 import { ErrorNotice, Skeleton, statusLabel, StatusBadge } from '@/modules/Ui'
@@ -31,6 +37,7 @@ const run = useRun(id)
 const result = useResult(id)
 const attempts = useAttempts(id)
 const snapshots = useSnapshots(id)
+const runtime = useRunRuntime(id)
 const changeId = computed(() => run.data.value?.change_id ?? 0)
 const change = useChange(changeId)
 const findings = useFindings(computed(() => ({ change_id: changeId.value })))
@@ -50,6 +57,16 @@ const checked = computed(() => {
   return (
     !!r &&
     r.obligations.length + r.excluded_or_unreviewed.length + r.unresolved_questions.length > 0
+  )
+})
+const hasRuntime = computed(() => {
+  const rt = runtime.data.value
+  return (
+    !!rt &&
+    (!rt.facts_available ||
+      rt.decisions.length > 0 ||
+      rt.comparisons.length > 0 ||
+      rt.browser_artifacts.length > 0)
   )
 })
 // shortcut: only the change's newest page of findings gets a link, add a run filter if one outgrows it.
@@ -118,6 +135,16 @@ const tracked = computed(
     <div class="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_19rem]">
       <div class="min-w-0 space-y-8">
         <template v-if="result.data.value">
+          <RevisionContinuityBanner
+            v-if="result.data.value.revision_continuity"
+            :continuity="result.data.value.revision_continuity"
+          />
+
+          <section v-if="result.data.value.requirements_check" class="space-y-3">
+            <h2 class="text-lg font-medium">Task requirements</h2>
+            <RequirementsSection :report="result.data.value.requirements_check" :links="links" />
+          </section>
+
           <section v-if="found.length" class="space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h2 class="text-lg font-medium">Problems</h2>
@@ -137,6 +164,26 @@ const tracked = computed(
           <section v-if="checked" class="space-y-3">
             <h2 class="text-lg font-medium">Checks</h2>
             <RunChecks :result="result.data.value" />
+          </section>
+
+          <section v-if="result.data.value.kept_check_results?.length" class="space-y-3">
+            <h2 class="text-lg font-medium">Kept regression checks</h2>
+            <KeptCheckResultsSection :results="result.data.value.kept_check_results" />
+          </section>
+
+          <section v-if="runtime.error.value || hasRuntime" class="space-y-3">
+            <h2 class="text-lg font-medium">Runtime checks and browser artifacts</h2>
+            <ErrorNotice v-if="runtime.error.value" :error="runtime.error.value" />
+            <RunRuntimeSection
+              v-else-if="runtime.data.value"
+              :run-id="id"
+              :runtime="runtime.data.value"
+            />
+          </section>
+
+          <section v-if="runtime.data.value?.deploy_context" class="space-y-3">
+            <h2 class="text-lg font-medium">Deployment and observability context</h2>
+            <DeployContextSection :context="runtime.data.value.deploy_context" :links="links" />
           </section>
 
           <div class="space-y-2">

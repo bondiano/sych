@@ -226,6 +226,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/runs/{id}", get(api::get_run))
         .route("/v1/runs/{id}/result", get(api::get_result))
         .route("/v1/runs/{id}/snapshots", get(snapshots::snapshots))
+        .route("/v1/runs/{id}/runtime", get(browser_artifacts::runtime))
         .route(
             "/v1/runs/{id}/browser-artifacts/{artifact_id}",
             get(browser_artifacts::get),

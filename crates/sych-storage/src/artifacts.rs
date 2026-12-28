@@ -5,6 +5,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
+use serde::de::DeserializeOwned;
 use sqlx::Row;
 use sych_core::{RunId, SCHEMA_VERSION, Sha256Digest, Timestamp, sha256};
 
@@ -85,6 +86,20 @@ impl ArtifactStore {
     pub fn root(&self) -> &Path {
         &self.root
     }
+
+    /// Whether the blob file is present on disk under `key`.
+    pub fn exists(&self, key: &str) -> bool {
+        self.path(key).is_file()
+    }
+}
+
+/// Metadata for one artifact pinned to a run via `run_artifacts`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunArtifactEntry {
+    pub role: String,
+    pub sha256: Sha256Digest,
+    pub size_bytes: u64,
+    pub available: bool,
 }
 
 impl Storage {
@@ -191,5 +206,81 @@ impl Storage {
         let key = key.ok_or_else(|| StorageError::ArtifactUnavailable(digest.clone()))?;
         let bytes = self.store().get(&key, &digest)?;
         Ok(Some(bytes))
+    }
+
+    /// Reads an optional JSON artifact pinned to `run` under `role`. Returns `Ok(None)` when
+    /// no artifact was stored under `role` or when retention GC has already pruned its bytes.
+    pub async fn load_optional_artifact<T: DeserializeOwned>(
+        &self,
+        tenant_id: &str,
+        run: RunId,
+        role: &str,
+    ) -> Result<Option<T>, StorageError> {
+        let row = sqlx::query(
+            "SELECT ra.sha256, a.store_key FROM runs r
+             JOIN run_artifacts ra ON ra.run_id = r.id
+             LEFT JOIN artifacts a ON a.tenant_id = ra.tenant_id
+                 AND a.access_scope = ra.access_scope AND a.sha256 = ra.sha256
+             WHERE r.id = $1 AND r.tenant_id = $2 AND ra.role = $3",
+        )
+        .bind(run.to_string())
+        .bind(tenant_id)
+        .bind(role)
+        .fetch_optional(self.pool())
+        .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let digest: String = row.get(0);
+        let key: Option<String> = row.get(1);
+        match self.read_document(&digest, key) {
+            Ok(doc) => Ok(Some(doc)),
+            Err(StorageError::ArtifactUnavailable(_)) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Lists artifacts pinned to `run` whose `role` starts with `prefix`, ordered by role.
+    pub async fn list_run_artifacts_with_prefix(
+        &self,
+        tenant_id: &str,
+        run: RunId,
+        prefix: &str,
+    ) -> Result<Vec<RunArtifactEntry>, StorageError> {
+        let rows = sqlx::query(
+            "SELECT ra.role, ra.sha256, a.store_key, a.size FROM runs r
+             JOIN run_artifacts ra ON ra.run_id = r.id
+             LEFT JOIN artifacts a ON a.tenant_id = ra.tenant_id
+                 AND a.access_scope = ra.access_scope AND a.sha256 = ra.sha256
+             WHERE r.id = $1 AND r.tenant_id = $2
+                 AND substr(ra.role, 1, length($3)) = $4
+             ORDER BY ra.role ASC",
+        )
+        .bind(run.to_string())
+        .bind(tenant_id)
+        .bind(prefix)
+        .bind(prefix)
+        .fetch_all(self.pool())
+        .await?;
+        let mut entries = Vec::with_capacity(rows.len());
+        for row in rows {
+            let role: String = row.get(0);
+            let digest: String = row.get(1);
+            let key: Option<String> = row.get(2);
+            let size: Option<i64> = row.get(3);
+            let sha256: Sha256Digest = digest
+                .parse()
+                .map_err(|e: sych_core::FormatError| StorageError::Corrupt(e.to_string()))?;
+            let available = key.as_deref().is_some_and(|k| self.store().exists(k));
+            let size_bytes = size.and_then(|n| u64::try_from(n).ok()).unwrap_or(0);
+            entries.push(RunArtifactEntry {
+                role,
+                sha256,
+                size_bytes,
+                available,
+            });
+        }
+
+        Ok(entries)
     }
 }

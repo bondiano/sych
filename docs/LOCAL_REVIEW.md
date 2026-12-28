@@ -118,7 +118,7 @@ or `--output` exits 2. `--open` opens `report.html` with the platform opener (`o
 `--format html`, `markdown` and `report-view` show pinned source excerpts with the finding's lines
 marked, nearby change hunks (side by side on wide screens in HTML) and a validated fix when available.
 `--format html` writes a single offline HTML file built from the web UI (`just report-template`
-regenerates its embedded bundle; maximum template budget 320 KiB): CSS and JavaScript are inlined,
+regenerates its embedded bundle; maximum template budget 350 KiB): CSS and JavaScript are inlined,
 a strict Content Security Policy blocks all network requests, light/dark themes follow
 `prefers-color-scheme`, print stylesheets format the report for paper/PDF, and labels follow
 `review.language` (`en`/`ru`). `--repo` defaults to the current directory. If source retention

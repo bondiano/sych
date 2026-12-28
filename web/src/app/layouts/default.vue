@@ -16,6 +16,7 @@ const links = computed(() => [
   { to: '/findings', label: 'Findings' },
   { to: '/tracked-findings', label: 'Tracked' },
   { to: '/waivers', label: 'Waivers' },
+  { to: '/kept-checks', label: 'Kept checks' },
   { to: '/queue', label: 'Queue' },
   { to: '/policy', label: 'Policy' },
   { to: '/analytics', label: 'Analytics' },

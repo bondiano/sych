@@ -9,6 +9,7 @@ import {
   CodePlace,
   CopyPrompt,
   DiffView,
+  FindingProvenanceBlocks,
   ProseText,
   safeText,
   strings,
@@ -92,6 +93,13 @@ const severityClass = computed(() => {
     </header>
 
     <div class="finding-body max-w-[72ch] space-y-4">
+      <FindingProvenanceBlocks
+        :revision-link="finding.revision_link"
+        :invariant="finding.invariant"
+        :kept-check="finding.kept_check"
+        :links="links"
+        :language="language"
+      />
       <p class="whitespace-pre-line"><ProseText :text="explanationProse" /></p>
 
       <pre v-if="finding.picture" class="finding-picture">{{ safeText(finding.picture) }}</pre>
