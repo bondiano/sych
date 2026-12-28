@@ -54,7 +54,7 @@ sych review
 ```
 
 From source, with Rust 1.94 or newer: `cargo install --git https://github.com/bondiano/sych --branch main --locked sych-app`.
-The server image is `ghcr.io/bondiano/sych:0.4.0`.
+The server image is `ghcr.io/bondiano/sych:0.5.0`.
 
 ## How it works
 
@@ -87,12 +87,16 @@ review of the same diff can differ.
 
 ## Status
 
-**0.4.0 is the current public release** ([changelog](CHANGELOG.md)). It ships zero-flag local, GitHub, and GitLab CLI
+**0.5.0 is the current public release** ([changelog](CHANGELOG.md)). It ships zero-flag local, GitHub, and GitLab CLI
 reviews (`review`, `review --project`, `setup`, `config bootstrap|learn`, `show`, `explain`, `tour`, `ask`, `handoff`,
-`schema`), review depth routing and error-contract checks, single-file offline HTML reports, SCIP architecture checks,
-the built-in database/ORM schema linter, and the GitHub App server (`serve`). Sych reviews its own pull requests
-through a live GitHub App; see [self-review](docs/SERVER.md#self-review-bondianosych). Quality is measured on the
-labelled suite in `eval/quality`. The numbers and their limits are in
+`schema`), configurable reviewer panels with evidence-over-voting aggregation, explicit task requirements and head-blind
+executable expectations, revision continuity and cross-PR tracked findings, bounded business-invariant and
+deployment/observability context passes, base-vs-head runtime observations with multi-round stability classification,
+typed HTTP/SQL/functional/browser checks, kept regression checks, reproducible runtime environments and isolated worker
+pools, single-file offline HTML reports, SCIP architecture checks, the built-in database/ORM schema linter, and the
+GitHub App server (`serve`) with Web UI. Sych reviews its own pull requests through a live GitHub App; see
+[self-review](docs/SERVER.md#self-review-bondianosych). Quality is measured by stage on the labelled suite in
+`eval/quality`. The numbers and their limits are in
 [How the analysis works](https://bondiano.github.io/sych/analysis/#measured-quality). Before 1.0, CLI flags, JSON
 documents and the database schema can change between minor versions.
 
@@ -106,6 +110,7 @@ documents and the database schema can change between minor versions.
 | [Models](https://bondiano.github.io/sych/models/) | providers, routing, budgets and the cost ledger |
 | [Deployment model](https://bondiano.github.io/sych/deployment/) | `.sych/deploy.yaml`, transition matrix, `MIG-*` binding |
 | [Server](https://bondiano.github.io/sych/server/) | GitHub App, scheduler, CI evidence, `/sych dismiss`, publication, API and operations |
+| [Runtime workers](https://bondiano.github.io/sych/runtime-workers/) | reproducible environment templates, isolated worker pools and operator runbook |
 | [Storage](https://bondiano.github.io/sych/storage/) | PostgreSQL/SQLite, artifacts, retention |
 | [Analysis](https://bondiano.github.io/sych/analysis/) | assessment, discovery, audit, verifier and measured quality |
 | [Semantic backends](https://bondiano.github.io/sych/semantic/) | pinned language servers, linters and context facts |
