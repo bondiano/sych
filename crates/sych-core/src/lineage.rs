@@ -10,8 +10,8 @@ use crate::db_schema::rules::lookup;
 use crate::db_schema::{EXPIRED_EXCLUSION_RULE, STALE_EXCLUSION_RULE};
 use crate::scan::{HIDDEN_TEXT, SECRET, SUPPLY_CHAIN};
 use crate::{
-    Applicability, BackendStatus, ChangeStatus, Coverage, DiffManifest, FindingCategory,
-    Obligation, ObligationStatus, ReviewResult, RunFacts,
+    Applicability, BackendStatus, ChangeStatus, Coverage, DiffManifest, FindingCategory, Lifecycle,
+    Obligation, ObligationStatus, ReviewResult, RevisionRelation, RunFacts,
 };
 
 /// An open finding of an earlier revision.
@@ -342,6 +342,23 @@ fn model_recheck(
         if incomplete {
             return open("the preference check could not evaluate the new snapshot");
         }
+    }
+
+    if let Some(successor) = result.findings.iter().find(|f| {
+        f.lifecycle == Lifecycle::Open
+            && f.revision_link.as_ref().is_some_and(|link| {
+                matches!(
+                    link.relation,
+                    RevisionRelation::AdviceRevision | RevisionRelation::AdviceRegression
+                ) && link
+                    .prior_fingerprint
+                    .as_ref()
+                    .is_some_and(|fp| fp.to_string() == p.fingerprint)
+            })
+    }) {
+        return Decision::Continued {
+            successor: successor.fingerprint.to_string(),
+        };
     }
 
     let unchanged = manifest

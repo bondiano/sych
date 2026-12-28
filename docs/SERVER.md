@@ -387,7 +387,8 @@ code, and a collapsed prompt for coding agents.
 
 A comment outlives its revision. When a later summary is rendered, every delivered comment whose finding lineage has
 recorded is decided again (`publication::revisit` over `lineage::decide`): one whose finding the new result no longer
-has and lineage closes (`RESOLVED`, `OBSOLETE`, `CONTINUED`) is edited in place to "Sych no longer reports this finding
+has and lineage closes (`RESOLVED`, `OBSOLETE`, `CONTINUED` — including when a later open finding explicitly links to
+its fingerprint as `ADVICE_REVISION` or `ADVICE_REGRESSION`) is edited in place to "Sych no longer reports this finding
 at `<head>`" with `<!-- sych:resolved -->`, its earlier text folded below; one whose finding comes back gets its text
 again. A finding still `OPEN` (a partial review, a file not reviewed again) leaves its comment as it is. The edit is
 an operation of the summary's generation on the same object, so a newer push supersedes it with the summary. GitHub
@@ -433,13 +434,31 @@ History (`finding_events`) is append-only: state, reason, actor, evidence.
 `FALSE_POSITIVE`/`WONT_FIX` make the finding `DISMISSED` with the author and reason; a repeat finding in the next revision
 stays `DISMISSED`. Evidence and obligation statuses do not change.
 
-**Dismissal memory.** The next revision's reviewer and verifier see, as low-trust DATA checked against the HEAD spans, the
-change's previous open findings, its dismissals with their rationales (only these also keep a repeat finding out of the
-publication and `blocked_by`), and the repository's false positives: findings of other `MERGED` changes whose latest
-dismissal in the last 30 days is `FALSE_POSITIVE` with a rationale. Those go only to units that review the dismissed
-finding's file, under their own block after the change's own dismissals (15 entries in all), and never dismiss, hide or unblock
-a finding: a stale rationale loses to the code on HEAD, and `review.block_on` and waivers stay the only ways around a
-block. `WONT_FIX` stays with its change. A unit with nothing on its files keeps its prompt hash.
+**Prior-advice continuity and dismissal memory.** The next revision's reviewer and verifier see, as low-trust DATA
+checked against the HEAD spans, the change's recent confirmed findings (with stable per-PR suggestion IDs and trusted
+run/revision/comment references from earlier completed revisions of the same PR), its dismissals with their rationales
+(only these also keep an unchanged or unrefuted repeat finding out of publication and `blocked_by`), and the
+repository's false positives: findings of other `MERGED` changes whose latest dismissal in the last 30 days is
+`FALSE_POSITIVE` with a rationale. Those go only to units that review the relevant file or rule (15 entries in all),
+and never hide a newly demonstrated failure (`EXECUTED_COUNTEREXAMPLE` or a validated `ADVICE_REGRESSION` /
+`ADVICE_REVISION` on a changed fingerprint); a stale dismissal loses to new HEAD evidence, and `review.block_on` and
+waivers stay the only ways around a block. `WONT_FIX` stays with its change. Reviews and units with no relevant history
+retain their existing prompt hashes.
+
+When the verifier links a confirmed finding to an earlier suggestion on the same PR (`Finding.revision_link`,
+separate from `severity`, `support`, and `lifecycle`), Sych validates the link deterministically:
+
+- `relation` distinguishes `REPEATED_OCCURRENCE`, `NEW_OCCURRENCE_ELSEWHERE`, `ADVICE_REVISION`,
+  `ADVICE_REGRESSION`, and `UNRELATED`.
+- Unknown, ambiguous, or foreign suggestion IDs can never create a link: the link is dropped with a limitation note
+  while any independently verified defect stays open.
+- `ADVICE_REGRESSION` requires a concrete causal trace (`STATIC_TRACE` with at least two anchors or
+  `EXECUTED_COUNTEREXAMPLE`) and a non-empty reason; `ADVICE_REVISION` requires a concrete reason and `HEAD` anchor.
+- All provenance (`prior_finding_id`, `prior_run_id`, `prior_review_revision`, `prior_fingerprint`,
+  `prior_comment_id`, `prior_comment_url`) is populated strictly by the engine from stored earlier runs and
+  `publication_objects` of the same PR, rendered in the summary, inline comment, and agent handoff, and counted
+  separately in `ReviewResult.revision_continuity` (`advice_revisions`, `confirmed_advice_regressions`,
+  `new_occurrences_elsewhere`, `unlinked_prior_claims`).
 
 **Waivers** (rule id, paths, reason, owner, author, `expires_at` or an `until` condition) are recorded on the repository
 binding; the worker passes the active ones into the review as rule exceptions: they lower the risk decision, while

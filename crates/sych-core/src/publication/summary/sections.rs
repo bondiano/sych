@@ -5,9 +5,56 @@ use std::fmt::Write;
 use crate::ReviewLanguage;
 use crate::kept_checks::{KeptCheckReplayResult, KeptCheckReplayStatus};
 use crate::requirements::RequirementsReport;
+use crate::revision_link::RevisionContinuityCounts;
 
 use super::super::prose::prose;
 use super::super::tr;
+
+pub(super) fn revision_continuity_section(
+    out: &mut String,
+    counts: &RevisionContinuityCounts,
+    language: ReviewLanguage,
+) {
+    if counts.advice_revisions == 0 && counts.confirmed_advice_regressions == 0 {
+        return;
+    }
+
+    let mut parts = Vec::new();
+    if counts.confirmed_advice_regressions > 0 {
+        parts.push(format!(
+            "{} {}",
+            counts.confirmed_advice_regressions,
+            tr(
+                language,
+                "confirmed regression(s) from applied advice",
+                "подтверждённых регрессий от применённого совета"
+            )
+        ));
+    }
+
+    if counts.advice_revisions > 0 {
+        parts.push(format!(
+            "{} {}",
+            counts.advice_revisions,
+            tr(
+                language,
+                "earlier suggestion(s) revised",
+                "пересмотренных прошлых советов"
+            )
+        ));
+    }
+
+    let _ = writeln!(
+        out,
+        "\n**{}:** {}",
+        tr(
+            language,
+            "Earlier advice continuity",
+            "Связь с прошлыми советами"
+        ),
+        parts.join(" · ")
+    );
+}
 
 pub(super) fn kept_checks_section(
     out: &mut String,

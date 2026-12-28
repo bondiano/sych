@@ -121,6 +121,92 @@ fn write_anchor(
     }
 }
 
+fn single_line(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\n' | '\r' | '\t' => ' ',
+            other => other,
+        })
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+fn write_revision_link(details: &mut String, f: &HandoffFinding) {
+    let Some(link) = f.revision_link.as_ref().filter(|x| x.relation.is_linked()) else {
+        return;
+    };
+    let mut header = format!("Prior advice ({})", link.relation.as_str());
+    if let Some(rev) = link.prior_review_revision {
+        let _ = write!(header, " · rev {rev}");
+    }
+
+    if let Some(title) = link
+        .prior_title
+        .as_deref()
+        .map(single_line)
+        .filter(|s| !s.is_empty())
+    {
+        let _ = write!(header, " · \"{title}\"");
+    }
+
+    if let Some(url) = link
+        .prior_comment_url
+        .as_deref()
+        .map(single_line)
+        .filter(|s| !s.is_empty())
+    {
+        let _ = write!(header, " · {url}");
+    } else if let Some(cid) = link
+        .prior_comment_id
+        .as_deref()
+        .map(single_line)
+        .filter(|s| !s.is_empty())
+    {
+        let _ = write!(header, " · comment {cid}");
+    }
+
+    let reason = single_line(&link.reason);
+    if reason.is_empty() {
+        let _ = writeln!(details, "{header}");
+    } else {
+        let _ = writeln!(details, "{header}: {reason}");
+    }
+}
+
+fn write_also(details: &mut String, f: &HandoffFinding) {
+    if f.also.is_empty() {
+        return;
+    }
+
+    details.push_str("\nAlso on these lines:\n");
+    for also in &f.also {
+        let where_at = also
+            .anchors
+            .first()
+            .map(|r| format!(" ({}:{}-{})", r.path, r.start_line, r.end_line))
+            .unwrap_or_default();
+        let _ = writeln!(
+            details,
+            "- [{} · {}]{}: {}",
+            tag(&also.severity),
+            tag(&also.category),
+            where_at,
+            also.title
+        );
+        if !also.explanation.is_empty() {
+            let _ = writeln!(details, "  {}", also.explanation);
+        }
+
+        for cond in &also.triggering_conditions {
+            let _ = writeln!(details, "  when: {cond}");
+        }
+        if !also.consequence.is_empty() {
+            let _ = writeln!(details, "  consequence: {}", also.consequence);
+        }
+    }
+}
+
 fn write_finding(
     out: &mut String,
     number: usize,
@@ -142,6 +228,8 @@ fn write_finding(
         let _ = writeln!(details, "Rule: {rule}");
     }
 
+    write_revision_link(&mut details, f);
+
     let _ = writeln!(details, "\nExplanation:\n{}", f.explanation);
     if !f.triggering_conditions.is_empty() {
         details.push_str("\nWhen:\n");
@@ -154,34 +242,7 @@ fn write_finding(
         let _ = writeln!(details, "\nConsequence: {}", f.consequence);
     }
 
-    if !f.also.is_empty() {
-        details.push_str("\nAlso on these lines:\n");
-        for also in &f.also {
-            let where_at = also
-                .anchors
-                .first()
-                .map(|r| format!(" ({}:{}-{})", r.path, r.start_line, r.end_line))
-                .unwrap_or_default();
-            let _ = writeln!(
-                details,
-                "- [{} · {}]{}: {}",
-                tag(&also.severity),
-                tag(&also.category),
-                where_at,
-                also.title
-            );
-            if !also.explanation.is_empty() {
-                let _ = writeln!(details, "  {}", also.explanation);
-            }
-
-            for cond in &also.triggering_conditions {
-                let _ = writeln!(details, "  when: {cond}");
-            }
-            if !also.consequence.is_empty() {
-                let _ = writeln!(details, "  consequence: {}", also.consequence);
-            }
-        }
-    }
+    write_also(&mut details, f);
 
     let _ = writeln!(details, "\nFix criterion: {}", f.fix_criterion);
     let _ = writeln!(details, "Suggested action: {}", f.suggested_action);

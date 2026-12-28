@@ -1,21 +1,28 @@
 //! Candidate verification: every candidate ends CONFIRMED, REJECTED or
 //! UNRESOLVED, and only a confirmed one with an admissible basis becomes a finding.
 
-use std::cmp::Reverse;
+mod finding;
+mod merge;
+pub use merge::merge_overlapping;
+
 use std::collections::BTreeMap;
 use std::mem;
 
+use finding::{change, finding};
+use merge::absorb_duplicate;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::aggregation::merge_provenance;
 use super::context::{Anchor, Context};
 use super::discovery::ContextAsk;
-use crate::invariants::InvariantVerificationKind;
+use super::history::PriorFindingSummary;
+use crate::revision_link::{
+    PriorAdviceClaim, PriorSuggestionRef, RevisionLinkRejection, UNLINKED_PRIOR_PREFIX,
+    validate_revision_link,
+};
 use crate::{
-    AlsoFinding, Candidate, CodeRef, EvidenceId, Finding, FindingCategory, FindingId, Lifecycle,
-    ObligationId, Severity, SnapshotReader, SourceSide, SuggestedChange, Support, VerdictRecord,
-    VerificationStatus, derived_uuid, sha256,
+    Candidate, CodeRef, EvidenceId, Finding, FindingCategory, ObligationId, Severity,
+    SnapshotReader, Support, VerdictRecord, VerificationStatus,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -77,6 +84,10 @@ pub struct CandidateVerdict {
     /// Strict structured outputs need it listed as required; serde still reads a missing one.
     #[schemars(required, extend("type" = ["string", "null"]))]
     pub same_defect_as: Option<String>,
+    /// Relationship to a prior Sych suggestion shown in the prior-revision block; null otherwise.
+    /// Strict structured outputs need it listed as required; serde still reads a missing one.
+    #[schemars(required, extend("type" = ["object", "null"]))]
+    pub prior_advice: Option<PriorAdviceClaim>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -204,15 +215,140 @@ fn note(limitations: &mut Vec<String>, more: impl IntoIterator<Item = String>) {
     *limitations = super::texts(all);
 }
 
+/// Validation context bundled for [`validate_with_prior`].
+pub struct VerifyInputs<'a> {
+    pub context: &'a Context,
+    pub reader: &'a dyn SnapshotReader,
+    pub known: KnownDiagnostics<'a>,
+    pub obligations: ObligationRules<'a>,
+    pub scope: &'a str,
+    pub prior_suggestions: &'a [(String, &'a PriorFindingSummary)],
+}
+
 pub fn validate(
     output: &VerifyOutput,
-    mut candidates: Vec<Candidate>,
+    candidates: Vec<Candidate>,
     context: &Context,
     reader: &dyn SnapshotReader,
     known: KnownDiagnostics<'_>,
     obligations: ObligationRules<'_>,
     scope: &str,
 ) -> Verified {
+    validate_with_prior(
+        output,
+        candidates,
+        &VerifyInputs {
+            context,
+            reader,
+            known,
+            obligations,
+            scope,
+            prior_suggestions: &[],
+        },
+    )
+}
+
+fn build_prior_refs<'a>(
+    prior_suggestions: &'a [(String, &'a PriorFindingSummary)],
+) -> Vec<PriorSuggestionRef<'a>> {
+    prior_suggestions
+        .iter()
+        .map(|(id, p)| PriorSuggestionRef {
+            suggestion_id: id.as_str(),
+            finding_id: p.finding_id,
+            run_id: p.run_id,
+            review_revision: p.review_revision,
+            fingerprint: p.fingerprint.as_ref(),
+            title: &p.title,
+            suggested_action: &p.suggested_action,
+            comment_id: p.comment_id.as_deref(),
+            comment_url: p.comment_url.as_deref(),
+        })
+        .collect()
+}
+
+struct EvaluatedCandidate {
+    status: VerificationStatus,
+    resolved_link: Option<crate::RevisionLink>,
+    link_note: Option<String>,
+}
+
+fn evaluate_confirmation(
+    candidate: &Candidate,
+    verdict: &CandidateVerdict,
+    anchors: &[CodeRef],
+    evidence_ids: &[EvidenceId],
+    inputs: &VerifyInputs<'_>,
+    prior_refs: &[PriorSuggestionRef<'_>],
+    problems: &mut Vec<String>,
+) -> EvaluatedCandidate {
+    let mut resolved_link = None;
+    let mut link_note = None;
+    let status = match verdict.verdict {
+        Verdict::Rejected => VerificationStatus::Rejected,
+        Verdict::Unresolved => VerificationStatus::Unresolved,
+        // A reference that does not resolve breaks the answer's contract; dropping it
+        // and confirming the rest would rewrite the model's proof.
+        Verdict::Confirmed if !problems.is_empty() => VerificationStatus::Unresolved,
+        Verdict::Confirmed => {
+            match admissible(candidate, verdict, anchors, evidence_ids, inputs.context) {
+                Err(problem) => {
+                    problems.push(problem);
+                    VerificationStatus::Unresolved
+                }
+                Ok(())
+                    if anchors
+                        .iter()
+                        .any(|a| inputs.known.iter().any(|k| overlaps(a, k))) =>
+                {
+                    problems.push(
+                        "DUPLICATES_EXISTING_DIAGNOSTIC: an imported diagnostic already covers \
+                         this location; no comparable baseline shows it is new"
+                            .into(),
+                    );
+                    VerificationStatus::Unresolved
+                }
+                Ok(()) => match &verdict.prior_advice {
+                    Some(claim) => match validate_revision_link(
+                        claim,
+                        verdict.category,
+                        verdict.support,
+                        anchors,
+                        prior_refs,
+                    ) {
+                        Ok(link) => {
+                            resolved_link = link;
+                            VerificationStatus::Confirmed
+                        }
+                        Err(RevisionLinkRejection::DropLink(why)) => {
+                            link_note = Some(format!("{UNLINKED_PRIOR_PREFIX} {why}"));
+                            VerificationStatus::Confirmed
+                        }
+                        Err(RevisionLinkRejection::RejectReversal(why)) => {
+                            problems.push(why);
+                            VerificationStatus::Unresolved
+                        }
+                    },
+                    None => VerificationStatus::Confirmed,
+                },
+            }
+        }
+    };
+    EvaluatedCandidate {
+        status,
+        resolved_link,
+        link_note,
+    }
+}
+
+/// Applies verdicts with deterministic validation of [`CandidateVerdict::prior_advice`] against
+/// the exact prior suggestions handed to the verifier for this PR.
+pub fn validate_with_prior(
+    output: &VerifyOutput,
+    mut candidates: Vec<Candidate>,
+    inputs: &VerifyInputs<'_>,
+) -> Verified {
+    let prior_refs = build_prior_refs(inputs.prior_suggestions);
     let mut findings: Vec<Finding> = Vec::new();
     let mut confirmed_index: BTreeMap<String, usize> = BTreeMap::new();
     for (i, candidate) in candidates.iter_mut().enumerate() {
@@ -238,36 +374,26 @@ pub fn validate(
             continue;
         };
         let mut problems = Vec::new();
-        let anchors = context.anchors(&verdict.anchors, reader, &mut problems);
-        let evidence_ids = context.evidence_ids(&verdict.evidence_ids, &mut problems);
+        let anchors = inputs
+            .context
+            .anchors(&verdict.anchors, inputs.reader, &mut problems);
+        let evidence_ids = inputs
+            .context
+            .evidence_ids(&verdict.evidence_ids, &mut problems);
         note(
             &mut candidate.limitations,
             verdict.limitations.iter().cloned(),
         );
-        candidate.verification_status = match verdict.verdict {
-            Verdict::Rejected => VerificationStatus::Rejected,
-            Verdict::Unresolved => VerificationStatus::Unresolved,
-            // A reference that does not resolve breaks the answer's contract; dropping it
-            // and confirming the rest would rewrite the model's proof.
-            Verdict::Confirmed if !problems.is_empty() => VerificationStatus::Unresolved,
-            Verdict::Confirmed => {
-                match admissible(candidate, verdict, &anchors, &evidence_ids, context) {
-                    Err(problem) => {
-                        problems.push(problem);
-                        VerificationStatus::Unresolved
-                    }
-                    Ok(()) if anchors.iter().any(|a| known.iter().any(|k| overlaps(a, k))) => {
-                        problems.push(
-                            "DUPLICATES_EXISTING_DIAGNOSTIC: an imported diagnostic already covers \
-                             this location; no comparable baseline shows it is new"
-                                .into(),
-                        );
-                        VerificationStatus::Unresolved
-                    }
-                    Ok(()) => VerificationStatus::Confirmed,
-                }
-            }
-        };
+        let eval = evaluate_confirmation(
+            candidate,
+            verdict,
+            &anchors,
+            &evidence_ids,
+            inputs,
+            &prior_refs,
+            &mut problems,
+        );
+        candidate.verification_status = eval.status;
         note(
             &mut candidate.limitations,
             problems.iter().map(|p| format!("engine: {p}")),
@@ -292,10 +418,20 @@ pub fn validate(
             verdict,
             anchors,
             evidence_ids,
-            obligations,
-            scope,
+            inputs.obligations,
+            inputs.scope,
         );
-        finding.suggested_change = change(verdict, context, reader, &mut finding.limitations);
+        finding.revision_link = eval.resolved_link;
+        if let Some(note_text) = eval.link_note {
+            finding.limitations.push(note_text);
+        }
+
+        finding.suggested_change = change(
+            verdict,
+            inputs.context,
+            inputs.reader,
+            &mut finding.limitations,
+        );
         let duplicate_target = verdict
             .same_defect_as
             .as_deref()
@@ -318,203 +454,5 @@ pub fn validate(
     }
 }
 
-/// Merges a confirmed duplicate candidate's provenance, rules, and evidence into `primary`
-/// without repeating identical prose inside `Finding.also`.
-fn absorb_duplicate(primary: &mut Finding, duplicate: Finding) {
-    merge_provenance(&mut primary.proposed_by, &duplicate.proposed_by);
-    let correctness = |c| matches!(c, FindingCategory::Defect | FindingCategory::RuleViolation);
-    if primary.rule_id.is_none()
-        && (correctness(duplicate.category) || !correctness(primary.category))
-    {
-        primary.rule_id = duplicate.rule_id;
-    }
-
-    for oid in duplicate.obligation_ids {
-        if !primary.obligation_ids.contains(&oid) {
-            primary.obligation_ids.push(oid);
-        }
-    }
-
-    for eid in duplicate.evidence_ids {
-        if !primary.evidence_ids.contains(&eid) {
-            primary.evidence_ids.push(eid);
-        }
-    }
-
-    if duplicate.severity > primary.severity {
-        primary.severity = duplicate.severity;
-    }
-
-    if primary.suggested_change.is_none() {
-        primary.suggested_change = duplicate.suggested_change;
-    }
-
-    if let Some(dup_inv) = duplicate.invariant {
-        match &mut primary.invariant {
-            None => primary.invariant = Some(dup_inv),
-            Some(prim_inv)
-                if dup_inv.verification_kind == InvariantVerificationKind::ExecutedRegression
-                    && prim_inv.verification_kind
-                        != InvariantVerificationKind::ExecutedRegression =>
-            {
-                *prim_inv = dup_inv;
-            }
-            Some(_) => {}
-        }
-    }
-}
-
-/// One finding per location: confirmed findings whose anchors overlap are reported once, by
-/// the most severe. Overlapping lines do not make two claims one, so each absorbed finding's
-/// claim, conditions, consequence and anchors are kept in its `also`, and its rule and evidence
-/// ids join the kept finding.
-pub fn merge_overlapping(mut findings: Vec<Finding>) -> Vec<Finding> {
-    findings.sort_by_key(|f| Reverse(f.severity));
-    let mut kept: Vec<Finding> = Vec::new();
-    for f in findings {
-        let same = kept.iter_mut().find(|k| {
-            k.anchors
-                .iter()
-                .any(|a| f.anchors.iter().any(|b| overlaps(a, b)))
-        });
-        match same {
-            Some(k) => {
-                k.also.push(AlsoFinding {
-                    category: f.category,
-                    severity: f.severity,
-                    title: f.title,
-                    explanation: f.explanation,
-                    triggering_conditions: f.triggering_conditions,
-                    consequence: f.consequence,
-                    anchors: f.anchors,
-                });
-                k.also.extend(f.also);
-                // A waiver of the kept finding must not hide an absorbed one's rule.
-                let correctness =
-                    |c| matches!(c, FindingCategory::Defect | FindingCategory::RuleViolation);
-                if k.rule_id.is_none() && (correctness(f.category) || !correctness(k.category)) {
-                    k.rule_id = f.rule_id;
-                }
-
-                for id in f.obligation_ids {
-                    if !k.obligation_ids.contains(&id) {
-                        k.obligation_ids.push(id);
-                    }
-                }
-
-                for id in f.evidence_ids {
-                    if !k.evidence_ids.contains(&id) {
-                        k.evidence_ids.push(id);
-                    }
-                }
-            }
-            None => kept.push(f),
-        }
-    }
-    kept
-}
-
-/// The verdict's change when it names lines of a shown HEAD span; otherwise none, with the
-/// reason among the finding's limitations. The finding stands either way.
-fn change(
-    verdict: &CandidateVerdict,
-    context: &Context,
-    reader: &dyn SnapshotReader,
-    limitations: &mut Vec<String>,
-) -> Option<SuggestedChange> {
-    let proposed = verdict.suggested_change.as_ref()?;
-    let problem = match context.anchor(&proposed.anchor, reader) {
-        Ok(code) if code.side == SourceSide::Head => {
-            return Some(SuggestedChange {
-                code,
-                replacement: proposed.replacement.trim_end_matches('\n').to_owned(),
-            });
-        }
-        Ok(_) => "it names BASE lines, not HEAD".to_owned(),
-        Err(problem) => problem,
-    };
-    limitations.push(format!("engine: suggested change dropped: {problem}"));
-    None
-}
-
-fn finding(
-    candidate: &Candidate,
-    verdict: &CandidateVerdict,
-    anchors: Vec<CodeRef>,
-    evidence_ids: Vec<crate::EvidenceId>,
-    obligations: ObligationRules<'_>,
-    scope: &str,
-) -> Finding {
-    let first = &anchors[0];
-    // The claim kind and the anchored code itself, not its line number or wording: the same
-    // problem keeps its fingerprint when lines above it move.
-    let key = format!(
-        "{:?}\0{}\0{}\0{}",
-        verdict.category,
-        first.path,
-        first.end_line - first.start_line,
-        first.content_sha256
-    );
-    let fingerprint = sha256(key.as_bytes());
-    let rule_id = candidate
-        .obligation_ids
-        .iter()
-        .find_map(|id| {
-            obligations
-                .iter()
-                .find(|(oid, _)| oid == id)
-                .map(|(_, rule)| (*rule).to_owned())
-        })
-        .or_else(|| candidate.preference_ids.first().cloned());
-    Finding {
-        id: FindingId(derived_uuid(&["finding", &fingerprint.to_string()])),
-        category: verdict.category,
-        severity: verdict.severity,
-        support: verdict.support,
-        title: verdict.title.clone(),
-        explanation: verdict.explanation.clone(),
-        triggering_conditions: candidate.conditions.clone(),
-        consequence: candidate.consequences.join("; "),
-        anchors,
-        evidence_ids: evidence_ids
-            .into_iter()
-            .chain(candidate.evidence_ids.iter().copied())
-            .fold(Vec::new(), |mut all, id| {
-                if !all.contains(&id) {
-                    all.push(id);
-                }
-
-                all
-            }),
-        rule_id,
-        obligation_ids: candidate.obligation_ids.clone(),
-        suggested_action: verdict.suggested_action.clone(),
-        validation_expectation: verdict.validation_expectation.clone(),
-        fingerprint,
-        predecessor_finding_id: None,
-        lifecycle: Lifecycle::Open,
-        scope: scope.to_owned(),
-        limitations: {
-            let mut l = vec![
-                "CONFIRMED by the verification policy on the shown spans; not a proof of the \
-                 whole program"
-                    .to_owned(),
-            ];
-            l.extend(super::texts(verdict.limitations.clone()));
-            l
-        },
-        suggested_change: None,
-        also: Vec::new(),
-        proposed_by: candidate.provenance.clone().into_iter().collect(),
-        invariant: candidate.invariant.as_ref().map(|inv| {
-            let mut link = inv.clone();
-            link.verification_kind = if verdict.support == Support::ExecutedCounterexample {
-                InvariantVerificationKind::ExecutedRegression
-            } else {
-                InvariantVerificationKind::StaticRegression
-            };
-            link
-        }),
-        kept_check: None,
-    }
-}
+#[cfg(test)]
+mod tests;

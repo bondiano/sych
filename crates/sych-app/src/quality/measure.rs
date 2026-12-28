@@ -22,7 +22,7 @@ use tempfile::TempDir;
 
 use jobs::{
     CaseInput, MeasureJob, build_jobs, config_digests, export_verification_case,
-    run_deduplication_stage, run_expectations_stage, suite_digest,
+    run_deduplication_stage, run_expectations_stage, run_revision_continuity_stage, suite_digest,
 };
 
 use super::score::{Measured, RunReport, Totals, candidate_remarks, remarks, score};
@@ -52,7 +52,8 @@ pub struct MeasureArguments<'a> {
     pub semantic: Switch,
     /// An earlier report whose runs are verified again on their stored discoveries.
     pub replay: Option<&'a Path>,
-    /// Pipeline stage under test (`all`, `discovery`, `verification`, `deduplication`).
+    /// Pipeline stage under test (`all`, `discovery`, `verification`, `deduplication`,
+    /// `expectations`, `revision-continuity`).
     pub stage: EvalStage,
     /// Standalone versioned stage boundary input (`EvalStageInput` JSON).
     pub stage_input: Option<&'a Path>,
@@ -339,6 +340,10 @@ pub fn measure(args: &MeasureArguments<'_>) -> anyhow::Result<ExitCode> {
         return run_expectations_stage(args);
     }
 
+    if args.stage == EvalStage::RevisionContinuity {
+        return run_revision_continuity_stage(args);
+    }
+
     let scripted = args
         .provider_script
         .map(ScriptedProvider::from_file)
@@ -352,13 +357,17 @@ pub fn measure(args: &MeasureArguments<'_>) -> anyhow::Result<ExitCode> {
     }
 
     let config_path = args.config.ok_or_else(|| {
-        Failure::invalid("eval measure requires --config except for --stage deduplication")
+        Failure::invalid(
+            "eval measure requires --config except for --stage deduplication, expectations, or revision-continuity",
+        )
     })?;
     let effective_verify = match args.stage {
         EvalStage::Discovery => false,
         EvalStage::Verification => true,
         EvalStage::All => args.verify,
-        EvalStage::Deduplication | EvalStage::Expectations => unreachable!(),
+        EvalStage::Deduplication | EvalStage::Expectations | EvalStage::RevisionContinuity => {
+            unreachable!()
+        }
     };
     if args.replay.is_some() && !effective_verify {
         return Err(Failure::invalid(

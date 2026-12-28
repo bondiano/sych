@@ -11,6 +11,7 @@ use crate::architecture::ArchitectureFacts;
 use crate::invariants::InvariantLink;
 use crate::kept_checks::{KeptCheckOrigin, KeptCheckReplayResult};
 use crate::requirements::RequirementsReport;
+use crate::revision_link::{RevisionContinuityCounts, RevisionLink};
 use crate::runtime_decision::RuntimeDecision;
 use crate::runtime_obs::ObservationComparison;
 use crate::{
@@ -63,6 +64,9 @@ pub struct ReportView {
     /// Advisory per-criterion task requirements verification (`#363`), when `--requirements-file` was provided.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requirements_check: Option<RequirementsReport>,
+    /// Separate counts of revised advice and confirmed regressions from earlier Sych advice (`#364`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision_continuity: Option<RevisionContinuityCounts>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -220,6 +224,9 @@ pub struct ReportFinding {
     /// Kept regression check provenance when emitted by replaying a saved regression scenario.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept_check: Option<KeptCheckOrigin>,
+    /// Engine-validated relationship to an earlier Sych suggestion on this PR (`#364`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision_link: Option<RevisionLink>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -373,6 +380,10 @@ impl From<&Finding> for ReportFinding {
             history_status: None,
             invariant: finding.invariant.as_ref().map(InvariantLink::clean),
             kept_check: finding.kept_check.as_ref().map(KeptCheckOrigin::clean),
+            revision_link: finding
+                .revision_link
+                .as_ref()
+                .map(|l| l.clean(Redactor::builtin())),
         }
     }
 }
@@ -489,6 +500,7 @@ impl ReportView {
                 .requirements_check
                 .as_ref()
                 .map(|r| r.clean(Redactor::builtin())),
+            revision_continuity: result.revision_continuity.clone(),
         }
     }
 }

@@ -14,6 +14,7 @@ pub mod expectations;
 pub mod judge;
 mod measure;
 mod replay;
+pub mod revision_continuity;
 mod score;
 pub mod scripted_provider;
 mod stages;

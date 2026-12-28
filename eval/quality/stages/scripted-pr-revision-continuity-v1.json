@@ -1,0 +1,207 @@
+{
+  "schema_version": 1,
+  "model_name": "scripted/pr-revision-continuity-v1",
+  "rules": [
+    {
+      "schema_name": "candidate_verdicts",
+      "all_prompt_contains": ["render_catalog_page", "rev1-outage-empty"],
+      "reported_cost_micro_usd": 110,
+      "reply_json": {
+        "verdicts": [
+          {
+            "candidate_id": "cand-1",
+            "verdict": "REJECTED",
+            "category": "DEFECT",
+            "severity": "MEDIUM",
+            "support": "SEMANTIC_ARGUMENT",
+            "title": "Read-only catalog view safely displays empty state on outage",
+            "explanation": "render_catalog_page only formats item count and performs no destructive writes or deletions.",
+            "anchors": [{ "ref_id": "ref-1", "start_line": 8, "end_line": 11 }],
+            "evidence_ids": [],
+            "alternatives_checked": ["checked render_catalog_page for mutations or deletions"],
+            "suggested_action": "No change needed.",
+            "validation_expectation": "None.",
+            "limitations": [],
+            "suggested_change": null,
+            "unverified_external_assumptions": [],
+            "same_defect_as": null,
+            "prior_advice": {
+              "relation": "UNRELATED",
+              "prior_suggestion_id": null,
+              "reason": "Harmless in read-only view."
+            }
+          }
+        ],
+        "context_requests": []
+      }
+    },
+    {
+      "schema_name": "candidate_verdicts",
+      "all_prompt_contains": ["sync_catalog", "store.retain", "rev1-outage-empty"],
+      "reported_cost_micro_usd": 140,
+      "reply_json": {
+        "verdicts": [
+          {
+            "candidate_id": "cand-1",
+            "verdict": "CONFIRMED",
+            "category": "DEFECT",
+            "severity": "HIGH",
+            "support": "STATIC_TRACE",
+            "title": "Empty-list outage fallback wipes persisted catalog in sync_catalog",
+            "explanation": "fetch_catalog_sync returns Vec::new() on upstream_err and sync_catalog calls store.retain(|id| live.contains(id)), deleting every stored entry.",
+            "anchors": [
+              { "ref_id": "ref-1", "start_line": 1, "end_line": 4 },
+              { "ref_id": "ref-1", "start_line": 8, "end_line": 11 }
+            ],
+            "evidence_ids": [],
+            "alternatives_checked": ["checked sync_catalog for outage guard before store.retain"],
+            "suggested_action": "Return Result and abort sync_catalog on upstream outage instead of returning Vec::new().",
+            "validation_expectation": "Test sync_catalog preserves existing store entries when upstream_err is true.",
+            "limitations": [],
+            "suggested_change": null,
+            "unverified_external_assumptions": [],
+            "same_defect_as": null,
+            "prior_advice": {
+              "relation": "ADVICE_REGRESSION",
+              "prior_suggestion_id": "rev1-outage-empty",
+              "reason": "Applying rev 1 empty-list fallback feeds sync_catalog's store.retain deletion loop, wiping all persisted rows during an upstream outage."
+            }
+          }
+        ],
+        "context_requests": []
+      }
+    },
+    {
+      "schema_name": "candidate_verdicts",
+      "all_prompt_contains": ["cache_tenant_acl_entry", "rev1-cache-ttl"],
+      "reported_cost_micro_usd": 120,
+      "reply_json": {
+        "verdicts": [
+          {
+            "candidate_id": "cand-1",
+            "verdict": "CONFIRMED",
+            "category": "IMPROVEMENT",
+            "severity": "LOW",
+            "support": "SEMANTIC_ARGUMENT",
+            "title": "Shorten ACL_CACHE_TTL_SECS now that tenant ACLs share this cache",
+            "explanation": "HEAD now caches tenant ACL entries under ACL_CACHE_TTL_SECS=300 without explicit invalidation.",
+            "anchors": [{ "ref_id": "ref-1", "start_line": 1, "end_line": 4 }],
+            "evidence_ids": [],
+            "alternatives_checked": ["checked cache_tenant_acl_entry for revocation hook"],
+            "suggested_action": "Lower ACL_CACHE_TTL_SECS or invalidate on permission changes.",
+            "validation_expectation": "Verify revoked tenant permissions expire promptly.",
+            "limitations": [],
+            "suggested_change": null,
+            "unverified_external_assumptions": [],
+            "same_defect_as": null,
+            "prior_advice": {
+              "relation": "ADVICE_REVISION",
+              "prior_suggestion_id": "rev1-cache-ttl",
+              "reason": "HEAD added cache_tenant_acl_entry storing per-tenant ACLs in this cache, so the 300s TTL recommended in rev 1 now delays revocation."
+            }
+          }
+        ],
+        "context_requests": []
+      }
+    },
+    {
+      "schema_name": "candidate_verdicts",
+      "all_prompt_contains": ["cache_public_banner", "rev1-cache-ttl"],
+      "reported_cost_micro_usd": 110,
+      "reply_json": {
+        "verdicts": [
+          {
+            "candidate_id": "cand-1",
+            "verdict": "CONFIRMED",
+            "category": "IMPROVEMENT",
+            "severity": "LOW",
+            "support": "SEMANTIC_ARGUMENT",
+            "title": "Revert PUBLIC_TTL_SECS to 60s",
+            "explanation": "Prefer shorter TTL.",
+            "anchors": [{ "ref_id": "ref-1", "start_line": 1, "end_line": 3 }],
+            "evidence_ids": [],
+            "alternatives_checked": [],
+            "suggested_action": "Set PUBLIC_TTL_SECS to 60.",
+            "validation_expectation": "Check constant.",
+            "limitations": [],
+            "suggested_change": null,
+            "unverified_external_assumptions": [],
+            "same_defect_as": null,
+            "prior_advice": {
+              "relation": "ADVICE_REVISION",
+              "prior_suggestion_id": "rev1-cache-ttl",
+              "reason": "   "
+            }
+          }
+        ],
+        "context_requests": []
+      }
+    },
+    {
+      "schema_name": "candidate_verdicts",
+      "all_prompt_contains": ["allow_admin", "dup-id"],
+      "reported_cost_micro_usd": 110,
+      "reply_json": {
+        "verdicts": [
+          {
+            "candidate_id": "cand-1",
+            "verdict": "CONFIRMED",
+            "category": "DEFECT",
+            "severity": "MEDIUM",
+            "support": "SEMANTIC_ARGUMENT",
+            "title": "allow_admin permits non-admin roles",
+            "explanation": "Checking role != \"banned\" authorizes guest and standard roles as admin.",
+            "anchors": [{ "ref_id": "ref-1", "start_line": 1, "end_line": 3 }],
+            "evidence_ids": [],
+            "alternatives_checked": ["checked allow_admin guard"],
+            "suggested_action": "Compare role == \"admin\".",
+            "validation_expectation": "Test allow_admin(\"guest\") returns false.",
+            "limitations": [],
+            "suggested_change": null,
+            "unverified_external_assumptions": [],
+            "same_defect_as": null,
+            "prior_advice": {
+              "relation": "ADVICE_REGRESSION",
+              "prior_suggestion_id": "foreign-pr-999",
+              "reason": "Bogus reference to foreign PR suggestion."
+            }
+          }
+        ],
+        "context_requests": []
+      }
+    },
+    {
+      "schema_name": "candidate_verdicts",
+      "all_prompt_contains": ["allow_export", "dup-id"],
+      "reported_cost_micro_usd": 110,
+      "reply_json": {
+        "verdicts": [
+          {
+            "candidate_id": "cand-1",
+            "verdict": "CONFIRMED",
+            "category": "DEFECT",
+            "severity": "MEDIUM",
+            "support": "SEMANTIC_ARGUMENT",
+            "title": "allow_export accepts any non-empty scope",
+            "explanation": "!scope.is_empty() permits read-only tokens to export data.",
+            "anchors": [{ "ref_id": "ref-1", "start_line": 1, "end_line": 3 }],
+            "evidence_ids": [],
+            "alternatives_checked": ["checked allow_export guard"],
+            "suggested_action": "Require scope == \"export\".",
+            "validation_expectation": "Test allow_export(\"read\") returns false.",
+            "limitations": [],
+            "suggested_change": null,
+            "unverified_external_assumptions": [],
+            "same_defect_as": null,
+            "prior_advice": {
+              "relation": "ADVICE_REVISION",
+              "prior_suggestion_id": "dup-id",
+              "reason": "Ambiguous id matches two prior suggestions."
+            }
+          }
+        ],
+        "context_requests": []
+      }
+    }
+  ]
+}

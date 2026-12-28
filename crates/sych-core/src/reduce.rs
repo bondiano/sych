@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::model::MODEL_QUOTA_EXHAUSTED;
+use crate::revision_link::RevisionContinuityCounts;
 use crate::{
     Applicability, Candidate, Completeness, Coverage, Evidence, EvidenceId, EvidenceManifest,
     ExecutionOutcome, Finding, FindingCategory, FindingId, Lifecycle, ObligationStatus, PathGap,
@@ -192,6 +193,7 @@ fn rule_violation(
         proposed_by: Vec::new(),
         invariant: None,
         kept_check: None,
+        revision_link: None,
     }
 }
 
@@ -404,6 +406,7 @@ pub fn finalize(
     outcome: ExecutionOutcome,
     reduced: Reduced,
 ) -> ReviewResult {
+    let revision_continuity = RevisionContinuityCounts::from_findings_auto(&reduced.findings);
     ReviewResult {
         schema_version: SchemaVersion,
         result_id: run.result_id,
@@ -438,5 +441,6 @@ pub fn finalize(
         project_review: None,
         kept_check_results: Vec::new(),
         requirements_check: None,
+        revision_continuity,
     }
 }

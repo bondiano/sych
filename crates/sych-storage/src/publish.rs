@@ -3,6 +3,9 @@
 //! remote id commit together. A lost reply, a crash or a lost lease is `UNCERTAIN` — never
 //! `PENDING` — and only reconciliation or an audited operator decision moves it on.
 
+mod comments;
+pub use comments::PublishedCommentRef;
+
 use sqlx::Row;
 use sqlx::any::AnyRow;
 use sych_core::{Timestamp, sha256};

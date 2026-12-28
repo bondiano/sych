@@ -88,6 +88,7 @@ fn sample_finding(
             focused_test: spec,
         }),
         kept_check: None,
+        revision_link: None,
     }
 }
 

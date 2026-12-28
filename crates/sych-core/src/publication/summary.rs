@@ -7,7 +7,7 @@ use std::fmt::Write;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::body::{agent_prompt, badge, category, details, lines, task};
+use super::body::{agent_prompt, badge, category, details, lines, revision_link_note, task};
 use super::prose::prose;
 use super::{Placement, Planned, reason_text, tr};
 use crate::model::MODEL_QUOTA_EXHAUSTED;
@@ -23,7 +23,7 @@ mod sections;
 
 use lists::{optional, unknowns};
 pub use parts::{render_summary_parts, summary_part_gone};
-use sections::{kept_checks_section, requirements_section};
+use sections::{kept_checks_section, requirements_section, revision_continuity_section};
 
 /// What the summary needs besides the result.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,6 +140,10 @@ fn render(
     let problems = problems(result);
     let mut out = String::new();
     header(&mut out, result, ctx, &problems);
+    if let Some(counts) = &result.revision_continuity {
+        revision_continuity_section(&mut out, counts, l);
+    }
+
     for (i, f) in problems.iter().enumerate() {
         problem(&mut out, result, plan, ctx, (i + 1, f), detail);
     }
@@ -414,6 +418,15 @@ fn problem(
     if inline && !f.triggering_conditions.is_empty() {
         let when = prose(&f.triggering_conditions.join("; "));
         let _ = writeln!(out, "\n{}: {when}", tr(l, "When", "Когда"));
+    }
+
+    if inline
+        && f.revision_link
+            .as_ref()
+            .is_some_and(|x| x.relation.is_linked())
+    {
+        out.push('\n');
+        revision_link_note(out, f, l);
     }
 
     if inline || matches!(detail, Detail::Brief | Detail::First { brief: true, .. }) {

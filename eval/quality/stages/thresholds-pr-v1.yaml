@@ -28,3 +28,9 @@ stages:
     max_cost_micro_usd: 100000
     max_latency_p95_ms: 15000
     min_repeat_confirmations: 2
+  revision_continuity:
+    min_recall: 1.0
+    max_recall_drop: 0.0
+    max_cost_micro_usd: 100000
+    max_latency_p95_ms: 15000
+    min_repeat_confirmations: 2

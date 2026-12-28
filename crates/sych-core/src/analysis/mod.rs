@@ -39,7 +39,7 @@ pub use discovery::{
 pub use error_contract::ErrorContractOutput;
 pub use history::{
     DismissedFindingSummary, HistoryRole, PriorFindingSummary, PriorRevisionContext,
-    with_prior_revision,
+    matched_prior_suggestions, with_prior_revision,
 };
 pub use invariants::{
     BusinessInvariantOutput, InvariantCandidateDraft, add_invariants,
@@ -47,7 +47,8 @@ pub use invariants::{
 };
 pub use verify::{
     CandidateVerdict, KnownDiagnostics, ObligationRules, ProposedChange, Verdict, Verified,
-    VerifyOutput, merge_overlapping, validate as validate_verdicts,
+    VerifyInputs, VerifyOutput, merge_overlapping, validate as validate_verdicts,
+    validate_with_prior as validate_verdicts_with_prior,
 };
 
 /// Model-written list items as the engine keeps them: trimmed, without empty ones, each once.

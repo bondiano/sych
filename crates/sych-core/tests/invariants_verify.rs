@@ -159,6 +159,7 @@ fn verdict(support: Support, evidence_ids: Vec<String>) -> VerifyOutput {
             suggested_change: None,
             unverified_external_assumptions: Vec::new(),
             same_defect_as: None,
+            prior_advice: None,
         }],
         context_requests: Vec::new(),
     }

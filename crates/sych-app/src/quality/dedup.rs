@@ -249,6 +249,7 @@ fn build_inputs(
             suggested_change: None,
             unverified_external_assumptions: Vec::new(),
             same_defect_as: mapped_same_as,
+            prior_advice: None,
         });
     }
 

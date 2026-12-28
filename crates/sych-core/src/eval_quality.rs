@@ -2,11 +2,17 @@
 //! boundary inputs for discovery, verification and deduplication, per-stage attribution,
 //! threshold policies and comparison verdicts.
 
+mod revision;
+
 use std::collections::BTreeMap;
 use std::fmt;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+pub use revision::{
+    PriorSuggestionFixture, RevisionContinuityStageCase, RevisionContinuityVariant,
+};
 
 use crate::requirements::RequirementRuntimeVerdict;
 use crate::runtime_obs::RuntimeObservationReport;
@@ -36,6 +42,7 @@ pub enum EvalStage {
     Verification,
     Deduplication,
     Expectations,
+    RevisionContinuity,
 }
 
 impl EvalStage {
@@ -48,6 +55,7 @@ impl EvalStage {
             Self::Verification => "verification",
             Self::Deduplication => "deduplication",
             Self::Expectations => "expectations",
+            Self::RevisionContinuity => "revision_continuity",
         }
     }
 }
@@ -253,9 +261,18 @@ pub struct ExpectationStageCase {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "stage", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EvalStageInputPayload {
-    Verification { cases: Vec<VerificationStageCase> },
-    Deduplication { cases: Vec<DeduplicationStageCase> },
-    Expectations { cases: Vec<ExpectationStageCase> },
+    Verification {
+        cases: Vec<VerificationStageCase>,
+    },
+    Deduplication {
+        cases: Vec<DeduplicationStageCase>,
+    },
+    Expectations {
+        cases: Vec<ExpectationStageCase>,
+    },
+    RevisionContinuity {
+        cases: Vec<RevisionContinuityStageCase>,
+    },
 }
 
 /// Versioned boundary input document for isolated stage evaluation (`sych eval measure --stage`).

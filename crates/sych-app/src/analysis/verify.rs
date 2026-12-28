@@ -3,8 +3,8 @@
 
 use futures_util::future::LocalBoxFuture;
 use sych_core::analysis::{
-    Context, ContextAsk, Discovered, HistoryRole, Verified, VerifyOutput, context_asks,
-    effect_asks, prompts, refuting_asks, validate_verdicts,
+    Context, ContextAsk, Discovered, HistoryRole, Verified, VerifyInputs, VerifyOutput,
+    context_asks, effect_asks, prompts, refuting_asks, validate_verdicts_with_prior,
 };
 use sych_core::config::Role;
 use sych_core::model::{ErrorKind, Ledger, ModelProvider, TaskFailure};
@@ -208,6 +208,39 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
         })
     }
 
+    fn collect_verify_rule_ids(
+        &self,
+        candidates: &[Candidate],
+        audit: Option<ObligationId>,
+    ) -> Vec<String> {
+        let mut rule_ids: Vec<String> = candidates
+            .iter()
+            .flat_map(|c| {
+                let ob_rules = c.obligation_ids.iter().filter_map(|id| {
+                    self.plan
+                        .obligations
+                        .iter()
+                        .find(|o| o.obligation.id == *id)
+                        .map(|o| o.obligation.rule_id.clone())
+                });
+                ob_rules.chain(c.preference_ids.iter().cloned())
+            })
+            .collect();
+        if let Some(audit_id) = audit
+            && let Some(ob) = self
+                .plan
+                .obligations
+                .iter()
+                .find(|o| o.obligation.id == audit_id)
+        {
+            rule_ids.push(ob.obligation.rule_id.clone());
+        }
+
+        rule_ids.sort();
+        rule_ids.dedup();
+        rule_ids
+    }
+
     /// One verifier call over `candidates`: the answered asks and the validated verdicts.
     async fn verify_round(
         &self,
@@ -245,31 +278,7 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
                     .await
             }
         };
-        let mut rule_ids: Vec<String> = candidates
-            .iter()
-            .flat_map(|c| {
-                let ob_rules = c.obligation_ids.iter().filter_map(|id| {
-                    self.plan
-                        .obligations
-                        .iter()
-                        .find(|o| o.obligation.id == *id)
-                        .map(|o| o.obligation.rule_id.clone())
-                });
-                ob_rules.chain(c.preference_ids.iter().cloned())
-            })
-            .collect();
-        if let Some(audit_id) = scope.audit
-            && let Some(ob) = self
-                .plan
-                .obligations
-                .iter()
-                .find(|o| o.obligation.id == audit_id)
-        {
-            rule_ids.push(ob.obligation.rule_id.clone());
-        }
-
-        rule_ids.sort();
-        rule_ids.dedup();
+        let rule_ids = self.collect_verify_rule_ids(&candidates, scope.audit);
         record(
             out,
             prompts::VERIFY,
@@ -295,14 +304,18 @@ impl<P: ModelProvider, L: Ledger> Engine<'_, P, L> {
             .iter()
             .map(|o| (o.obligation.id, o.obligation.rule_id.as_str()))
             .collect();
-        let mut verified = validate_verdicts(
+        let prior_suggestions = self.prior_suggestions_for(scope.batch, scope.rules);
+        let mut verified = validate_verdicts_with_prior(
             &output,
             candidates,
-            context,
-            self.snap,
-            &self.known,
-            &obligation_rules,
-            &unit_scope,
+            &VerifyInputs {
+                context,
+                reader: self.snap,
+                known: &self.known,
+                obligations: &obligation_rules,
+                scope: &unit_scope,
+                prior_suggestions: &prior_suggestions,
+            },
         );
         for (candidate, before) in verified.candidates.iter_mut().zip(known) {
             if candidate.verdicts.len() > before

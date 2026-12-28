@@ -269,6 +269,26 @@
             "stage",
             "cases"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "cases": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/RevisionContinuityStageCase"
+              }
+            },
+            "stage": {
+              "type": "string",
+              "const": "revision_continuity"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "stage",
+            "cases"
+          ]
         }
       ]
     },
@@ -572,6 +592,75 @@
         "name"
       ]
     },
+    "PriorSuggestionFixture": {
+      "description": "One earlier published Sych suggestion carried into a multi-revision fixture.",
+      "type": "object",
+      "properties": {
+        "category": {
+          "$ref": "#/$defs/FindingCategory"
+        },
+        "comment_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "comment_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end_line": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "path": {
+          "type": "string"
+        },
+        "review_revision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "rule_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "start_line": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "suggested_action": {
+          "type": "string"
+        },
+        "suggestion_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "suggestion_id",
+        "review_revision",
+        "category",
+        "path",
+        "title",
+        "suggested_action"
+      ]
+    },
     "ReadOnlySqlPolicy": {
       "description": "Trusted server policy bounding read-only SQL checks inside an execution profile.",
       "type": "object",
@@ -667,6 +756,123 @@
           "description": "Runtime verification was intentionally skipped (fork, disabled execution, revoked profile).",
           "type": "string",
           "const": "SKIPPED"
+        }
+      ]
+    },
+    "RevisionContinuityStageCase": {
+      "description": "Paired multi-revision `#364` stage fixture verifying advice regression attribution,\ngrounded advice reversal, and rejection of unknown/ambiguous/foreign suggestion IDs.",
+      "type": "object",
+      "properties": {
+        "case_id": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string"
+        },
+        "prior_suggestions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PriorSuggestionFixture"
+          }
+        },
+        "variants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RevisionContinuityVariant"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "case_id",
+        "language",
+        "prior_suggestions",
+        "variants"
+      ]
+    },
+    "RevisionContinuityVariant": {
+      "description": "One target revision variant inside a paired multi-revision `#364` stage case (for example,\napplying the same earlier suggestion to a read-only view vs a destructive sync job).",
+      "type": "object",
+      "properties": {
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SymbolicCandidate"
+          }
+        },
+        "expected_confirmed_findings": {
+          "description": "Expected number of confirmed findings after `validate_verdicts_with_prior`.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "expected_relations": {
+          "description": "Expected validated link relations across confirmed findings (`None` = unlinked finding).",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RevisionRelation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "expected_unlinked_claims": {
+          "description": "Expected count of dropped/unlinked prior-advice claims (`unlinked_prior_claims`).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "files": {
+          "description": "Inline HEAD source files materialized into a pinned snapshot for real verifier validation.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "variant_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "variant_id",
+        "files",
+        "candidates",
+        "expected_confirmed_findings"
+      ]
+    },
+    "RevisionRelation": {
+      "description": "Classification of how a current finding relates to previously published Sych advice on this PR.",
+      "oneOf": [
+        {
+          "description": "Same finding repeating from an earlier revision (deduplicated on publication).",
+          "type": "string",
+          "const": "REPEATED_OCCURRENCE"
+        },
+        {
+          "description": "Same class of issue newly appearing at another location nearby or elsewhere.",
+          "type": "string",
+          "const": "NEW_OCCURRENCE_ELSEWHERE"
+        },
+        {
+          "description": "Explicit revision or reversal of an earlier Sych suggestion backed by concrete HEAD evidence.",
+          "type": "string",
+          "const": "ADVICE_REVISION"
+        },
+        {
+          "description": "Defect introduced by applying an earlier Sych suggestion, backed by a causal trace.",
+          "type": "string",
+          "const": "ADVICE_REGRESSION"
+        },
+        {
+          "description": "Independent finding unrelated to earlier Sych advice.",
+          "type": "string",
+          "const": "UNRELATED"
         }
       ]
     },

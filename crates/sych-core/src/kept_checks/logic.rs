@@ -292,6 +292,7 @@ pub fn build_reintroduced_finding(
             source_run_id: check.source_run_id,
             source_result_id: check.source_result_id,
         }),
+        revision_link: None,
     }
 }
 

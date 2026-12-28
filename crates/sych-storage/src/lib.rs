@@ -64,7 +64,7 @@ pub use ledger::TenantSpend;
 pub use lineage::{FindingRow, WaiverRecord};
 pub use local_heads::{LocalHeadPin, PrunableLocalHead};
 pub use outbox::{INVALID_ANCHOR, Operation};
-pub use publish::{MAX_PUBLISH_ATTEMPTS, ObjectKind, PublishClaim};
+pub use publish::{MAX_PUBLISH_ATTEMPTS, ObjectKind, PublishClaim, PublishedCommentRef};
 pub use queue::JobFilter;
 pub use retention::RecordPrune;
 pub use scheduler::ChangeRow;

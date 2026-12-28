@@ -3140,6 +3140,17 @@
             },
             "type": "array"
           },
+          "revision_link": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionLink"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Engine-validated relationship to an earlier Sych suggestion on this PR (`#364`)."
+          },
           "rule_id": {
             "type": [
               "string",
@@ -3655,6 +3666,17 @@
               "$ref": "#/components/schemas/Requirement"
             },
             "type": "array"
+          },
+          "revision_link": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionLink"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Engine-validated relationship to an earlier Sych suggestion on this PR (`#364`)."
           },
           "rule_id": {
             "type": [
@@ -6251,6 +6273,17 @@
               "null"
             ]
           },
+          "revision_link": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionLink"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Engine-validated relationship to an earlier Sych suggestion on this PR (`#364`)."
+          },
           "rule_id": {
             "type": [
               "string",
@@ -6663,6 +6696,17 @@
               }
             ],
             "description": "Advisory per-criterion task requirements verification (`#363`), when `--requirements-file` was provided."
+          },
+          "revision_continuity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionContinuityCounts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Separate counts of revised advice and confirmed regressions from earlier Sych advice (`#364`)."
           },
           "runtime_comparisons": {
             "description": "Bounded structured runtime observation comparisons (`DIFF_BASE` vs `HEAD`), when collected.",
@@ -7320,6 +7364,17 @@
             "minimum": 0,
             "type": "integer"
           },
+          "revision_continuity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionContinuityCounts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Separate counts of revised advice and confirmed regressions from earlier Sych advice (`#364`)."
+          },
           "routing": {
             "anyOf": [
               {
@@ -7567,6 +7622,145 @@
           "paths"
         ],
         "type": "object"
+      },
+      "RevisionContinuityCounts": {
+        "additionalProperties": false,
+        "description": "Separate counts of advice revisions and confirmed regressions caused by applying earlier advice.\nComputed deterministically from `ReviewResult.findings`, so replaying publication never\ndouble-counts.",
+        "properties": {
+          "advice_revisions": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "confirmed_advice_regressions": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "new_occurrences_elsewhere": {
+            "default": 0,
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unlinked_prior_claims": {
+            "default": 0,
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "advice_revisions",
+          "confirmed_advice_regressions"
+        ],
+        "type": "object"
+      },
+      "RevisionLink": {
+        "additionalProperties": false,
+        "description": "Engine-validated provenance linking a finding to an earlier Sych suggestion on the same PR.",
+        "properties": {
+          "prior_comment_id": {
+            "description": "Numeric or provider-scoped comment id from `publication_objects.remote_id`, when published.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prior_comment_url": {
+            "description": "Engine-constructed HTTPS link to the earlier published comment, when available.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prior_finding_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prior_fingerprint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Sha256Digest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prior_review_revision": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "prior_run_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prior_suggested_action": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prior_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "Concise explanation of the new HEAD evidence that changed the conclusion or traced the defect.",
+            "type": "string"
+          },
+          "relation": {
+            "$ref": "#/components/schemas/RevisionRelation"
+          }
+        },
+        "required": [
+          "relation",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "RevisionRelation": {
+        "description": "Classification of how a current finding relates to previously published Sych advice on this PR.",
+        "oneOf": [
+          {
+            "const": "REPEATED_OCCURRENCE",
+            "description": "Same finding repeating from an earlier revision (deduplicated on publication).",
+            "type": "string"
+          },
+          {
+            "const": "NEW_OCCURRENCE_ELSEWHERE",
+            "description": "Same class of issue newly appearing at another location nearby or elsewhere.",
+            "type": "string"
+          },
+          {
+            "const": "ADVICE_REVISION",
+            "description": "Explicit revision or reversal of an earlier Sych suggestion backed by concrete HEAD evidence.",
+            "type": "string"
+          },
+          {
+            "const": "ADVICE_REGRESSION",
+            "description": "Defect introduced by applying an earlier Sych suggestion, backed by a causal trace.",
+            "type": "string"
+          },
+          {
+            "const": "UNRELATED",
+            "description": "Independent finding unrelated to earlier Sych advice.",
+            "type": "string"
+          }
+        ]
       },
       "RiskHint": {
         "properties": {
