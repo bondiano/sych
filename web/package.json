@@ -61,7 +61,7 @@
     "jsdom": "^31.3.0",
     "knip": "^6.57.0",
     "openapi-typescript": "^7.13.0",
-    "oxlint": "^1.98.0",
+    "oxlint": "^1.99.0",
     "playwright-core": "^1.66.1",
     "prettier": "^3.10.3",
     "prettier-plugin-tailwindcss": "^0.8.1",
